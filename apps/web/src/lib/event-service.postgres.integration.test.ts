@@ -189,6 +189,45 @@ describe.runIf(runDatabaseIntegration)("timer mutations in Postgres", () => {
     expect(await getCompletedEntryRevision(owner)).toBe("0");
   });
 
+  it("replays a Watch Start once and rejects a different Watch Start while a timer runs", async () => {
+    const userId = randomUUID();
+    const workspaceId = randomUUID();
+    const session = { authMode: "provider" as const, scopes: ["app:write", "events:write"], userId, workspaceId };
+    const watchStart = (commandId: string, occurredAt: Date) => processActivityEvent({
+      clientEventId: `watch-timer-start:${commandId}`,
+      source: "mobile_app",
+      type: "timer_start",
+      occurredAt,
+      rawPayload: { origin: "watch_timer_start" },
+      description: "Watch timer"
+    }, session, { watchStart: true });
+
+    try {
+      await pool.query("insert into users (id,email,name) values ($1,$2,'Watch timer test')", [userId, `watch-${userId}@example.invalid`]);
+      await pool.query("insert into workspaces (id,name) values ($1,'Watch timer test')", [workspaceId]);
+      await pool.query("insert into workspace_members (workspace_id,user_id) values ($1,$2)", [workspaceId, userId]);
+
+      const commandId = randomUUID();
+      const startedAt = new Date(Date.now() - 30_000);
+      const first = await watchStart(commandId, startedAt);
+      expect(first.timeEntryId).toBeDefined();
+      await expect(watchStart(commandId, startedAt)).resolves.toMatchObject({
+        duplicate: true, eventId: first.eventId, timeEntryId: first.timeEntryId
+      });
+      await expect(watchStart(randomUUID(), new Date())).rejects.toMatchObject({
+        code: "timer_switch_conflict", status: 409
+      });
+      const { rows } = await pool.query(
+        "select id, stopped_at from time_entries where workspace_id = $1 and user_id = $2",
+        [workspaceId, userId]
+      );
+      expect(rows).toEqual([{ id: first.timeEntryId, stopped_at: null }]);
+    } finally {
+      await pool.query("delete from workspaces where id = $1", [workspaceId]);
+      await pool.query("delete from users where id = $1", [userId]);
+    }
+  });
+
   it("fences stale web Starts and returns one receipt for a retried replacement", async () => {
     const userId = randomUUID();
     const workspaceId = randomUUID();
