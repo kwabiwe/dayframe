@@ -277,7 +277,10 @@ struct DayframeTimerComplication: Widget {
     StaticConfiguration(kind: WatchComplicationSnapshot.kind, provider: TimerProvider()) { entry in
       TimerComplicationView(entry: entry)
     }
-    .configurationDisplayName("Dayframe Timer")
+    .configurationDisplayName(
+      Bundle.main.bundleIdentifier == "com.layereight.dayframe.staging.watchkitapp.timercomplication"
+        ? "Dayframe Staging Timer" : "Dayframe Timer"
+    )
     .description("See your running timer and open Dayframe.")
     .supportedFamilies([.accessoryCircular, .accessoryRectangular])
   }
