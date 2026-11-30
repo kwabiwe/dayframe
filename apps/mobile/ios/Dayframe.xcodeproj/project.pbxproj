@@ -49,6 +49,10 @@
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 		F8E5DEB5A642AF9128DE2E3F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 47826C218DF2CD53638292FB /* PrivacyInfo.xcprivacy */; };
 		FCDE78B9E863EDD3C8AD405A /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A92C06C15FF3F8DA44AD7830 /* Foundation.framework */; };
+		DFA9900001BC49B8811A0001 /* WatchComplicationSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA9900001BC49B8811A0011 /* WatchComplicationSnapshot.swift */; };
+		DFA9900001BC49B8811A0002 /* WatchComplicationSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA9900001BC49B8811A0011 /* WatchComplicationSnapshot.swift */; };
+		DFA9900001BC49B8811A0003 /* DayframeTimerComplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA9900001BC49B8811A0012 /* DayframeTimerComplication.swift */; };
+		DFA9900001BC49B8811A0004 /* DayframeWatchComplication.appex in Embed Watch Extensions */ = {isa = PBXBuildFile; fileRef = DFA9900001BC49B8811A0015 /* DayframeWatchComplication.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,6 +77,13 @@
 			remoteGlobalIDString = 13B07F861A680F5B00A75B9A;
 			remoteInfo = Dayframe;
 		};
+		DFA9900001BC49B8811A0022 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DFA9900001BC49B8811A0030;
+			remoteInfo = DayframeWatchComplication;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -96,6 +107,17 @@
 				DFA7120001BC49B8811A0008 /* DayframeLiveActivity.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DFA9900001BC49B8811A0021 /* Embed Watch Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DFA9900001BC49B8811A0004 /* DayframeWatchComplication.appex in Embed Watch Extensions */,
+			);
+			name = "Embed Watch Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -144,6 +166,12 @@
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = Dayframe/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* Dayframe-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "Dayframe-Bridging-Header.h"; path = "Dayframe/Dayframe-Bridging-Header.h"; sourceTree = "<group>"; };
 		F6D2172E2E3CB5FA372F9746 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-Dayframe/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
+		DFA9900001BC49B8811A0011 /* WatchComplicationSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchComplicationSnapshot.swift; sourceTree = "<group>"; };
+		DFA9900001BC49B8811A0012 /* DayframeTimerComplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayframeTimerComplication.swift; sourceTree = "<group>"; };
+		DFA9900001BC49B8811A0013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		DFA9900001BC49B8811A0014 /* DayframeWatchComplication.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DayframeWatchComplication.entitlements; sourceTree = "<group>"; };
+		DFA9900001BC49B8811A0015 /* DayframeWatchComplication.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DayframeWatchComplication.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DFA9900001BC49B8811A0017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -171,6 +199,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DFA7200001BC49B8811A0020 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DFA9900001BC49B8811A0025 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -233,6 +268,7 @@
 			isa = PBXGroup;
 			children = (
 				EA33902D18B30AD5502B1C28 /* DayframeWatchApp.swift */,
+				DFA9900001BC49B8811A0017 /* Info.plist */,
 				640246549EE50B97A533725A /* Assets.xcassets */,
 			);
 			name = DayframeWatch;
@@ -266,6 +302,7 @@
 				8B53C3DAD95134FCC8817840 /* Pods */,
 				BAD062834DAA0307FD7E7788 /* ExpoModulesProviders */,
 				3540F42AFD06243871FAA3DA /* DayframeWatch */,
+				DFA9900001BC49B8811A0016 /* DayframeWatchComplication */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -279,6 +316,7 @@
 				DFA7120001BC49B8811A0019 /* DayframeLiveActivity.appex */,
 				DFA7200001BC49B8811A0012 /* DayframeSheetQATests.xctest */,
 				60D3BA50ECE0A8C113A8C509 /* DayframeWatch.app */,
+				DFA9900001BC49B8811A0015 /* DayframeWatchComplication.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -330,6 +368,17 @@
 			path = DayframeSheetQATests;
 			sourceTree = "<group>";
 		};
+		DFA9900001BC49B8811A0016 /* DayframeWatchComplication */ = {
+			isa = PBXGroup;
+			children = (
+				DFA9900001BC49B8811A0011 /* WatchComplicationSnapshot.swift */,
+				DFA9900001BC49B8811A0012 /* DayframeTimerComplication.swift */,
+				DFA9900001BC49B8811A0013 /* Info.plist */,
+				DFA9900001BC49B8811A0014 /* DayframeWatchComplication.entitlements */,
+			);
+			path = DayframeWatchComplication;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -366,10 +415,12 @@
 				C1EB8C53EF9222CDF6483FD3 /* Sources */,
 				339137D35069295A9DD9D58A /* Frameworks */,
 				3468838133EAC13249EEC791 /* Resources */,
+				DFA9900001BC49B8811A0021 /* Embed Watch Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DFA9900001BC49B8811A0023 /* PBXTargetDependency */,
 			);
 			name = DayframeWatch;
 			productName = DayframeWatch;
@@ -411,6 +462,22 @@
 			productReference = DFA7200001BC49B8811A0012 /* DayframeSheetQATests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		DFA9900001BC49B8811A0030 /* DayframeWatchComplication */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DFA9900001BC49B8811A0040 /* Build configuration list for PBXNativeTarget "DayframeWatchComplication" */;
+			buildPhases = (
+				DFA9900001BC49B8811A0024 /* Sources */,
+				DFA9900001BC49B8811A0025 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DayframeWatchComplication;
+			productName = DayframeWatchComplication;
+			productReference = DFA9900001BC49B8811A0015 /* DayframeWatchComplication.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -448,6 +515,7 @@
 				DFA7120001BC49B8811A0031 /* DayframeLiveActivity */,
 				DFA7200001BC49B8811A0040 /* DayframeSheetQATests */,
 				6E5C2952D95049C94BC09615 /* DayframeWatch */,
+				DFA9900001BC49B8811A0030 /* DayframeWatchComplication */,
 			);
 		};
 /* End PBXProject section */
@@ -650,6 +718,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BF7E33F3DCE112F7CE2673E1 /* DayframeWatchApp.swift in Sources */,
+				DFA9900001BC49B8811A0001 /* WatchComplicationSnapshot.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -678,6 +747,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DFA9900001BC49B8811A0024 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DFA9900001BC49B8811A0002 /* WatchComplicationSnapshot.swift in Sources */,
+				DFA9900001BC49B8811A0003 /* DayframeTimerComplication.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -696,6 +774,11 @@
 			isa = PBXTargetDependency;
 			target = 13B07F861A680F5B00A75B9A /* Dayframe */;
 			targetProxy = DFA7200001BC49B8811A0010 /* PBXContainerItemProxy */;
+		};
+		DFA9900001BC49B8811A0023 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DFA9900001BC49B8811A0030 /* DayframeWatchComplication */;
+			targetProxy = DFA9900001BC49B8811A0022 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -791,7 +874,10 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Dayframe;
 				INFOPLIST_KEY_WKApplication = YES;
+				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
+				INFOPLIST_FILE = DayframeWatch/Info.plist;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.layereight.dayframe;
+				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.watch;
 				MARKETING_VERSION = 0.1.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
 				PRODUCT_BUNDLE_IDENTIFIER = com.layereight.dayframe.watchkitapp;
@@ -1214,7 +1300,10 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Dayframe;
 				INFOPLIST_KEY_WKApplication = YES;
+				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
+				INFOPLIST_FILE = DayframeWatch/Info.plist;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.layereight.dayframe;
+				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.watch;
 				MARKETING_VERSION = 0.1.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = com.layereight.dayframe.watchkitapp;
@@ -1240,7 +1329,10 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Dayframe Staging";
 				INFOPLIST_KEY_WKApplication = YES;
+				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
+				INFOPLIST_FILE = DayframeWatch/Info.plist;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.layereight.dayframe.staging;
+				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.staging.watch;
 				MARKETING_VERSION = 0.1.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = com.layereight.dayframe.staging.watchkitapp;
@@ -1254,6 +1346,81 @@
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Staging;
+		};
+		DFA9900001BC49B8811A0041 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.watch;
+				DAYFRAME_WATCH_COMPLICATION_NAME = "Dayframe Timer";
+				DEVELOPMENT_TEAM = 65M773ZG6M;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DayframeWatchComplication/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.layereight.dayframe.watchkitapp.timercomplication;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		DFA9900001BC49B8811A0042 /* Staging */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.staging.watch;
+				DAYFRAME_WATCH_COMPLICATION_NAME = "Dayframe Staging Timer";
+				DEVELOPMENT_TEAM = 65M773ZG6M;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DayframeWatchComplication/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.layereight.dayframe.staging.watchkitapp.timercomplication;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Staging;
+		};
+		DFA9900001BC49B8811A0043 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.watch;
+				DAYFRAME_WATCH_COMPLICATION_NAME = "Dayframe Timer";
+				DEVELOPMENT_TEAM = 65M773ZG6M;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DayframeWatchComplication/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.layereight.dayframe.watchkitapp.timercomplication;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
@@ -1304,6 +1471,16 @@
 				E050B404F54025D0F45EED5A /* Release */,
 				4DE3E22D9FD03DBB20187DC6 /* Debug */,
 				FCB28DF9801C2FF5B05A0C21 /* Staging */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DFA9900001BC49B8811A0040 /* Build configuration list for PBXNativeTarget "DayframeWatchComplication" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DFA9900001BC49B8811A0041 /* Debug */,
+				DFA9900001BC49B8811A0042 /* Staging */,
+				DFA9900001BC49B8811A0043 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -17,6 +17,7 @@ export const WATCH_NEUTRAL_FILL = "#9AA2B4";
 
 export type WatchDisplayInput = {
   activeEntry: {
+    id: string;
     categoryName?: string | null;
     categoryColor?: string | null;
     categoryId?: string | null;
@@ -33,6 +34,7 @@ export type WatchDisplayInput = {
  * a change here can never invalidate a Start or Stop the Watch has already sent.
  */
 export type WatchDisplay = {
+  entryId: string | null;
   activityName: string | null;
   activityFill: string | null;
   activityText: string | null;
@@ -56,6 +58,7 @@ export function buildWatchDisplay(input: WatchDisplayInput): WatchDisplay {
   }));
   const goalMinutes = input.goalMinutes ?? 0;
   return {
+    entryId: entry?.id ?? null,
     activityName,
     activityFill: colors?.fill ?? null,
     activityText: colors?.text ?? null,

@@ -8,13 +8,14 @@ import { buildWatchDisplay, WATCH_NEUTRAL_FILL, WATCH_SEGMENT_LIMIT, watchStopTi
 describe("buildWatchDisplay", () => {
   it("names the running activity in its dark block colours and keeps its description", () => {
     const display = buildWatchDisplay({
-      activeEntry: { categoryName: "Deep work", categoryColor: "blue", categoryId: "cat-1", description: " Watch concepts " },
+      activeEntry: { id: "block-1", categoryName: "Deep work", categoryColor: "blue", categoryId: "cat-1", description: " Watch concepts " },
       segments: [],
       totalSeconds: 0,
       goalMinutes: 480,
     });
     const colors = blockColorsFor("blue", "dark", "Deep work");
     expect(display).toMatchObject({
+      entryId: "block-1",
       activityName: "Deep work",
       activityFill: colors.fill,
       activityText: colors.text,
@@ -25,7 +26,7 @@ describe("buildWatchDisplay", () => {
 
   it("sends a bare block with no activity colours and no placeholder title", () => {
     const display = buildWatchDisplay({
-      activeEntry: { categoryName: null, categoryColor: null, categoryId: null, description: "  " },
+      activeEntry: { id: "block-1", categoryName: null, categoryColor: null, categoryId: null, description: "  " },
       segments: [],
       totalSeconds: 0,
       goalMinutes: 0,

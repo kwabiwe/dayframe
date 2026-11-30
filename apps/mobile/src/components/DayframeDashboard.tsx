@@ -2011,6 +2011,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const watchDisplay = useMemo(
     () => buildWatchDisplay({
       activeEntry: watchActiveEntry ? {
+        id: watchActiveEntry.id,
         categoryName: watchActiveEntry.categoryName,
         categoryColor: watchActiveEntry.categoryColor,
         categoryId: watchActiveEntry.categoryId,

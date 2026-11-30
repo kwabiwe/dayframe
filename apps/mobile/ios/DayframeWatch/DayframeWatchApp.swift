@@ -2,6 +2,7 @@ import CoreText
 import SwiftUI
 import WatchConnectivity
 import WatchKit
+import WidgetKit
 
 @main
 struct DayframeWatchApp: App {
@@ -874,6 +875,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     guard context["dayframeWatchVersion"] as? Int == 1, let revision = context["revision"] as? String else {
       snapshot = nil
       display = nil
+      updateComplication(nil)
       return
     }
     let entry = context["entryId"] as? String
@@ -881,13 +883,29 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     guard (entry == nil) == (start == nil), start.map({ $0 <= Date() }) ?? true else {
       snapshot = nil
       display = nil
+      updateComplication(nil)
       return
     }
     snapshot = Snapshot(revision: revision, entryId: entry, startedAt: start)
     // The iPhone has stopped or replaced that block itself since: its state stands.
     if let queuedStop, entry != queuedStop.entryId { setQueuedStop(nil) }
     display = Self.parseDisplay(context["display"])
+    if let entry, let start {
+      // Display and timer updates can arrive separately. A previous block's title must never follow
+      // a new timer onto the watch face.
+      let displayEntry = (context["display"] as? [String: Any])?["entryId"] as? String
+      let title = displayEntry == entry ? display?.title ?? display?.activityName : nil
+      updateComplication(.running(startedAt: start, title: title.map { String($0.prefix(80)) }))
+    } else {
+      updateComplication(.idle)
+    }
     settlePending()
+  }
+
+  private func updateComplication(_ snapshot: WatchComplicationSnapshot?) {
+    if WatchComplicationSnapshot.store(snapshot, at: WatchComplicationSnapshot.fileURL) {
+      WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationSnapshot.kind)
+    }
   }
 
   private static func parseDisplay(_ value: Any?) -> Display? {
