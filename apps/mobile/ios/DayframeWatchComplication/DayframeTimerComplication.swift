@@ -171,7 +171,7 @@ struct TimerComplicationFace: View {
         if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
           Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).privacySensitive()
         } else {
-          Text("Recording").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+          Text("No activity").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
         }
       } else {
         DayframeMark().frame(height: 10).foregroundStyle(.secondary)
@@ -194,7 +194,12 @@ struct TimerComplicationFace: View {
     // Use the system stopwatch on modern watchOS. It counts from a date without an artificial
     // end date, and the face does not need to run its own timer.
     let clock: Text
-    if #available(watchOS 11.0, *) {
+    if #available(watchOS 11.0, *), family == .accessoryCircular {
+      // A compact minute display fits even when the system reduces the face's refresh rate.
+      let format = Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes], width: .narrow,
+                                             fractionalPart: .hide(rounded: .down))
+      clock = Text(.durationOffset(to: start), format: format)
+    } else if #available(watchOS 11.0, *) {
       clock = Text(.currentDate, format: .stopwatch(startingAt: start, maxPrecision: .seconds(1)))
     } else {
       clock = Text(timerInterval: start ... Date.distantFuture, countsDown: false, showsHours: true)
