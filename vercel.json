@@ -8,6 +8,10 @@
     {
       "path": "/api/cron/live-activity-retry",
       "schedule": "47 3 * * *"
+    },
+    {
+      "path": "/api/cron/forgotten-timers",
+      "schedule": "* * * * *"
     }
   ]
 }

@@ -116,9 +116,7 @@ newest state before the immediate provider request. Network failures, 429, and
 stop, and invalid or expired tokens are invalidated. Authenticated bootstrap
 rebuilds the desired state and reconciles due rows after responding. The
 lightweight timer-state route does not enqueue or deliver pushes.
-`vercel.json` adds a protected daily sweep,
-which is the highest cron frequency available on this project's current Hobby
-plan; do not silently change that schedule without checking the Vercel plan.
+`vercel.json` adds a protected daily sweep for the Live Activity outbox.
 Diagnostics include status, sanitized Apple reason, APNs request ID, and counts,
 but never device tokens, provider keys, or session credentials.
 
@@ -185,14 +183,14 @@ Apply `supabase/migrations/202611270001_forgotten_timer_reminders.sql` followed 
 environment before deploying the matching server. The migrations add private,
 owner-scoped tables and do not backfill time entries.
 
-Use an environment-specific scheduler to call
-`GET /api/cron/forgotten-timers` every minute with that environment's
-`CRON_SECRET` as a bearer credential. Vercel Cron only runs on Production, and
-its Hobby tier only supports daily schedules. For Staging, invoke the protected
-route from an approved staging runner against the exact Preview or stable
-Staging hostname. Where Vercel minute scheduling is unavailable, provision an
-approved external scheduler before enabling reminders. Store the bearer token
-only in the scheduler's secret store.
+Production uses the one-minute Vercel Pro schedule in `vercel.json`.
+Vercel sends Production's `CRON_SECRET` as the bearer credential for
+`GET /api/cron/forgotten-timers`. For Staging, invoke the protected route
+from an approved staging runner against the exact Preview or stable Staging
+hostname with Staging's own `CRON_SECRET`. Store that token in the runner's
+secret store. If the project moves to a plan without minute scheduling,
+replace the Vercel entry with an approved external scheduler at the same
+interval before switching plans.
 
 Verify an opted-in disposable timer is ignored before eight hours, alerts once
 after the threshold, and stays silent when another client stops it before
