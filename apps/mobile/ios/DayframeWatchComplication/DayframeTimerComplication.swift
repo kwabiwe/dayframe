@@ -19,34 +19,36 @@ private struct TimerProvider: TimelineProvider {
     completion(context.isPreview ? placeholder(in: context) : TimerEntry(date: .now, snapshot: stored))
   }
 
-  /// The elapsed time counts by itself (a timer text). Today's total only changes by the minute, so a
-  /// running block gets one entry a minute for the next hour; idle gets one more entry at midnight,
-  /// when the day's total starts again.
+  /// A running circle only needs the current entry because its clock runs in WidgetKit. The
+  /// rectangle adds minute entries for today's total and strip. Idle has an entry at midnight.
   func getTimeline(in context: Context, completion: @escaping (Timeline<TimerEntry>) -> Void) {
     let snapshot = stored
     let now = Date()
     let calendar = Calendar.current
+    let first = TimerEntry(date: now, snapshot: snapshot)
+    let retry = now.addingTimeInterval(15 * 60)
     guard let snapshot else {
       // A reinstall can request the face before the Watch app receives its first phone snapshot.
       // Recheck shared storage even if WidgetKit coalesces the app's first timeline reload.
-      let retry = now.addingTimeInterval(15 * 60)
-      completion(Timeline(entries: [TimerEntry(date: now, snapshot: nil)], policy: .after(retry)))
+      completion(Timeline(entries: [first], policy: .after(retry)))
       return
     }
     if let start = snapshot.runningSince {
+      guard context.family == .accessoryRectangular, snapshot.today != nil else {
+        completion(Timeline(entries: [first], policy: .after(retry)))
+        return
+      }
       let elapsedMinutes = max(0, floor(now.timeIntervalSince(start) / 60))
       let minute = start.addingTimeInterval(elapsedMinutes * 60)
-      let entries = [TimerEntry(date: now, snapshot: snapshot)]
-        + (1...60).map { TimerEntry(date: minute.addingTimeInterval(Double($0) * 60), snapshot: snapshot) }
-      // A delayed or coalesced reload must not leave a stopped timer on the face for an hour.
-      completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60))))
+      let entries = [first]
+        + (1...15).map { TimerEntry(date: minute.addingTimeInterval(Double($0) * 60), snapshot: snapshot) }
+      completion(Timeline(entries: entries, policy: .atEnd))
     } else if snapshot.today == nil {
-      completion(Timeline(entries: [TimerEntry(date: now, snapshot: snapshot)],
-                          policy: .after(now.addingTimeInterval(15 * 60))))
+      completion(Timeline(entries: [first], policy: .after(retry)))
     } else {
       let today = calendar.startOfDay(for: now)
       let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-      completion(Timeline(entries: [TimerEntry(date: now, snapshot: snapshot), TimerEntry(date: tomorrow, snapshot: snapshot)],
+      completion(Timeline(entries: [first, TimerEntry(date: tomorrow, snapshot: snapshot)],
                           policy: .after(now.addingTimeInterval(30 * 60))))
     }
   }
@@ -72,7 +74,6 @@ private struct TimerComplicationView: View {
 
 /// The complication's drawing, given its family explicitly (WidgetKit's environment value is read-only).
 struct TimerComplicationFace: View {
-  @Environment(\.isLuminanceReduced) private var luminanceReduced
   let family: WidgetFamily
   let snapshot: WatchComplicationSnapshot?
   let date: Date
@@ -191,9 +192,7 @@ struct TimerComplicationFace: View {
   }
 
   private func elapsed(since start: Date, font: Font) -> some View {
-    let minuteClock = Self.duration(max(0, Int(date.timeIntervalSince(start))))
-    let clock = luminanceReduced ? Text(minuteClock) : Text(start, style: .timer)
-    return clock
+    Text(timerInterval: start ... Date.distantFuture, countsDown: false, showsHours: true)
       .font(font.monospacedDigit())
       .multilineTextAlignment(family == .accessoryCircular ? .center : .leading)
       .lineLimit(1)

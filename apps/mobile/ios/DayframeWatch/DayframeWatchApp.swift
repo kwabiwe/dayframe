@@ -550,6 +550,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
   private var latestContextOrder: TimeInterval?
   private var pendingTimeout: Task<Void, Never>?
   private var savedTimeout: Task<Void, Never>?
+  private var faceTransitionReload: Task<Void, Never>?
   private var lastAction: Pending.Kind?
   /// A Stop pressed while the iPhone was out of reach. Kept on the Watch (it survives a relaunch) and
   /// sent with the moment it was pressed once the iPhone is back.
@@ -974,8 +975,18 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
   private func updateComplication(_ snapshot: WatchComplicationSnapshot?) {
     let url = WatchComplicationSnapshot.fileURL
     // The iPhone resends today's total every minute; the complication already counts on by itself.
-    if let snapshot, let stored = WatchComplicationSnapshot.load(from: url), stored.matches(snapshot, at: Date()) { return }
-    if WatchComplicationSnapshot.store(snapshot, at: url) {
+    let previous = WatchComplicationSnapshot.load(from: url)
+    if let snapshot, let previous, previous.matches(snapshot, at: Date()) { return }
+    guard WatchComplicationSnapshot.store(snapshot, at: url) else { return }
+    WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationSnapshot.kind)
+    guard previous?.runningSince != snapshot?.runningSince else { return }
+    faceTransitionReload?.cancel()
+    // When Stop and Start are close together, one family can read the intermediate idle state
+    // while the other reads the new timer. Request one more reload of the settled transition.
+    guard WKApplication.shared().applicationState == .active else { return }
+    faceTransitionReload = Task {
+      try? await Task.sleep(for: .seconds(2))
+      guard !Task.isCancelled else { return }
       WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationSnapshot.kind)
     }
   }
