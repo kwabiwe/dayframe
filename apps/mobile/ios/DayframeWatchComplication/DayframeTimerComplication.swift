@@ -103,7 +103,6 @@ struct TimerComplicationFace: View {
           Color.clear.frame(width: 5, height: 5)
         }
         .padding(.horizontal, 4)
-        .accessibilityElement(children: .combine)
       } else if let seconds = todaySeconds {
         VStack(spacing: 1) {
           DayframeMark().frame(height: 9).foregroundStyle(.secondary)
@@ -131,8 +130,8 @@ struct TimerComplicationFace: View {
       eyebrow
       switch snapshot {
       case .running(let start, _, _):
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-          elapsed(since: start, font: .system(size: 28, weight: .bold)).fixedSize()
+        HStack(alignment: .center, spacing: 5) {
+          elapsed(since: start, font: .system(size: 28, weight: .bold)).layoutPriority(1)
           if let seconds = todaySeconds {
             Text("\(Self.duration(seconds)) today")
               .font(.system(size: 13).monospacedDigit())
@@ -192,9 +191,16 @@ struct TimerComplicationFace: View {
   }
 
   private func elapsed(since start: Date, font: Font) -> some View {
-    Text(timerInterval: start ... Date.distantFuture, countsDown: false, showsHours: true)
+    // Use the system stopwatch on modern watchOS. It counts from a date without an artificial
+    // end date, and the face does not need to run its own timer.
+    let clock: Text
+    if #available(watchOS 11.0, *) {
+      clock = Text(.currentDate, format: .stopwatch(startingAt: start, maxPrecision: .seconds(1)))
+    } else {
+      clock = Text(timerInterval: start ... Date.distantFuture, countsDown: false, showsHours: true)
+    }
+    return clock
       .font(font.monospacedDigit())
-      .multilineTextAlignment(family == .accessoryCircular ? .center : .leading)
       .lineLimit(1)
       .minimumScaleFactor(0.5)
   }
