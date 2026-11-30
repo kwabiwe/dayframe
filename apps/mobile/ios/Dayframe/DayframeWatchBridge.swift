@@ -34,10 +34,11 @@ final class DayframeWatchBridge: RCTEventEmitter {
     Task { @MainActor in DayframeWatchPhoneLink.shared.setDisplay(value) }
   }
 
-  @objc(completeTimerCommand:accepted:)
-  func completeTimerCommand(_ requestId: String, accepted: Bool) {
+  @objc(completeTimerCommand:nextTimer:)
+  func completeTimerCommand(_ requestId: String, nextTimer: NSDictionary?) {
+    let value = nextTimer as? [String: Any]
     Task { @MainActor in
-      DayframeWatchPhoneLink.shared.complete(requestId: requestId, accepted: accepted)
+      DayframeWatchPhoneLink.shared.complete(requestId: requestId, nextTimer: value)
     }
   }
 }
@@ -87,7 +88,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     snapshot = state
     contextOrder = max(contextOrder.nextUp, Date().timeIntervalSince1970)
     sendSnapshot()
-    if ownerChanged, let pending { complete(requestId: pending.id, accepted: false) }
+    if ownerChanged, let pending { complete(requestId: pending.id, nextTimer: nil) }
   }
 
   func setDisplay(_ value: [String: Any]?) {
@@ -156,10 +157,21 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     return value
   }
 
-  func complete(requestId: String, accepted: Bool) {
+  func complete(requestId: String, nextTimer: [String: Any]?) {
     guard let pending, pending.id == requestId else { return }
     self.pending = nil
-    if accepted { consumedRevision = pending.revision }
+    let entryId = nextTimer?["entryId"] as? String
+    let startedAt = nextTimer?["startedAt"] as? String
+    let accepted = ownerKey != nil && nextTimer?["ownerKey"] as? String == ownerKey &&
+      (entryId == nil) == (startedAt == nil)
+    if accepted {
+      consumedRevision = pending.revision
+      // An ordinary update may already have published the new state. Otherwise send it as
+      // part of this command, before returning the reply, even while React is backgrounded.
+      if snapshot["revision"] as? String == pending.revision {
+        setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
+      }
+    }
     pending.reply(["accepted": accepted, "snapshot": context])
   }
 

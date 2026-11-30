@@ -33,21 +33,21 @@ private struct TimerProvider: TimelineProvider {
       completion(Timeline(entries: [TimerEntry(date: now, snapshot: nil)], policy: .after(retry)))
       return
     }
-    guard snapshot.today != nil else {
-      completion(Timeline(entries: [TimerEntry(date: now, snapshot: snapshot)], policy: .never))
-      return
-    }
     if let start = snapshot.runningSince {
       let elapsedMinutes = max(0, floor(now.timeIntervalSince(start) / 60))
       let minute = start.addingTimeInterval(elapsedMinutes * 60)
       let entries = [TimerEntry(date: now, snapshot: snapshot)]
         + (1...60).map { TimerEntry(date: minute.addingTimeInterval(Double($0) * 60), snapshot: snapshot) }
-      completion(Timeline(entries: entries, policy: .atEnd))
+      // A delayed or coalesced reload must not leave a stopped timer on the face for an hour.
+      completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60))))
+    } else if snapshot.today == nil {
+      completion(Timeline(entries: [TimerEntry(date: now, snapshot: snapshot)],
+                          policy: .after(now.addingTimeInterval(15 * 60))))
     } else {
       let today = calendar.startOfDay(for: now)
       let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
       completion(Timeline(entries: [TimerEntry(date: now, snapshot: snapshot), TimerEntry(date: tomorrow, snapshot: snapshot)],
-                          policy: .never))
+                          policy: .after(now.addingTimeInterval(30 * 60))))
     }
   }
 

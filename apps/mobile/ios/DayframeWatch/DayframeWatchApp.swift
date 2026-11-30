@@ -902,9 +902,10 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
         return
       }
     }
-    // Delegate delivery owns subsequent changes. Seed a fresh instance if the session already
-    // has a context, without replacing a newer snapshot received in a direct reply.
-    if snapshot == nil { apply(session.receivedApplicationContext) }
+    // The session can have the latest context before its delegate callback runs. Reconcile it
+    // before ending this background wake, even if the Watch already has an older timer.
+    let context = session.receivedApplicationContext
+    if snapshot == nil || context["contextOrder"] != nil { apply(context) }
   }
 
   private func refreshSnapshot() {

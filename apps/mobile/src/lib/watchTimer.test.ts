@@ -1,9 +1,36 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("react-native", () => ({ NativeEventEmitter: class {}, NativeModules: {}, Platform: { OS: "ios" } }));
+const { bridge, addListener } = vi.hoisted(() => ({
+  bridge: { completeTimerCommand: vi.fn(), updateTimerSnapshot: vi.fn() },
+  addListener: vi.fn(() => ({ remove: vi.fn() }))
+}));
+
+vi.mock("react", () => ({
+  useEffect: (effect: () => unknown) => effect(),
+  useMemo: (compute: () => unknown) => compute(),
+  useRef: (current: unknown) => ({ current })
+}));
+vi.mock("react-native", () => ({
+  NativeEventEmitter: class { addListener = addListener; },
+  NativeModules: { DayframeWatchBridge: bridge },
+  Platform: { OS: "ios" }
+}));
 
 import { blockColorsFor, paletteColorFor } from "@dayframe/shared";
-import { buildWatchDisplay, WATCH_NEUTRAL_FILL, WATCH_SEGMENT_LIMIT, watchStopTime } from "./watchTimer";
+import { buildWatchDisplay, useWatchTimer, WATCH_NEUTRAL_FILL, WATCH_SEGMENT_LIMIT, watchStopTime } from "./watchTimer";
+
+it("acknowledges a durable Watch Start with the new timer before the dashboard effect runs again", async () => {
+  const idle = { ownerKey: "workspace:owner:0", entryId: null, startedAt: null };
+  const running = { ...idle, entryId: "block-1", startedAt: "2026-11-30T10:31:00.000Z" };
+  const apply = vi.fn().mockResolvedValue(running);
+
+  useWatchTimer(idle.ownerKey, null, null, () => idle, apply);
+  const listener = addListener.mock.lastCall as unknown as [string, (command: unknown) => void];
+  listener[1]({ requestId: "start-1", action: "start" });
+
+  await vi.waitFor(() => expect(bridge.completeTimerCommand).toHaveBeenCalledWith("start-1", running));
+  expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith(idle.ownerKey, null, null);
+});
 
 describe("buildWatchDisplay", () => {
   it("names the running activity in its dark block colours and keeps its description", () => {

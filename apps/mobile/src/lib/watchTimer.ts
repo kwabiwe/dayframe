@@ -6,6 +6,12 @@ type WatchTimerCommand =
   | { requestId: string; action: "start" }
   | { requestId: string; action: "stop"; entryId: string; stoppedAt?: string };
 
+export type WatchTimerState = {
+  ownerKey: string;
+  entryId: string | null;
+  startedAt: string | null;
+};
+
 const watchBridge = Platform.OS === "ios" ? NativeModules.DayframeWatchBridge : undefined;
 
 /** The Watch draws on a dark face, so it always takes the Midnight display colours. */
@@ -85,26 +91,30 @@ export function useWatchTimer(
   ownerKey: string | null,
   entryId: string | null,
   startedAt: string | null,
-  apply: (command: WatchTimerCommand) => Promise<boolean>,
+  readCurrent: () => WatchTimerState | null,
+  apply: (command: WatchTimerCommand) => Promise<WatchTimerState | null>,
   display: WatchDisplay | null = null
 ) {
   const applyRef = useRef(apply);
   applyRef.current = apply;
+  const readCurrentRef = useRef(readCurrent);
+  readCurrentRef.current = readCurrent;
 
   useEffect(() => {
     if (!watchBridge) return;
     const events = new NativeEventEmitter(watchBridge);
     const subscription = events.addListener("dayframeWatchTimerCommand", (command: WatchTimerCommand) => {
       void applyRef.current(command).then(
-        (accepted) => watchBridge.completeTimerCommand(command.requestId, accepted),
-        () => watchBridge.completeTimerCommand(command.requestId, false)
+        (state) => watchBridge.completeTimerCommand(command.requestId, state),
+        () => watchBridge.completeTimerCommand(command.requestId, null)
       );
     });
     return () => subscription.remove();
   }, []);
 
   useEffect(() => {
-    watchBridge?.updateTimerSnapshot(ownerKey, entryId, startedAt);
+    const current = readCurrentRef.current();
+    watchBridge?.updateTimerSnapshot(current?.ownerKey ?? null, current?.entryId ?? null, current?.startedAt ?? null);
   }, [ownerKey, entryId, startedAt]);
 
   // One bridge call per real change: the model is rebuilt on renders, its content only on the minute.

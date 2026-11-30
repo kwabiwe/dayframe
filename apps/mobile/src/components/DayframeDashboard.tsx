@@ -2071,19 +2071,32 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     }),
     [watchActiveEntry, todayWhereWent, data?.user.dailyGoalMinutes]
   );
+  const readCurrentWatchTimer = () => {
+    const current = latestData.current;
+    if (!current || authStateCurrent.current !== "authenticated") return null;
+    return {
+      ownerKey: `${current.workspace.id}:${current.user.id}:${noticeSessionGeneration.current}`,
+      entryId: current.activeEntry?.id ?? null,
+      startedAt: current.activeEntry?.startedAt ?? null
+    };
+  };
   useWatchTimer(
     authState === "authenticated" && data ? `${data.workspace.id}:${data.user.id}:${noticeSessionGeneration.current}` : null,
     data?.activeEntry?.id ?? null,
     data?.activeEntry?.startedAt ?? null,
+    readCurrentWatchTimer,
     async (command) => {
-      if (authState !== "authenticated" || !latestData.current || !data) return false;
       const owner = todayNoticeOwner();
-      if (!todayNoticeOwnerStill(owner)) return false;
-      if (command.action === "stop") return stopActiveTimer(command.entryId, command.stoppedAt);
-      return startTaskWith(
-        { startedAt: null },
-        { fromWatch: true, canStart: () => todayNoticeOwnerStill(owner) && !runningForStartNow() }
-      );
+      if (!todayNoticeOwnerStill(owner)) return null;
+      const accepted = command.action === "stop"
+        ? await stopActiveTimer(command.entryId, command.stoppedAt)
+        : await startTaskWith(
+          { startedAt: null },
+          { fromWatch: true, canStart: () => todayNoticeOwnerStill(owner) && !runningForStartNow() }
+        );
+      // The durable mutation updates latestData before React commits. Reply with that timer state
+      // so the Watch can refresh its face while the iPhone is still handling this command.
+      return accepted && todayNoticeOwnerStill(owner) ? readCurrentWatchTimer() : null;
     },
     watchDisplay
   );
