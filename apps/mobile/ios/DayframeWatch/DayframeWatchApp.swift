@@ -954,11 +954,13 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     if let queuedStop, entry != queuedStop.entryId { setQueuedStop(nil) }
     display = Self.parseDisplay(context["display"])
     if let entry, let start {
-      // Display and timer updates can arrive separately. Only use the current block's activity
-      // or description for the heading on the face.
+      // Display and timer updates can arrive separately. Keep the heading and colour scoped
+      // to the running block.
       let displayEntry = (context["display"] as? [String: Any])?["entryId"] as? String
-      let title = displayEntry == entry ? display?.activityName ?? display?.title : nil
-      updateComplication(.running(startedAt: start, title: title.map { String($0.prefix(80)) }, today: complicationDay))
+      let runningDisplay = displayEntry == entry ? display : nil
+      let title = runningDisplay?.activityName ?? runningDisplay?.title
+      updateComplication(.running(startedAt: start, title: title.map { String($0.prefix(80)) },
+                                   today: complicationDay, activityFill: runningDisplay?.activityFill))
     } else {
       updateComplication(.idle(today: complicationDay))
     }

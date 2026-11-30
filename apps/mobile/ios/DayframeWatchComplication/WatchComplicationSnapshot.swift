@@ -40,9 +40,9 @@ struct WatchComplicationDay: Codable, Equatable {
 }
 
 enum WatchComplicationSnapshot: Codable, Equatable {
-  // `today` is optional so a snapshot written before it existed still decodes.
+  // Optional presentation fields let snapshots written by older builds still decode.
   case idle(today: WatchComplicationDay? = nil)
-  case running(startedAt: Date, title: String?, today: WatchComplicationDay? = nil)
+  case running(startedAt: Date, title: String?, today: WatchComplicationDay? = nil, activityFill: String? = nil)
 
   static let kind = "DayframeTimer"
 
@@ -60,21 +60,26 @@ enum WatchComplicationSnapshot: Codable, Equatable {
 
   var today: WatchComplicationDay? {
     switch self {
-    case .idle(let today), .running(_, _, let today): return today
+    case .idle(let today), .running(_, _, let today, _): return today
     }
   }
 
   var runningSince: Date? {
-    if case .running(let start, _, _) = self { return start }
+    if case .running(let start, _, _, _) = self { return start }
     return nil
   }
 
-  /// Whether this says what `other` says at `date`: the same timer, goal and segment colours, and a
-  /// total no more than 90 seconds apart. Rewriting then would only spend complication reloads.
+  var activityFill: String? {
+    if case .running(_, _, _, let fill) = self { return fill }
+    return nil
+  }
+
+  /// Reuse an equivalent timer, activity colour, goal, strip and total within 90 seconds.
   func matches(_ other: Self, at date: Date) -> Bool {
     switch (self, other) {
     case (.idle, .idle): break
-    case (.running(let a, let titleA, _), .running(let b, let titleB, _)) where a == b && titleA == titleB: break
+    case (.running(let a, let titleA, _, let fillA), .running(let b, let titleB, _, let fillB))
+      where a == b && titleA == titleB && fillA == fillB: break
     default: return false
     }
     switch (today, other.today) {

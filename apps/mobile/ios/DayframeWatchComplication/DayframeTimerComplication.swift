@@ -87,17 +87,18 @@ struct TimerComplicationFace: View {
   }
 
   private var runningSince: Date? { snapshot?.runningSince }
+  private var activityColor: Color? { snapshot?.activityFill.flatMap { Color(hex: $0) } }
   private var today: WatchComplicationDay? { snapshot?.today }
   private var todaySeconds: Int? { today?.seconds(at: date, runningSince: runningSince) }
 
-  /// Recording: the elapsed time alone in the centre, a coral dot above it. Otherwise today's total
+  /// Recording: centred elapsed time with the assigned activity's dot above it. Otherwise today's total
   /// under the Dayframe mark, or the mark alone when there is no total yet.
   private var circular: some View {
     ZStack {
       AccessoryWidgetBackground()
       if let start = runningSince {
         VStack(spacing: 2) {
-          recordingDot(size: 5)
+          activityDot(color: activityColor ?? .clear, size: 5)
           elapsed(since: start, font: .system(size: 16, weight: .bold))
             .frame(maxWidth: .infinity)
           Color.clear.frame(width: 5, height: 5)
@@ -129,7 +130,7 @@ struct TimerComplicationFace: View {
     VStack(alignment: .leading, spacing: 0) {
       eyebrow
       switch snapshot {
-      case .running(let start, _, _):
+      case .running(let start, _, _, _):
         HStack(alignment: .center, spacing: 5) {
           elapsed(since: start, font: .system(size: 28, weight: .bold)).layoutPriority(1)
           if let seconds = todaySeconds {
@@ -166,8 +167,8 @@ struct TimerComplicationFace: View {
 
   @ViewBuilder private var eyebrow: some View {
     HStack(spacing: 4) {
-      if case .running(_, let title, _) = snapshot {
-        recordingDot(size: 6)
+      if case .running(_, let title, _, _) = snapshot {
+        if let activityColor { activityDot(color: activityColor, size: 6) }
         if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
           Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).privacySensitive()
         } else {
@@ -182,9 +183,9 @@ struct TimerComplicationFace: View {
     }
   }
 
-  private func recordingDot(size: CGFloat) -> some View {
+  private func activityDot(color: Color, size: CGFloat) -> some View {
     Circle()
-      .fill(recordingCoral)
+      .fill(color)
       .frame(width: size, height: size)
       .widgetAccentable()
       .accessibilityHidden(true)
