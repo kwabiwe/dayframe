@@ -37,8 +37,9 @@ private struct TimerProvider: TimelineProvider {
       completion(Timeline(entries: [TimerEntry(date: now, snapshot: snapshot)], policy: .never))
       return
     }
-    if snapshot.runningSince != nil {
-      let minute = calendar.dateInterval(of: .minute, for: now)?.start ?? now
+    if let start = snapshot.runningSince {
+      let elapsedMinutes = max(0, floor(now.timeIntervalSince(start) / 60))
+      let minute = start.addingTimeInterval(elapsedMinutes * 60)
       let entries = [TimerEntry(date: now, snapshot: snapshot)]
         + (1...60).map { TimerEntry(date: minute.addingTimeInterval(Double($0) * 60), snapshot: snapshot) }
       completion(Timeline(entries: entries, policy: .atEnd))
@@ -71,6 +72,7 @@ private struct TimerComplicationView: View {
 
 /// The complication's drawing, given its family explicitly (WidgetKit's environment value is read-only).
 struct TimerComplicationFace: View {
+  @Environment(\.isLuminanceReduced) private var luminanceReduced
   let family: WidgetFamily
   let snapshot: WatchComplicationSnapshot?
   let date: Date
@@ -189,12 +191,13 @@ struct TimerComplicationFace: View {
   }
 
   private func elapsed(since start: Date, font: Font) -> some View {
-    Text(timerInterval: start ... Date.distantFuture, countsDown: false, showsHours: true)
+    let minuteClock = Self.duration(max(0, Int(date.timeIntervalSince(start))))
+    let clock = luminanceReduced ? Text(minuteClock) : Text(start, style: .timer)
+    return clock
       .font(font.monospacedDigit())
       .multilineTextAlignment(family == .accessoryCircular ? .center : .leading)
       .lineLimit(1)
       .minimumScaleFactor(0.5)
-      .privacySensitive()
   }
 
   /// "3h 25m", "8h" on the hour, or "25m" under an hour.

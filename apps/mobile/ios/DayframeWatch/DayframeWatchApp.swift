@@ -174,7 +174,7 @@ struct IdleView: View {
         HStack(alignment: .firstTextBaseline) {
           Text("Today").font(WatchStyle.display(20, relativeTo: .title3))
           Spacer(minLength: 4)
-          if !timer.reachable { PhoneLinkUnavailablePill() }
+          PhoneLinkUnavailablePill(reachable: timer.reachable)
         }
         DayStrip(display: timer.display)
         TodayTotal(display: timer.display)
@@ -247,21 +247,33 @@ struct TodayTotal: View {
 
 struct PhoneLinkUnavailablePill: View {
   @Environment(\.isLuminanceReduced) private var luminanceReduced
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var showWarning = false
+  let reachable: Bool
+
+  private var waitingForPhone: Bool {
+    scenePhase == .active && !luminanceReduced && !reachable
+  }
 
   var body: some View {
-    if !luminanceReduced {
-      HStack(spacing: 4) {
-        Image(systemName: "iphone.slash").font(.system(size: 11, weight: .semibold))
-          .foregroundStyle(WatchStyle.textSecondary)
-        Text("iPhone unavailable").font(.system(size: 12, weight: .semibold))
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-      }
-      .padding(.horizontal, 7)
-      .padding(.vertical, 3)
+    let visible = waitingForPhone && showWarning
+    Image(systemName: "iphone.slash")
+      .font(.system(size: 12, weight: .semibold))
+      .foregroundStyle(WatchStyle.textSecondary)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 2)
       .background(Capsule().fill(WatchStyle.surfaceMuted))
+      .opacity(visible ? 1 : 0)
+      .accessibilityHidden(!visible)
       .accessibilityLabel("Live connection to Dayframe on iPhone unavailable")
-    }
+      .task(id: waitingForPhone) {
+        showWarning = false
+        guard waitingForPhone else { return }
+        // WatchConnectivity can report an inactive link briefly while the app wakes.
+        try? await Task.sleep(for: .seconds(2))
+        guard !Task.isCancelled else { return }
+        showWarning = true
+      }
   }
 }
 
@@ -319,7 +331,7 @@ struct RunningView: View {
           }
           .accessibilityElement(children: .combine)
           Spacer(minLength: 4)
-          if !timer.reachable { PhoneLinkUnavailablePill() }
+          PhoneLinkUnavailablePill(reachable: timer.reachable)
         }
         LiveBlock(display: timer.isStartPending ? nil : timer.display, startedAt: startedAt)
         StopOrb(startedAt: startedAt, enabled: timer.canSend || timer.canQueueStop) { timer.changeRecording() }
@@ -389,12 +401,7 @@ struct LiveClock: View {
   @Environment(\.isLuminanceReduced) private var luminanceReduced
 
   var body: some View {
-    if luminanceReduced {
-      TimelineView(.periodic(from: startedAt, by: 60)) { context in
-        Text(spokenDuration(max(0, Int(context.date.timeIntervalSince(startedAt)))))
-          .monospacedDigit()
-      }
-    } else if rolling {
+    if rolling && !luminanceReduced {
       TimelineView(.periodic(from: startedAt, by: 1)) { context in
         let seconds = max(0, Int(context.date.timeIntervalSince(startedAt)))
         Text(Self.format(seconds))
@@ -403,7 +410,7 @@ struct LiveClock: View {
           .animation(.snappy(duration: 0.3), value: seconds)
       }
     } else {
-      Text(timerInterval: startedAt ... Date.distantFuture, countsDown: false)
+      Text(startedAt, style: .timer)
         .monospacedDigit()
     }
   }
