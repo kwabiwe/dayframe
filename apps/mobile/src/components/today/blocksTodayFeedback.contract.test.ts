@@ -33,7 +33,10 @@ describe("Today Blocks feedback", () => {
   it("warns on a committed delete and lands restored rows on Undo", () => {
     expect(dashboard).toContain('if (coordinator.activate(prepared.token)) playHaptic("delete");');
     const undo = body("function undoDeletion(");
-    expect(undo).toMatch(/if \(getDeletionCoordinator\(\)\.undo\(pendingDeletion\.token\)\) \{\s*playHaptic\("undoRestore"\);\s*setRowLanding\(nextLandingRequest\(pendingDeletion\.entries\.map/);
+    expect(undo).toContain("getDeletionCoordinator().undo(pendingDeletion.token);");
+    expect(undo).not.toContain('playHaptic("undoRestore")');
+    const restore = body("function getDeletionCoordinator(");
+    expect(restore).toMatch(/undoHeldTimeEntryDeletes\(owner, commandIds, isCurrent\)\.then\(\(undone\) => \{\s*if \(!isCurrent\(\)\) return;\s*if \(!undone\) \{\s*reportFailure\(\);\s*return;\s*\}[\s\S]*?playHaptic\("undoRestore"\);\s*setRowLanding\(nextLandingRequest\(entryIds\)\);/);
   });
 
   it("never plays haptics from refresh, reconciliation or rollback paths", () => {
