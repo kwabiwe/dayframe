@@ -239,6 +239,7 @@ function growEntering(delay: number) {
 export const ReportWeekColumns = memo(function ReportWeekColumns({
   animate,
   days,
+  expanded = false,
   focusedKey,
   onFocus,
   theme,
@@ -246,6 +247,7 @@ export const ReportWeekColumns = memo(function ReportWeekColumns({
 }: {
   animate: boolean;
   days: readonly ReportDayStack[];
+  expanded?: boolean;
   focusedKey: string | null;
   onFocus: (key: string | null) => void;
   theme: MobileTheme;
@@ -261,7 +263,7 @@ export const ReportWeekColumns = memo(function ReportWeekColumns({
     >
       {days.map((day) => {
         const focused = focusedKey === day.key;
-        const dimmed = focusedKey !== null && !focused;
+        const dimmed = !expanded && focusedKey !== null && !focused;
         const heights = reportStackHeights(day.segments.map((s) => s.seconds), busiest, WEEK_COLUMN_HEIGHT, 3, 3);
         const name = formatLocaleDate(day.start, { weekday: "long", day: "numeric", month: "long" });
         return (
@@ -272,7 +274,7 @@ export const ReportWeekColumns = memo(function ReportWeekColumns({
             accessibilityRole="button"
             accessibilityState={{ selected: focused }}
             onPress={() => onFocus(focused ? null : day.key)}
-            style={styles.weekColumn}
+            style={expanded && focused ? [styles.weekColumn, { backgroundColor: theme.surfaceMuted, borderRadius: 10 }] : styles.weekColumn}
             testID={`reports-week-day-${day.key}`}
           >
             <View style={[styles.weekStack, { opacity: dimmed ? 0.35 : 1 }]}>
@@ -295,7 +297,7 @@ export const ReportWeekColumns = memo(function ReportWeekColumns({
                 { color: focused ? theme.textPrimary : day.key === todayKey ? theme.accentText : theme.textMuted },
               ]}
             >
-              {formatLocaleDate(day.start, { weekday: "narrow" })}
+              {formatLocaleDate(day.start, { weekday: expanded ? "short" : "narrow" })}
             </Text>
           </Pressable>
         );

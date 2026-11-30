@@ -8,8 +8,10 @@ const dashboard = readFileSync(fileURLToPath(new URL("../DayframeDashboard.tsx",
 describe("Today layout", () => {
   it("renders only today's section as rows and the earlier days as the footer", () => {
     expect(dashboard).toContain("const todaySections = useMemo(() => historySections.filter((section) => section.isToday), [historySections]);");
-    expect(dashboard).toContain("data={todaySections}");
-    expect(dashboard).toMatch(/renderItem=\{\(\{ item \}\) => \(\s*<TodayBlockRows/);
+    expect(dashboard).toContain("data={splitToday ? [] : todaySections}");
+    expect(dashboard).toContain("renderItem={({ item }) => renderRows(item)}");
+    expect(dashboard).toContain("splitToday ? todaySections.map");
+    expect(dashboard).toMatch(/const renderRows =[\s\S]*?<TodayBlockRows/);
     expect(dashboard).toMatch(/ListFooterComponent=\{\([\s\S]*?<Reanimated\.View layout=\{localLayoutTransition\(reduceMotion\)\} style=\{styles\.todayListFooter\}>\s*<EarlierThisWeek days=\{earlierDays\} onOpenDay=\{openCalendarDay\}/);
     expect(dashboard).not.toContain("HistoryDayCard");
   });

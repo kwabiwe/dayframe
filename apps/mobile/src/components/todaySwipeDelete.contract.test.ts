@@ -48,8 +48,8 @@ describe("Today rows swipe-to-delete contract", () => {
 
   it("deletes directly from the list without a confirmation step", () => {
     const historyRenderSource = dashboardSource.slice(
-      dashboardSource.indexOf("renderItem={({ item }) =>"),
-      dashboardSource.indexOf("ItemSeparatorComponent")
+      dashboardSource.indexOf("const renderRows ="),
+      dashboardSource.indexOf("return (\n      <TodayReviewPresentationProvider")
     );
 
     expect(historyRenderSource).toContain("onDeleteEntries={scheduleHistoryDeletion}");

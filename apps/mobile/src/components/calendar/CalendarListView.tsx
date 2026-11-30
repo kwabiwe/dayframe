@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, RefreshControl, type ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { runOnJS } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { calendarReviewRowKey, type CalendarReviewLog } from "../../lib/calendarReviewLog";
@@ -35,6 +35,7 @@ import { ROW_BLOCK, rowBlockHeight } from "../../lib/todayBlockRows";
 import { formatLocaleDate } from "../../lib/localeDateFormat";
 import { localLayoutTransition, localPresenceEntering, localPresenceExiting } from "../../lib/motion";
 import { nowRowKey } from "../../lib/calendarTodayPress";
+import { TodayPullBlocks, usePullRefreshOffset } from "../today/TodayPullBlocks";
 
 /**
  * Calendar › List on the iPhone (location v4 step 9, mock-up #ios-list, placement A): the day's blocks
@@ -319,6 +320,7 @@ export function CalendarListView({
   // mounting fresh from Grid, a day change or places arriving later all still land on it. "N to check"
   // asks for the next "?" the same way (step 14 part 3b).
   const scroller = useRef<ScrollView>(null);
+  const { scrollY, onScroll } = usePullRefreshOffset();
   // Each row's view, measured against the scroll content when the jump happens, so the position is the
   // row's current one, never a remembered one (Codex r3 on #573).
   const rowViews = useRef(new Map<string, View>());
@@ -543,8 +545,13 @@ export function CalendarListView({
     return next;
   });
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
+    <View style={{ flex: 1, backgroundColor: theme.background }}>
+    <TodayPullBlocks refreshing={refreshing} reduceMotion={reduceMotion} scrollY={scrollY}
+      theme={theme} topOffset={4} testID="calendar-list-pull-blocks" />
+    <Animated.ScrollView
+      contentContainerStyle={[styles.content, { backgroundColor: theme.background }]}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       onMomentumScrollEnd={() => { dragging.current = false; }}
       onScrollBeginDrag={() => {
         dragging.current = true;
@@ -553,8 +560,7 @@ export function CalendarListView({
       }}
       onScrollEndDrag={() => { dragging.current = false; }}
       ref={scroller}
-      refreshControl={<RefreshControl colors={[theme.accent]} onRefresh={onRefresh} refreshing={refreshing} tintColor={theme.accent} />}
-      style={{ backgroundColor: theme.background }}
+      refreshControl={<RefreshControl colors={["transparent"]} onRefresh={onRefresh} refreshing={refreshing} tintColor="transparent" />}
       testID="calendar-list"
     >
       {/* The content's own view: rows are measured against it (a native ref, as Fabric needs; Codex r4 on #573). */}
@@ -656,7 +662,8 @@ export function CalendarListView({
       </Animated.View>
       </View>
       </GestureDetector>
-    </ScrollView>
+    </Animated.ScrollView>
+    </View>
   );
 }
 

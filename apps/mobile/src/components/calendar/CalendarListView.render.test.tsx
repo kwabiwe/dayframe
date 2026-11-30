@@ -29,7 +29,14 @@ vi.mock("react-native", async () => {
   View: "View",
   };
 });
-vi.mock("react-native-reanimated", () => ({ default: { View: "AnimatedView" }, runOnJS: (fn: unknown) => fn }));
+vi.mock("react-native-reanimated", async () => ({
+  default: { View: "AnimatedView", ScrollView: (await import("react-native")).ScrollView },
+  runOnJS: (fn: unknown) => fn,
+}));
+vi.mock("../today/TodayPullBlocks", () => ({
+  TodayPullBlocks: () => null,
+  usePullRefreshOffset: () => ({ onScroll: vi.fn(), scrollY: { value: 0 } }),
+}));
 // The List's day swipe (a horizontal pan on the List).
 const swipe = vi.hoisted(() => ({ onEnd: null as null | ((event: { translationX: number; velocityX: number }, success: boolean) => void), tick: vi.fn() }));
 vi.mock("../../lib/daySwipeHaptic", () => ({ playDaySwipeTick: swipe.tick }));

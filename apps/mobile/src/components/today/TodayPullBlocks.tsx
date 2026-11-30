@@ -1,15 +1,11 @@
-import { useEffect } from "react";
-import { StyleSheet } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Animated, Easing, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Reanimated, {
-  Easing,
   ReduceMotion,
-  cancelAnimation,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
-  withRepeat,
-  withSequence,
   withTiming,
   type SharedValue,
 } from "react-native-reanimated";
@@ -28,7 +24,19 @@ export const PULL_BLOCKS: readonly { color: DayframePaletteKey; height: number }
 ];
 /** Pull this far (points past the top) for every block to stand at full height. */
 export const PULL_FULL_DISTANCE = 90;
-const PULSE = { halfMs: 250, staggerMs: 50, low: 0.4 } as const;
+const PULSE = { durationMs: 500, staggerMs: 50, low: 0.4 } as const;
+
+export function pullRefreshColors(mode: MobileTheme["mode"]) {
+  return PULL_BLOCKS.map(({ color }) => blockColorsFor(color, mode).fill);
+}
+
+export function usePullRefreshOffset() {
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => { scrollY.value = event.contentOffset.y; },
+  });
+  return { scrollY, onScroll };
+}
 
 /** How tall block `index` stands for a pull of `distance` points (0–1), as in the prototype. */
 export function pullBlockScale(distance: number, index: number) {
@@ -47,15 +55,20 @@ export function TodayPullBlocks({
   reduceMotion,
   scrollY,
   theme,
+  topOffset,
+  testID = "today-pull-blocks",
 }: {
   refreshing: boolean;
   reduceMotion: boolean;
   /** The list's content offset; negative while pulled past the top. */
   scrollY: SharedValue<number>;
   theme: MobileTheme;
+  topOffset?: number;
+  testID?: string;
 }) {
   // As in the prototype: the row sits just inside the top safe area, blocks standing on its floor.
-  const top = useSafeAreaInsets().top - 6;
+  const insets = useSafeAreaInsets();
+  const top = topOffset ?? insets.top - 6;
   const shown = useSharedValue(refreshing ? 1 : 0);
   useEffect(() => {
     shown.value = withTiming(refreshing ? 1 : 0, { duration: refreshing ? 120 : 200, reduceMotion: ReduceMotion.Never });
@@ -73,7 +86,7 @@ export function TodayPullBlocks({
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
       style={[styles.row, { top }, rowStyle]}
-      testID="today-pull-blocks"
+      testID={testID}
     >
       {PULL_BLOCKS.map((block, index) => (
         <PullBlock
@@ -108,39 +121,41 @@ function PullBlock({
   scrollY: SharedValue<number>;
   shown: SharedValue<number>;
 }) {
-  const pulse = useSharedValue(1);
+  const [phase] = useState(() => new Animated.Value(0));
+  const pulseStyle = useMemo(() => ({
+    transform: [
+      { translateY: phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, height * (1 - PULSE.low) / 2, 0] }) },
+      { scaleY: phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, PULSE.low, 1] }) },
+    ],
+  }), [phase, height]);
 
   useEffect(() => {
-    cancelAnimation(pulse);
-    if (!refreshing || reduceMotion) {
-      pulse.value = 1;
-      return undefined;
-    }
-    const ease = Easing.inOut(Easing.quad);
-    pulse.value = withDelay(
-      index * PULSE.staggerMs,
-      withRepeat(
-        withSequence(
-          withTiming(PULSE.low, { duration: PULSE.halfMs, easing: ease, reduceMotion: ReduceMotion.Never }),
-          withTiming(1, { duration: PULSE.halfMs, easing: ease, reduceMotion: ReduceMotion.Never })
-        ),
-        -1,
-        false,
-        undefined,
-        ReduceMotion.Never
-      )
-    );
-    return () => cancelAnimation(pulse);
-  }, [index, pulse, reduceMotion, refreshing]);
+    if (!refreshing || reduceMotion) return;
+    const animation = Animated.loop(Animated.timing(phase, {
+      toValue: 1,
+      duration: PULSE.durationMs,
+      easing: Easing.inOut(Easing.quad),
+      isInteraction: false,
+      useNativeDriver: true,
+    }));
+    const stagger = setTimeout(() => animation.start(), index * PULSE.staggerMs);
+    return () => {
+      clearTimeout(stagger);
+      animation.stop();
+      phase.setValue(0);
+    };
+  }, [index, phase, reduceMotion, refreshing]);
 
-  const style = useAnimatedStyle(() => {
-    // While refreshing (or fading out after it) the block stands at full height and pulses.
-    const pulled = pullBlockScale(-scrollY.value, index);
-    const stand = Math.max(pulled, shown.value);
-    return { transform: [{ translateY: (height * (1 - stand * pulse.value)) / 2 }, { scaleY: stand * pulse.value }] };
+  const pullStyle = useAnimatedStyle(() => {
+    const stand = Math.max(pullBlockScale(-scrollY.value, index), shown.value);
+    return { transform: [{ translateY: (height * (1 - stand)) / 2 }, { scaleY: stand }] };
   });
 
-  return <Reanimated.View style={[styles.block, { backgroundColor: color, height }, style]} />;
+  return (
+    <Reanimated.View style={[styles.slot, { height }, pullStyle]}>
+      <Animated.View style={[styles.block, { backgroundColor: color }, pulseStyle]} />
+    </Reanimated.View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -154,5 +169,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 0,
   },
-  block: { borderRadius: 3, width: 9 },
+  slot: { width: 9 },
+  block: { ...StyleSheet.absoluteFill, borderRadius: 3 },
 });

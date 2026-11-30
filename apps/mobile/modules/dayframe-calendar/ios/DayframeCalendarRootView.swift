@@ -64,7 +64,9 @@ struct DayframeCalendarRootView: View {
         playSelectionHaptic()
         actions.pressToday()
       }
-      viewMenu(presentation: presentation, theme: theme)
+      if !presentation.externalViewSelector {
+        viewMenu(presentation: presentation, theme: theme)
+      }
     }
     .dynamicTypeSize(.xSmall ... .xxxLarge)
   }

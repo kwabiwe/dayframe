@@ -20,7 +20,8 @@ import {
 import { CalendarGlyph } from "@/components/calendar/DatePickerCalendar";
 import { compactDuration } from "../today/todayBlocksLayout";
 import { playHaptic } from "@/lib/haptics";
-import { MOBILE_DISPLAY_FONT } from "../../lib/mobileTypography";
+import { MOBILE_DISPLAY_FONT, mobileTextProps } from "../../lib/mobileTypography";
+import { dashboardPresentationLayout } from "../../lib/dashboardPresentationLayout";
 import {
   formatReportDelta,
   previousReportWindow,
@@ -183,6 +184,7 @@ function ReportsTabView({
   const calendarRef = useRef<View>(null);
   const { fontScale, width } = useWindowDimensions();
   const stackedHeader = fontScale > 1 || width < 375;
+  const split = dashboardPresentationLayout(width, fontScale).split;
   const { reduceMotion, resolved } = useResolvedReduceMotionPreference();
   const focusedNow = useRef(nowMs);
   activeFilterPresentation.current = filterPresentation;
@@ -428,7 +430,7 @@ function ReportsTabView({
   const facetChips = useMemo(() => reportFacetChips(facets, facetOptions), [facetOptions, facets]);
   const universe = filterOptions.map((option) => option.key);
   const columns = reportCompactNumericColumns(
-    contentWidth,
+    split ? (contentWidth - 16) / 2 : contentWidth,
     fontScale,
     segments.map((s) => compactDuration(s.durationMs / 1000)),
   );
@@ -690,6 +692,55 @@ function ReportsTabView({
         : range.title;
   // More always says "More": the hero names the chosen range ("framed 1 Nov – 31 Jan"), so the
   // one-row header never reflows when the range changes (UIA-002); VoiceOver hears the range.
+  const breakdownSeconds = focusedDay?.seconds ?? report?.selectedLoggedSeconds ?? 0;
+  const breakdownSegments = focusedDay
+    ? focusedDay.segments.flatMap((segment) => {
+        const activity = segments.find(({ key }) => key === segment.key);
+        return activity ? [{ ...segment, name: activity.categoryName }] : [];
+      })
+    : segments.map(({ key, categoryName: name, durationMs, color }) => ({
+        key, name, seconds: durationMs / 1_000, color,
+      }));
+  const focusDay = (key: string | null) => {
+    playHaptic("tick");
+    announceHero.current = true;
+    setFocusedDayKey(key);
+  };
+  const trend = report && (
+    choice === "week" && days.length === 7 ? (
+      <ReportWeekColumns
+        animate={playBlocks}
+        days={days}
+        expanded={split}
+        focusedKey={focusedDay?.key ?? null}
+        onFocus={focusDay}
+        theme={theme}
+        todayKey={todayKey}
+      />
+    ) : choice === "month" ? (
+      days.length ? <ReportMonthGrid days={days} theme={theme} todayKey={todayKey} /> : null
+    ) : (
+      <ReportActivityChart
+        buckets={report.buckets}
+        axisLayout={range.axisLayout}
+        theme={theme}
+        reduceMotion={reduceMotion || !isFocused || !foreground}
+        semanticContextKey={`${requestKey}:${JSON.stringify(selection)}:${isFocused}:${foreground}:${Boolean(datePresentation)}:${Boolean(filterPresentation)}`}
+        outsidePressDismissal={tooltipOutsidePress}
+      />
+    )
+  );
+  const weeklyWrapped = report && choice === "week" && days.length === 7 ? (
+    <WeeklyWrapped
+      key={range.buckets[0].key}
+      activities={report.allCategorySegments}
+      days={days}
+      range={range}
+      reduceMotion={reduceMotion}
+      theme={theme}
+      todayKey={todayKey}
+    />
+  ) : null;
   const moreLabel = "More";
   const openFilters = () => {
     setTooltipOutsidePress((value) => value + 1);
@@ -815,45 +866,17 @@ function ReportsTabView({
         {report ? (
           <ReportHero
             delta={delta}
-            focusLabel={focusLabel}
+            focusLabel={split ? null : focusLabel}
             period={reportHeroPeriod(choice, range)}
-            spokenTotal={spokenReportDuration(heroSeconds)}
+            spokenTotal={spokenReportDuration(split ? report.selectedLoggedSeconds : heroSeconds)}
             theme={theme}
-            total={compactDuration(heroSeconds)}
-          />
-        ) : null}
-        {report && choice === "week" && days.length === 7 ? (
-          <WeeklyWrapped
-            key={range.buckets[0].key}
-            activities={report.allCategorySegments}
-            days={days}
-            range={range}
-            reduceMotion={reduceMotion}
-            theme={theme}
-            todayKey={todayKey}
+            total={compactDuration(split ? report.selectedLoggedSeconds : heroSeconds)}
           />
         ) : null}
         {report && summary?.notLoggedSeconds ? (
-          // Location v4 step 18: time at places you haven't named, outside the total and goals.
           <ReportNotLogged seconds={summary.notLoggedSeconds} theme={theme} />
         ) : null}
-        {report && choice === "week" && days.length === 7 ? (
-          <ReportWeekColumns
-            animate={playBlocks && choice === "week"}
-            days={days}
-            focusedKey={focusedDay?.key ?? null}
-            onFocus={(key) => {
-              playHaptic("tick");
-              announceHero.current = true;
-              setFocusedDayKey(key);
-            }}
-            theme={theme}
-            todayKey={todayKey}
-          />
-        ) : null}
-        {report && choice === "month" && days.length ? (
-          <ReportMonthGrid days={days} theme={theme} todayKey={todayKey} />
-        ) : null}
+        {!split && (choice === "week" || choice === "month") ? trend : null}
         {goalDays.length && dailyGoalMinutes ? (
           <ReportGoalStreak
             days={goalDays}
@@ -883,59 +906,71 @@ function ReportsTabView({
         ) : !report ? (
           <ReportLoadingFrame range={range} theme={theme} />
         ) : (
-          <Pressable
-            accessible={false}
-            onPress={() => setTooltipOutsidePress((value) => value + 1)}
-            style={s.outsideDismissSurface}
-            testID="report-tooltip-outside-summary"
-          >
-            {rangeFailure ? (
-              <Text style={{ color: theme.textSecondary }}>
-                {rangeFailure.offline
-                  ? "Saved report for this range. Connect to refresh."
-                  : "Saved report for this range. It couldn't refresh just now."}
-              </Text>
+          <View style={split ? s.splitReports : undefined} testID={split ? "reports-split" : undefined}>
+            {split && trend ? (
+              <View style={[s.trend, { backgroundColor: theme.surface }]}>
+                <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header"
+                  style={[s.panelHeading, { color: theme.textPrimary }]}>{choice === "week" ? "Time by day" : "Time over this range"}</Text>
+                {trend}
+              </View>
             ) : null}
-            <ReportDonutCard
-              empty={
-                selection.mode === "none"
-                  ? "No activities selected"
-                  : report.selectedLoggedSeconds === 0
-                    ? selection.mode === "include"
-                      ? "No logged time for the selected activities."
-                      : "No tracked time yet."
-                    : null
-              }
-              numberWidths={{
-                duration: columns.durationWidth,
-                fontSize: columns.fontSize,
-                gap: columns.gap,
-                percent: columns.percentWidth,
-              }}
-              onInteraction={() => setTooltipOutsidePress((value) => value + 1)}
-              onScrubbingChange={onScrubbingChange}
-              periodLabel={donutPeriodLabel}
-              segments={segments.map((segment) => ({
-                key: segment.key,
-                name: segment.categoryName,
-                seconds: segment.durationMs / 1000,
-                color: segment.color,
-              }))}
-              theme={theme}
-              totalSeconds={report.selectedLoggedSeconds}
-            />
-          </Pressable>
+            <Pressable
+              accessible={false}
+              onPress={() => setTooltipOutsidePress((value) => value + 1)}
+              style={[s.outsideDismissSurface, split && s.breakdown]}
+              testID="report-tooltip-outside-summary"
+            >
+              {split ? (
+                <View style={[s.breakdownHeader, { backgroundColor: theme.surface }]}>
+                  <View style={s.breakdownTitle}>
+                    <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header"
+                      style={[s.panelHeading, { color: theme.textPrimary }]}>Activity breakdown</Text>
+                    <Text {...mobileTextProps("metadata")} style={{ color: theme.textSecondary }}>
+                      {focusLabel ?? range.title}
+                    </Text>
+                  </View>
+                  {focusedDay ? (
+                    <Pressable accessibilityRole="button" onPress={() => focusDay(null)} style={s.clearDay}>
+                      <Text {...mobileTextProps("metadata")} style={{ color: theme.textPrimary }}>Whole week</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+              {rangeFailure ? (
+                <Text style={{ color: theme.textSecondary }}>
+                  {rangeFailure.offline
+                    ? "Saved report for this range. Connect to refresh."
+                    : "Saved report for this range. It couldn't refresh just now."}
+                </Text>
+              ) : null}
+              <ReportDonutCard
+                empty={
+                  selection.mode === "none"
+                    ? "No activities selected"
+                    : breakdownSeconds === 0
+                      ? selection.mode === "include"
+                        ? "No logged time for the selected activities."
+                        : "No tracked time yet."
+                      : null
+                }
+                numberWidths={{
+                  duration: columns.durationWidth,
+                  fontSize: columns.fontSize,
+                  gap: columns.gap,
+                  percent: columns.percentWidth,
+                }}
+                onInteraction={() => setTooltipOutsidePress((value) => value + 1)}
+                onScrubbingChange={onScrubbingChange}
+                periodLabel={focusLabel ?? donutPeriodLabel}
+                segments={breakdownSegments}
+                theme={theme}
+                totalSeconds={breakdownSeconds}
+              />
+            </Pressable>
+          </View>
         )}
-        {report && choice !== "week" && choice !== "month" ? (
-          <ReportActivityChart
-            buckets={report.buckets}
-            axisLayout={range.axisLayout}
-            theme={theme}
-            reduceMotion={reduceMotion || !isFocused || !foreground}
-            semanticContextKey={`${requestKey}:${JSON.stringify(selection)}:${isFocused}:${foreground}:${Boolean(datePresentation)}:${Boolean(filterPresentation)}`}
-            outsidePressDismissal={tooltipOutsidePress}
-          />
-        ) : null}
+        {weeklyWrapped}
+        {!split && choice !== "week" && choice !== "month" ? trend : null}
         {report && summary?.gettingAround && summary.gettingAround.totalSeconds > 0 ? (
           <ReportGettingAround reduceMotion={reduceMotion} summary={summary.gettingAround} theme={theme} />
         ) : null}
@@ -959,6 +994,16 @@ const s = StyleSheet.create({
   stretchedSwitchSlot: { flex: 1, minWidth: 0 },
   title: { fontFamily: MOBILE_DISPLAY_FONT.bold, fontSize: 30, lineHeight: 36 },
   outsideDismissSurface: { gap: 14 },
+  splitReports: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
+  trend: { flex: 1, minWidth: 0, borderRadius: DAYFRAME_BLOCKS.radius.phoneCard, padding: 14 },
+  breakdown: { flex: 1, minWidth: 0, gap: 8 },
+  breakdownHeader: {
+    flexDirection: "row", alignItems: "center", gap: 8, padding: 14,
+    borderRadius: DAYFRAME_BLOCKS.radius.phoneCard,
+  },
+  breakdownTitle: { flex: 1, minWidth: 0, gap: 3 },
+  panelHeading: { fontFamily: MOBILE_DISPLAY_FONT.bold, fontSize: 20 },
+  clearDay: { minHeight: 44, justifyContent: "center", alignItems: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   rangeAction: {
     flex: 1,

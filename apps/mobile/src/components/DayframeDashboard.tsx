@@ -4,7 +4,8 @@ import { KeepTodayAwake, useKeepTodayAwake } from "@/lib/deviceDisplay";
 import { buildWatchDisplay, useWatchTimer, watchStopTime } from "@/lib/watchTimer";
 import { FORGOTTEN_TIMER_AGE_MS, forgottenTimerAvailable, subscribeForgottenTimerOpens } from "@/lib/forgottenTimer";
 import { ForgottenTimerCard } from "@/components/today/ForgottenTimerCard";
-import { CalendarDayInspector, calendarInspectorWidth } from "@/components/calendar/CalendarDayInspector";
+import { CalendarOverview, CalendarViewSelector } from "@/components/calendar/CalendarOverview";
+import { dashboardPresentationLayout } from "@/lib/dashboardPresentationLayout";
 import { useDashboardClockTicks, useLiveTimeInFront } from "@/lib/dashboardClock";
 import { DAYFRAME_NATIVE_TABS } from "@/lib/nativeTabs";
 import { livePresentationAt } from "@/components/today/liveBlockClock";
@@ -30,16 +31,17 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   useWindowDimensions,
   View
 } from "react-native";
-import Reanimated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
+import Reanimated from "react-native-reanimated";
 import Svg, { Circle, Path } from "react-native-svg";
 import { router, useFocusEffect, useIsFocused, usePathname } from "expo-router";
 import { takeDashboardRefresh } from "@/lib/todayRefreshRequest";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   type CompletedEntryCopyAction,
   withGoalExclusions,
@@ -92,7 +94,7 @@ import { TodaySwitchSheet } from "./today/TodaySwitchSheet";
 import { StopFlightOverlay, type StopFlight } from "./today/StopFlightOverlay";
 import { useStopFlightExit } from "./today/useStopFlightExit";
 import { createStopFlightLedger, type StopFlightLedger } from "./today/stopFlightLedger";
-import { TodayPullBlocks } from "./today/TodayPullBlocks";
+import { TodayPullBlocks, pullRefreshColors, usePullRefreshOffset } from "./today/TodayPullBlocks";
 import { PlayOrb } from "./today/PlayOrb";
 import { ReportsSheetPortalContext } from "./reports/ReportsSheetPortal";
 import { bloomActivities, playOrbSupported } from "../lib/playOrb";
@@ -406,7 +408,9 @@ const DashboardContext = createContext<DashboardContextValue | null>(null);
 // Native tabs mount their routes eagerly. Keep sync, HealthKit and timer state in one shared owner.
 export function DayframeDashboardProvider({ children }: { children: ReactNode }) {
   const { width: windowWidth, fontScale } = useWindowDimensions();
-  const inspectorWidth = calendarInspectorWidth(windowWidth, fontScale);
+  const { left: safeLeft, right: safeRight } = useSafeAreaInsets();
+  const { calendarColumns, split: splitToday } = dashboardPresentationLayout(windowWidth - safeLeft - safeRight, fontScale);
+  const expandedCalendar = calendarColumns !== 1;
   const { reloadThemePreference, styles, theme } = useMobileTheme();
   const connectivity = useConnectivity();
   const [data, setData] = useState<MobileBootstrap | null>(null);
@@ -430,6 +434,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const [calendarTransitionDirection, setCalendarTransitionDirection] = useState(1);
   // Calendar › Grid or List (location v4 step 9), remembered on this phone.
   const [calendarLayout, setCalendarLayout] = useState<"grid" | "list">("grid");
+  const [calendarGridView, setCalendarGridView] = useState<"day" | "overview">("overview");
+  const showCalendarOverview = expandedCalendar && calendarLayout === "grid" && calendarGridView === "overview";
   const { showAllPlaces, onToggleShowAllPlaces } = useCalendarPlaceFilter();
   const [calendarHeaderHeight, setCalendarHeaderHeight] = useState<number | null>(null);
   // The Today pill on today: Swift's scroll owner on the Grid, the List's own ScrollView on the List.
@@ -585,12 +591,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     entryId: string;
     owner: ReturnType<typeof todayNoticeOwner>;
   } | null>(null);
-  const todayScrollY = useSharedValue(0);
-  const todayScrollHandler = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      todayScrollY.value = event.contentOffset.y;
-    },
-  });
+  const { scrollY: todayScrollY, onScroll: todayScrollHandler } = usePullRefreshOffset();
+  const { scrollY: reportsScrollY, onScroll: reportsScrollHandler } = usePullRefreshOffset();
   const [stopFlight, setStopFlight] = useState<StopFlight | null>(null);
   // The flight that may still finish, updated synchronously with every set, clear, rollback or restoring
   // publication, so a queued completion can never land on a block that is running again (stopFlightLedger).
@@ -2518,8 +2520,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     const question = item ? timerTripClashQuestion(item) : null;
     return item && question ? timerTripClashWords(item, question, null, clockFormat) : null;
   }, [checkAnswers.held, clockFormat, shownCalendarData]);
-  const nativeCalendarBridge = useMemo(
-    () => buildNativeCalendarBridgeState({
+  const nativeCalendarInput = useMemo(
+    () => ({
       clockFormat,
       data: shownCalendarData,
       reviewItemIds: gridReviewItemIds,
@@ -2551,14 +2553,17 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       theme
     ]
   );
+  const nativeCalendarBridge = useMemo(() => buildNativeCalendarBridgeState(nativeCalendarInput), [nativeCalendarInput]);
   // Stable objects, so DayframeCalendarView re-serialises only when the model or refresh state changes.
+  const nativeRefreshColors = useMemo(() => pullRefreshColors(theme.mode), [theme.mode]);
   const nativeCalendarModel = useMemo(
-    () => ({ ...nativeCalendarBridge.model, layout: calendarLayout, refreshing: false, scrollToNowRequest: calendarScrollToNow }),
-    [calendarLayout, calendarScrollToNow, nativeCalendarBridge.model]
+    () => ({ ...nativeCalendarBridge.model, layout: calendarLayout, refreshing: false,
+      scrollToNowRequest: calendarScrollToNow, externalViewSelector: expandedCalendar, refreshBlockColors: nativeRefreshColors }),
+    [calendarLayout, calendarScrollToNow, expandedCalendar, nativeCalendarBridge.model, nativeRefreshColors],
   );
   const nativeCalendarModelRefreshing = useMemo(
-    () => ({ ...nativeCalendarBridge.model, layout: calendarLayout, refreshing: true, scrollToNowRequest: calendarScrollToNow }),
-    [calendarLayout, calendarScrollToNow, nativeCalendarBridge.model]
+    () => ({ ...nativeCalendarModel, refreshing: true }),
+    [nativeCalendarModel],
   );
   useEffect(() => {
     let cancelled = false;
@@ -4444,6 +4449,23 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     const currentDate = new Date(now);
     const overdue = data?.activeEntry && now - Date.parse(data.activeEntry.startedAt) >= FORGOTTEN_TIMER_AGE_MS
       ? data.activeEntry : null;
+    const renderRows = (section: (typeof todaySections)[number]) => (
+      <TodayBlockRows
+        activeTimerRunning={Boolean(displayedActiveEntry)}
+        activityIconFor={(categoryId) => (categoryId ? categoryIconById.get(categoryId) ?? null : null)}
+        groups={groupHistoryDayEntries(section.entries)}
+        nowMs={minuteNow}
+        onDeleteEntries={scheduleHistoryDeletion}
+        onOpenEntry={openTodayEntry}
+        onReplayEntry={(entry) => {
+          startFromToday(entry.categoryId, entry.description ?? "", entry.tagNames ?? entry.tags?.map((tag) => tag.name) ?? []);
+        }}
+        reduceMotion={reduceMotion}
+        rowLanding={rowLanding}
+        rowPop={rowPop}
+        theme={theme}
+      />
+    );
     return (
       <TodayReviewPresentationProvider
         bootstrap={data}
@@ -4466,7 +4488,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
           contentContainerStyle={[styles.container, styles.todayListContent]}
           onScroll={todayScrollHandler}
           scrollEventThrottle={16}
-          data={todaySections}
+          data={splitToday ? [] : todaySections}
           itemLayoutAnimation={localLayoutTransition(reduceMotion)}
           keyExtractor={(section) => section.key}
           refreshControl={
@@ -4491,84 +4513,72 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                 />
               </View>
 
-              <TodayGoalFrame dateLabel={formatEyebrowDay(currentDate)} theme={theme} {...todayGoalFrame} />
+              <View style={{ flexDirection: splitToday ? "row" : "column", gap: 14, alignItems: "stretch" }}
+                testID={splitToday ? "today-split" : undefined}>
+                <View style={[styles.contentStack, splitToday && { flex: 1, minWidth: 0 }]}>
+                <TodayGoalFrame dateLabel={formatEyebrowDay(currentDate)} theme={theme} {...todayGoalFrame} />
 
-              {overdue && data ? <ForgottenTimerCard
-                key={`${data.workspace.id}:${data.user.id}:${overdue.id}`}
-                entryId={overdue.id}
-                startedAt={overdue.startedAt}
-                owner={timerStopOwner(data)}
-                visible={isFocused && appIsForeground}
-                refresh={() => { void load({ silent: true }); }}
-                reduceMotion={reduceMotion}
-                theme={theme}
-                clockFormat={clockFormat}
-              /> : null}
-
-              <TodayTimerSurface
-                // While the Stop flight's ghost holds the block's place, the block is hidden; once Stop
-                // commits the idle card comes in at once instead of waiting for the retained exit, and
-                // the stopped block never comes back after the ghost has gone (useStopFlightExit).
-                active={stopFlightExit.showIdle ? null : todayLivePresentation}
-                clockFormat={clockFormat}
-                liveHidden={stopFlightExit.liveHidden}
-                openTrip={freshOpenTrip(data?.openTrip, minuteNow)}
-                motionPaused={!isFocused}
-                activeTimerActionsStyle={activeTimerActionsStyle}
-                activeTimerDetailsStyle={activeTimerDetailsStyle}
-                liveLanding={liveLanding}
-                onAddTime={openManualEntry}
-                onOpenActiveTimer={() => presentActiveEditor("existing_active_timer")}
-                onStartActivity={(activityId) => startFromToday(activityId)}
-                onStartBlank={() => startFromToday(null)}
-                onStop={stopFromToday}
-                onSwitch={openSwitchSheet}
-                quickStartColumns={quickStartColumns}
-                reduceMotion={reduceMotion}
-                runningActivityId={displayedActiveEntry?.categoryId ?? null}
-                theme={theme}
-              />
-              <Reanimated.View layout={localLayoutTransition(reduceMotion)}>
-                <TodayRibbonSection
-                  entries={todayRibbonEntries}
-                  nowMs={minuteNow}
-                  onOpenCheck={openTodayRibbonCheck}
-                  onOpenEntry={openTodayEntry}
-                  onOpenWhereWent={openReportsToday}
+                {overdue && data ? <ForgottenTimerCard
+                  key={`${data.workspace.id}:${data.user.id}:${overdue.id}`}
+                  entryId={overdue.id}
+                  startedAt={overdue.startedAt}
+                  owner={timerStopOwner(data)}
+                  visible={isFocused && appIsForeground}
+                  refresh={() => { void load({ silent: true }); }}
                   reduceMotion={reduceMotion}
                   theme={theme}
-                  whereWent={todayWhereWent}
-                  whereWentQuiet={todayWhereWentQuiet}
+                  clockFormat={clockFormat}
+                /> : null}
+
+                <TodayTimerSurface
+                  // While the Stop flight's ghost holds the block's place, the block is hidden; once Stop
+                  // commits the idle card comes in at once instead of waiting for the retained exit, and
+                  // the stopped block never comes back after the ghost has gone (useStopFlightExit).
+                  active={stopFlightExit.showIdle ? null : todayLivePresentation}
+                  clockFormat={clockFormat}
+                  liveHidden={stopFlightExit.liveHidden}
+                  openTrip={freshOpenTrip(data?.openTrip, minuteNow)}
+                  motionPaused={!isFocused}
+                  activeTimerActionsStyle={activeTimerActionsStyle}
+                  activeTimerDetailsStyle={activeTimerDetailsStyle}
+                  liveLanding={liveLanding}
+                  onAddTime={openManualEntry}
+                  onOpenActiveTimer={() => presentActiveEditor("existing_active_timer")}
+                  onStartActivity={(activityId) => startFromToday(activityId)}
+                  onStartBlank={() => startFromToday(null)}
+                  onStop={stopFromToday}
+                  onSwitch={openSwitchSheet}
+                  quickStartColumns={quickStartColumns}
+                  reduceMotion={reduceMotion}
+                  runningActivityId={displayedActiveEntry?.categoryId ?? null}
+                  theme={theme}
                 />
-              </Reanimated.View>
-              {/* Moves with the timer card and mosaic above it (Reanimated owns Today motion). */}
-              <Reanimated.View layout={localLayoutTransition(reduceMotion)}>
-                {/* Location v4 step 14: the Review card is now one quiet chip, opening Calendar › List at the first "?". */}
-                <TodayChecksChip count={todayCheckCount} onOpen={openTodayChecks} reduceMotion={reduceMotion} theme={theme} />
-              </Reanimated.View>
+                </View>
+                <View style={[styles.contentStack, splitToday && { flex: 1, minWidth: 0 }]}>
+                <Reanimated.View layout={localLayoutTransition(reduceMotion)}>
+                  <TodayRibbonSection
+                    entries={todayRibbonEntries}
+                    nowMs={minuteNow}
+                    onOpenCheck={openTodayRibbonCheck}
+                    onOpenEntry={openTodayEntry}
+                    onOpenWhereWent={openReportsToday}
+                    reduceMotion={reduceMotion}
+                    theme={theme}
+                    whereWent={todayWhereWent}
+                    whereWentQuiet={todayWhereWentQuiet}
+                  />
+                </Reanimated.View>
+                {/* Moves with the timer card and mosaic above it (Reanimated owns Today motion). */}
+                <Reanimated.View layout={localLayoutTransition(reduceMotion)}>
+                  {/* Location v4 step 14: the Review card is now one quiet chip, opening Calendar › List at the first "?". */}
+                  <TodayChecksChip count={todayCheckCount} onOpen={openTodayChecks} reduceMotion={reduceMotion} theme={theme} />
+                </Reanimated.View>
+                {splitToday ? todaySections.map((section) => <View key={section.key}>{renderRows(section)}</View>) : null}
+                </View>
+              </View>
             </Animated.View>
           )}
-          renderItem={({ item }) => (
-            <TodayBlockRows
-              activeTimerRunning={Boolean(displayedActiveEntry)}
-              activityIconFor={(categoryId) => (categoryId ? categoryIconById.get(categoryId) ?? null : null)}
-              groups={groupHistoryDayEntries(item.entries)}
-              nowMs={minuteNow}
-              onDeleteEntries={scheduleHistoryDeletion}
-              onOpenEntry={openTodayEntry}
-              onReplayEntry={(entry) => {
-                startFromToday(
-                  entry.categoryId,
-                  entry.description ?? "",
-                  entry.tagNames ?? entry.tags?.map((tag) => tag.name) ?? []
-                );
-              }}
-              reduceMotion={reduceMotion}
-              rowLanding={rowLanding}
-              rowPop={rowPop}
-              theme={theme}
-            />
-          )}
+          renderItem={({ item }) => renderRows(item)}
           ListFooterComponent={(
             // The footer is not a FlatList cell, so it owns its own layout transition and moves
             // with the rows above it rather than popping (motion.md).
@@ -4625,10 +4635,10 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   function renderDashboardTab(tab: DayframeDashboardTab, isFocused: boolean) {
     if (tab === "timer") return renderTodayTab(isFocused);
     if (tab === "calendar") {
-      const routeOpenEvent = (kind: NativeCalendarActionKind, actionId: string) => {
+      const routeOpenEvent = (kind: NativeCalendarActionKind, actionId: string, entries = nativeCalendarBridge.actionEntries) => {
         routeNativeCalendarOpenEvent(
           { actionId, kind },
-          nativeCalendarBridge.actionEntries,
+          entries,
           {
             onOpenActive: () => {
               calendarEditPresentationRef.current = null;
@@ -4649,7 +4659,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       };
 
       return (
-        <SafeAreaView collapsable={false} edges={["top", "left", "right"]} style={[styles.safeArea, { flexDirection: "row" }]}>
+        <SafeAreaView collapsable={false} edges={["top", "left", "right"]} style={styles.safeArea}>
           <View style={styles.nativeCalendarScreen}>
             <ScreenFocusReporter focused={isFocused} onChange={setCalendarOnScreen} />
             <Animated.View style={[styles.nativeCalendarHeader, enteringStyle]}>
@@ -4662,36 +4672,71 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                 theme={theme}
               />
             </Animated.View>
-            <DayframeCalendarView
-              model={isFocused && refreshing ? gridModelRefreshing : gridModel}
-              onChangeLayout={(event) => changeCalendarLayout(event.nativeEvent.layout === "list" ? "list" : "grid")}
-              onHeaderHeight={(event) => setCalendarHeaderHeight(Math.ceil(event.nativeEvent.height))}
-              onPressToday={pressCalendarToday}
-              onChangeDay={(event) => shiftSelectedCalendarDay(event.nativeEvent.days)}
-              onChangeWeek={(event) => shiftSelectedCalendarWeek(event.nativeEvent.weeks)}
-              onOpenActiveTimer={(event) => routeOpenEvent("active", event.nativeEvent.entryId)}
-              onOpenCompletedEntry={(event) => routeOpenEvent("completed", event.nativeEvent.entryId)}
-              onOpenReviewItem={(event) => routeOpenEvent("review", event.nativeEvent.reviewItemId)}
-              onRequestCreateEntry={(event) => {
-                openCalendarManualEntry(
-                  event.nativeEvent.dayKey,
-                  event.nativeEvent.startMinute
-                );
-              }}
-              onRequestBlockEdit={(event) => {
-                if (isFocused) void saveCalendarDrag(event.nativeEvent);
-              }}
-              onRequestRefresh={() => {
-                routeNativeCalendarRefresh(() => {
-                  void load({ visibleRefresh: true });
-                });
-              }}
-              onSelectDay={(event) => selectCalendarDay(event.nativeEvent.dayKey)}
-              // In List the native view is only its header and week strip, at the height it reports.
-              style={calendarLayout === "list" && calendarHeaderHeight
-                ? [styles.nativeCalendarView, { flex: 0, height: calendarHeaderHeight }]
-                : styles.nativeCalendarView}
-            />
+            {expandedCalendar ? (
+              <CalendarViewSelector
+                count={calendarColumns}
+                mode={calendarLayout === "list" ? "list" : showCalendarOverview ? "overview" : "day"}
+                onChange={(mode) => {
+                  playHaptic("tick");
+                  if (mode !== "list") setCalendarGridView(mode);
+                  changeCalendarLayout(mode === "list" ? "list" : "grid");
+                }}
+                theme={theme}
+              />
+            ) : null}
+            <View
+              pointerEvents={showCalendarOverview ? "none" : "auto"}
+              accessibilityElementsHidden={showCalendarOverview}
+              importantForAccessibility={showCalendarOverview ? "no-hide-descendants" : "auto"}
+              style={showCalendarOverview
+                ? [StyleSheet.absoluteFill, { opacity: 0 }]
+                : calendarLayout === "list" && calendarHeaderHeight
+                  ? { height: calendarHeaderHeight }
+                  : styles.nativeCalendarView}
+            >
+              <DayframeCalendarView
+                model={isFocused && refreshing && !showCalendarOverview ? gridModelRefreshing : gridModel}
+                onChangeLayout={(event) => changeCalendarLayout(event.nativeEvent.layout === "list" ? "list" : "grid")}
+                onHeaderHeight={(event) => setCalendarHeaderHeight(Math.ceil(event.nativeEvent.height))}
+                onPressToday={pressCalendarToday}
+                onChangeDay={(event) => shiftSelectedCalendarDay(event.nativeEvent.days)}
+                onChangeWeek={(event) => shiftSelectedCalendarWeek(event.nativeEvent.weeks)}
+                onOpenActiveTimer={(event) => routeOpenEvent("active", event.nativeEvent.entryId)}
+                onOpenCompletedEntry={(event) => routeOpenEvent("completed", event.nativeEvent.entryId)}
+                onOpenReviewItem={(event) => routeOpenEvent("review", event.nativeEvent.reviewItemId)}
+                onRequestCreateEntry={(event) => {
+                  openCalendarManualEntry(event.nativeEvent.dayKey, event.nativeEvent.startMinute);
+                }}
+                onRequestBlockEdit={(event) => {
+                  if (isFocused && !showCalendarOverview) void saveCalendarDrag(event.nativeEvent);
+                }}
+                onRequestRefresh={() => {
+                  routeNativeCalendarRefresh(() => {
+                    void load({ visibleRefresh: true });
+                  });
+                }}
+                onSelectDay={(event) => selectCalendarDay(event.nativeEvent.dayKey)}
+                style={styles.nativeCalendarView}
+              />
+            </View>
+            {showCalendarOverview ? (
+              <CalendarOverview
+                count={calendarColumns}
+                input={nativeCalendarInput}
+                selectedBridge={nativeCalendarBridge}
+                refreshing={isFocused && refreshing}
+                onOpen={(entry, day) => {
+                  if (entry.actionKind === "review" && day.model.selectedDayKey !== selectedDayKey) {
+                    if (!openCheckOn(entry.actionId, day.model.selectedDayKey)) openChecksOn(day.model.selectedDayKey);
+                    return;
+                  }
+                  routeOpenEvent(entry.actionKind, entry.actionId, day.actionEntries);
+                }}
+                onRefresh={() => routeNativeCalendarRefresh(() => { void load({ visibleRefresh: true }); })}
+                onSelectDay={selectCalendarDay}
+                onToday={pressCalendarToday}
+              />
+            ) : null}
             {calendarLayout === "list" ? (
               // The one owner of the Grid ↔ List handoff (Codex r1 on #570): the List fades in over the
               // header's new height and out over the Grid, which the native view switches at once beneath it.
@@ -4763,24 +4808,18 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             {/* The correction modal stays mounted when the same review link switches Day to List. */}
             {locationCorrections.sheet}
           </View>
-          {inspectorWidth > 0 ? (
-            <CalendarDayInspector
-              entries={nativeCalendarModel.entries}
-              onOpen={(entry) => routeOpenEvent(entry.actionKind, entry.actionId)}
-              theme={theme}
-              title={formatLocaleDate(dateFromKey(selectedDayKey), { weekday: "short", day: "numeric", month: "long" })}
-              total={nativeCalendarModel.loggedLabel}
-              width={inspectorWidth}
-            />
-          ) : null}
         </SafeAreaView>
       );
     }
 
     return (
       <SafeAreaView collapsable={false} edges={["top", "left", "right"]} style={styles.safeArea}>
-        <ScrollView
+        <TodayPullBlocks refreshing={isFocused && refreshing} reduceMotion={reduceMotion}
+          scrollY={reportsScrollY} theme={theme} testID="reports-pull-blocks" />
+        <Reanimated.ScrollView
           contentContainerStyle={[styles.container, styles.reportsScrollContent]}
+          onScroll={reportsScrollHandler}
+          scrollEventThrottle={16}
           directionalLockEnabled
           // Scrubbing the Reports donut owns the finger; iOS cancels the page pan when this turns off.
           scrollEnabled={!reportsScrubbing}
@@ -4789,8 +4828,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             <RefreshControl
               refreshing={isFocused && refreshing}
               onRefresh={() => load({ visibleRefresh: true })}
-              tintColor={theme.accent}
-              colors={[theme.accent]}
+              tintColor="transparent"
+              colors={["transparent"]}
             />
           }
         >
@@ -4825,7 +4864,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             />
           ) : null}
           </Animated.View>
-        </ScrollView>
+        </Reanimated.ScrollView>
       </SafeAreaView>
     );
   }

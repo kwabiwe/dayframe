@@ -158,6 +158,8 @@ struct DayframeCalendarScrollResolver: UIViewRepresentable {
     private let horizontalPanGesture = UIPanGestureRecognizer()
     private let longPressGesture = DayframeCalendarLongPressRecognizer()
     private let refreshControl = UIRefreshControl()
+    private let pullBars = DayframeCalendarPullBars()
+    private var refreshOffsetObservation: NSKeyValueObservation?
     private let selectionHaptic = UISelectionFeedbackGenerator()
     private var daySwipeTick = DayframeCalendarDaySwipeTickGate()
     private let displayLinkProxy = DisplayLinkProxy()
@@ -224,6 +226,14 @@ struct DayframeCalendarScrollResolver: UIViewRepresentable {
       longPressGesture.cancelsTouchesInView = true
 
       refreshControl.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
+      pullBars.translatesAutoresizingMaskIntoConstraints = false
+      refreshControl.addSubview(pullBars)
+      NSLayoutConstraint.activate([
+        pullBars.centerXAnchor.constraint(equalTo: refreshControl.centerXAnchor),
+        pullBars.centerYAnchor.constraint(equalTo: refreshControl.centerYAnchor),
+        pullBars.widthAnchor.constraint(equalToConstant: 72),
+        pullBars.heightAnchor.constraint(equalToConstant: 40),
+      ])
       NotificationCenter.default.addObserver(
         self,
         selector: #selector(handleApplicationWillResignActive),
@@ -271,6 +281,9 @@ struct DayframeCalendarScrollResolver: UIViewRepresentable {
       nextScrollView.isDirectionalLockEnabled = true
       nextScrollView.panGestureRecognizer.maximumNumberOfTouches = 1
       nextScrollView.refreshControl = refreshControl
+      refreshOffsetObservation = nextScrollView.observe(\.contentOffset) { [weak self] scroll, _ in
+        self?.updatePullBars(in: scroll)
+      }
       nextScrollView.addGestureRecognizer(touchObserver)
       nextScrollView.addGestureRecognizer(pinchGesture)
       nextScrollView.addGestureRecognizer(horizontalPanGesture)
@@ -279,6 +292,8 @@ struct DayframeCalendarScrollResolver: UIViewRepresentable {
     }
 
     func detach() {
+      refreshOffsetObservation = nil
+      pullBars.reset()
       stopButtonZoom()
       scrollToNowGate.cancel()
       scrollToNowLayoutObservation = nil
@@ -333,7 +348,9 @@ struct DayframeCalendarScrollResolver: UIViewRepresentable {
         handledZoomToken = request.token
         beginButtonZoom(direction: request.direction, model: model, scrollView: scrollView)
       }
-      refreshControl.tintColor = UIColor(dayframeCSS: model.presentation.theme.accent)
+      let showsBlocks = model.presentation.refreshBlockColors.count == 6
+      refreshControl.tintColor = showsBlocks ? .clear : UIColor(dayframeCSS: model.presentation.theme.accent)
+      pullBars.setColors(model.presentation.refreshBlockColors)
       if model.presentation.refreshing {
         if !refreshControl.isRefreshing {
           refreshControl.beginRefreshing()
@@ -341,6 +358,7 @@ struct DayframeCalendarScrollResolver: UIViewRepresentable {
       } else if refreshControl.isRefreshing {
         refreshControl.endRefreshing()
       }
+      updatePullBars(in: scrollView)
 
       if let pendingContentOffsetY {
         let clamped = DayframeCalendarZoomMath.clampContentOffset(
@@ -401,10 +419,21 @@ struct DayframeCalendarScrollResolver: UIViewRepresentable {
 
     @objc private func handleRefresh() {
       cancelLongPressRecognition()
+      if let scrollView { updatePullBars(in: scrollView) }
       actions.requestRefresh()
     }
 
+    private func updatePullBars(in scrollView: UIScrollView) {
+      guard let model, model.presentation.refreshBlockColors.count == 6 else { return }
+      pullBars.update(
+        distance: max(0, -(scrollView.contentOffset.y + scrollView.adjustedContentInset.top)),
+        refreshing: refreshControl.isRefreshing,
+        reduceMotion: model.presentation.reduceMotion
+      )
+    }
+
     @objc private func handleApplicationWillResignActive() {
+      pullBars.reset()
       cancelLongPressRecognition()
       finishPinch()
     }
@@ -1155,5 +1184,75 @@ final class DayframeCalendarResolverView: UIView {
         candidate = current.superview
       }
     }
+  }
+}
+
+// UIRefreshControl owns the gesture and its inset. This view only replaces the spinner.
+private final class DayframeCalendarPullBars: UIView {
+  private static let heights: [CGFloat] = [18, 30, 40, 24, 14, 34]
+  private let bars = heights.map { _ in CALayer() }
+  private var colors: [String] = []
+  private var pulsing = false
+
+  override init(frame: CGRect = .zero) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    accessibilityElementsHidden = true
+    alpha = 0
+    for (index, bar) in bars.enumerated() {
+      let height = Self.heights[index]
+      bar.bounds = CGRect(x: 0, y: 0, width: 9, height: height)
+      bar.anchorPoint = CGPoint(x: 0.5, y: 1)
+      bar.position = CGPoint(x: 6 + CGFloat(index) * 12, y: 40)
+      bar.cornerRadius = 4
+      layer.addSublayer(bar)
+    }
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  func setColors(_ next: [String]) {
+    guard next != colors else { return }
+    colors = next
+    for (bar, color) in zip(bars, next) {
+      bar.backgroundColor = UIColor(dayframeCSS: color).cgColor
+    }
+    if colors.count != bars.count { reset() }
+  }
+
+  func reset() {
+    update(distance: 0, refreshing: false, reduceMotion: true)
+  }
+
+  func update(distance: CGFloat, refreshing: Bool, reduceMotion: Bool) {
+    let progress = min(1, max(0, distance / 90))
+    let visible = refreshing ? 1 : progress
+    let nextPulse = refreshing && !reduceMotion
+    if pulsing == nextPulse && visible == 0 && alpha == 0 { return }
+    if pulsing != nextPulse {
+      pulsing = nextPulse
+      for (index, bar) in bars.enumerated() {
+        bar.removeAnimation(forKey: "refresh")
+        if nextPulse {
+          let animation = CABasicAnimation(keyPath: "transform.scale.y")
+          animation.fromValue = 1
+          animation.toValue = 0.4
+          animation.duration = 0.25
+          animation.autoreverses = true
+          animation.repeatCount = .infinity
+          animation.beginTime = CACurrentMediaTime() + Double(index) * 0.05
+          animation.fillMode = .backwards
+          bar.add(animation, forKey: "refresh")
+        }
+      }
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    alpha = visible
+    for (index, bar) in bars.enumerated() {
+      let scale = refreshing ? 1 : max(0.001, min(1, progress * 1.6 - CGFloat(index) * 0.12))
+      bar.transform = CATransform3DMakeScale(1, scale, 1)
+    }
+    CATransaction.commit()
   }
 }

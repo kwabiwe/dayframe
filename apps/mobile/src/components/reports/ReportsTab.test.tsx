@@ -45,10 +45,14 @@ vi.mock("react-native", () => ({
   }),
 }));
 vi.mock("react-native-reanimated", () => ({
-  default: { View: "AnimatedView" },
+  default: { View: "AnimatedView", ScrollView: "ScrollView" },
   FadeIn: { duration: () => ({}) },
   FadeOut: { duration: () => ({}) },
   LinearTransition: { duration: () => ({}) },
+}));
+vi.mock("../today/TodayPullBlocks", () => ({
+  TodayPullBlocks: () => null,
+  usePullRefreshOffset: () => ({ onScroll: vi.fn(), scrollY: { value: 0 } }),
 }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path" }));
 vi.mock("./ReportsDonut", () => ({ ReportDonutCard: "ReportDonutCard" }));

@@ -145,6 +145,8 @@ struct DayframeCalendarPresentationRecord: Codable {
   var reduceMotion = false
   var reduceTransparency = false
   var refreshing = false
+  var refreshBlockColors: [String]?
+  var externalViewSelector: Bool?
   /// A new number from the app scrolls the Grid to now (the Today pill on today). Absent from an
   /// older bundle (never scrolls).
   var scrollToNowRequest: Int?

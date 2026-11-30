@@ -42,13 +42,14 @@ describe("Today Blocks feedback", () => {
   it("never plays haptics from refresh, reconciliation or rollback paths", () => {
     const calls = [...dashboard.matchAll(/playHaptic\("(\w+)"[,)]/g)].map((match) => match[1]);
     // "tick" is the selection haptic for tapping a day in "Earlier this week" and for tapping
-    // "Where today went" (user actions).
+    // "Where today went" and a Calendar layout choice (user actions).
     // The second "start" is the sheet's Start again for a bare block (a committed user action).
     // Undo haptics confirm a drag edit, a deletion, a Calendar List answer, a place's Logs as, or a running Split.
     expect(calls.sort()).toEqual([
-      "delete", "delete", "start", "start", "stop", "tick", "tick",
+      "delete", "delete", "start", "start", "stop", "tick", "tick", "tick",
       "undoRestore", "undoRestore", "undoRestore", "undoRestore", "undoRestore"
     ]);
+    expect(dashboard).toMatch(/<CalendarViewSelector[\s\S]*?onChange=\{\(mode\) => \{\s*playHaptic\("tick"\)/);
     const drag = body("async function saveCalendarDrag(");
     expect(drag).toMatch(/undoHeldTimeEntryUpdate\([^)]*\)\.then\(\(undone\) => \{\s*if \(!undone\) return;[\s\S]*?if \(!undoStillCurrent\(\)\) return;[\s\S]*?playHaptic\("undoRestore"\);/);
     expect(body("const openCalendarDay = useCallback(")).toContain('playHaptic("tick")');

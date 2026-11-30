@@ -46,7 +46,7 @@ Key needs and pain points:
 
 ### In Scope
 
-- On iPad and wider iPhone windows, Calendar can show a second pane. Available window width controls the layout, and resizing preserves the selected day and the current Calendar view.
+- Dayframe adapts to the available window width and text size. Today and Reports can use two panes. Calendar adds a three-day or seven-day overview when there is room, with a day or block inspector on demand. Resizing preserves the selected date, Calendar view preference, active block, and report filters.
 
 Core Functionality:
 

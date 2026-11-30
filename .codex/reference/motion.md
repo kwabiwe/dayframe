@@ -258,9 +258,10 @@ First-paint drop-in:
 
 Block pull-to-refresh:
 
-- Trigger: a deliberate pull on Today.
-- Owner: the native refresh control still owns the pull, its threshold and the held gap (its spinner is transparent). `TodayPullBlocks`, behind the list just inside the top safe area, reads the list's content offset on the UI thread (`useAnimatedScrollHandler`): six small blocks stand up one after another as the pull reaches 90 points (`pullBlockScale`), the row's opacity follows the pull, and while the refresh runs each block pulses (scale 1 → 0.4 → 1 over 500 ms, staggered 50 ms). When the refresh ends the row fades out over 200 ms.
-- Interruption: a pull released early lets the blocks fall back with the offset; a refresh that ends mid-pulse stops the pulse and fades out.
+- Trigger: a deliberate pull on Today, Calendar, or Reports.
+- Owner: the native refresh control still owns the pull, its threshold and the held gap (its spinner is transparent). `TodayPullBlocks`, behind the list just inside the top safe area, reads the list's content offset on the UI thread (`useAnimatedScrollHandler`): six small blocks stand up one after another as the pull reaches 90 points (`pullBlockScale`), the row's opacity follows the pull, and while the refresh runs each block pulses on the native driver (scale 1 → 0.4 → 1 over 500 ms, staggered 50 ms). When the refresh ends the row fades out over 200 ms.
+- The native Calendar Day view draws the same six bars on the refresh control using Core Animation. Releasing a pull early follows the scroll offset. Completing or interrupting a refresh stops the pulse.
+- A window resize reflows the page without an entrance animation. Day and List retain their existing scroll owners. The Calendar inspector opens only on selection and closes without moving the grid.
 - Async outcome: the indicator follows the Dashboard's `refreshing` state only; it never says "synced" (there is no toast yet).
 - Accessibility: Reduce Motion keeps the blocks standing without the pulse; the indicator is hidden from VoiceOver (the native control still announces refreshing).
 

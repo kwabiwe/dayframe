@@ -55,7 +55,8 @@ describe("mobile frame pacing", () => {
   it("rebuilds Today's history and the native Calendar model once a minute, not every second", () => {
     expect(dashboard).toContain("const minuteNow = minuteClock(now, newestShownMs);");
     expect(dashboard).toMatch(/buildHistoryDaySections\(\{[\s\S]*?nowMs: minuteNow[\s\S]*?\}\),\s*\[loggedSourceEntries, minuteNow\]/);
-    expect(dashboard).toMatch(/buildNativeCalendarBridgeState\(\{[\s\S]*?now: minuteNow,/);
+    expect(dashboard).toMatch(/const nativeCalendarInput = useMemo\([\s\S]*?now: minuteNow,/);
+    expect(dashboard).toContain("buildNativeCalendarBridgeState(nativeCalendarInput), [nativeCalendarInput]");
     expect(dashboard).toMatch(/<TodayBlockRows[\s\S]*?nowMs=\{minuteNow\}/);
     expect(dashboard).toContain("buildEarlierThisWeek(historySections, minuteNow, loggedSourceEntries)");
     // A filtered array built inline would change identity every second and re-run the Review
@@ -65,7 +66,7 @@ describe("mobile frame pacing", () => {
     // The native Calendar receives a stable model object between real changes.
     // The Grid's model with its Places lane and legs (steps 16–17) is memoised the same way, and is the
     // native model itself in List, so List renders hand the native view the same object.
-    expect(dashboard).toContain("model={isFocused && refreshing ? gridModelRefreshing : gridModel}");
+    expect(dashboard).toContain("model={isFocused && refreshing && !showCalendarOverview ? gridModelRefreshing : gridModel}");
     expect(dashboard).toMatch(/const gridModel = useMemo\(/);
     expect(dashboard).toContain("const gridModelRefreshing = useMemo(() => gridModel === nativeCalendarModel ? nativeCalendarModelRefreshing");
     // The native model no longer carries a prototype switch.
