@@ -174,7 +174,7 @@ struct IdleView: View {
         HStack(alignment: .firstTextBaseline) {
           Text("Today").font(WatchStyle.display(20, relativeTo: .title3))
           Spacer(minLength: 4)
-          if !timer.reachable { AwayPill() }
+          if !timer.reachable { PhoneLinkUnavailablePill() }
         }
         DayStrip(display: timer.display)
         TodayTotal(display: timer.display)
@@ -245,17 +245,23 @@ struct TodayTotal: View {
   }
 }
 
-struct AwayPill: View {
+struct PhoneLinkUnavailablePill: View {
+  @Environment(\.isLuminanceReduced) private var luminanceReduced
+
   var body: some View {
-    HStack(spacing: 4) {
-      Image(systemName: "iphone.slash").font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(WatchStyle.textSecondary)
-      Text("Out of reach").font(.system(size: 12, weight: .semibold))
+    if !luminanceReduced {
+      HStack(spacing: 4) {
+        Image(systemName: "iphone.slash").font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(WatchStyle.textSecondary)
+        Text("iPhone unavailable").font(.system(size: 12, weight: .semibold))
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
+      }
+      .padding(.horizontal, 7)
+      .padding(.vertical, 3)
+      .background(Capsule().fill(WatchStyle.surfaceMuted))
+      .accessibilityLabel("Live connection to Dayframe on iPhone unavailable")
     }
-    .padding(.horizontal, 7)
-    .padding(.vertical, 3)
-    .background(Capsule().fill(WatchStyle.surfaceMuted))
-    .accessibilityLabel("iPhone out of reach")
   }
 }
 
@@ -313,7 +319,7 @@ struct RunningView: View {
           }
           .accessibilityElement(children: .combine)
           Spacer(minLength: 4)
-          if !timer.reachable { AwayPill() }
+          if !timer.reachable { PhoneLinkUnavailablePill() }
         }
         LiveBlock(display: timer.isStartPending ? nil : timer.display, startedAt: startedAt)
         StopOrb(startedAt: startedAt, enabled: timer.canSend || timer.canQueueStop) { timer.changeRecording() }
@@ -649,7 +655,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
 
   var idleHint: String {
     if let deliveryLine { return deliveryLine }
-    return reachable ? "Tap to start a block" : "Bring your iPhone closer to start"
+    return reachable ? "Tap to start a block" : "Open Dayframe on your iPhone to start"
   }
 
   var deliveryLine: String? {
