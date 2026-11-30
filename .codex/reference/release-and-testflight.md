@@ -43,17 +43,18 @@ The lane configuration is stable, but the build record is only a dated repositor
 - Bundle id: `com.layereight.dayframe`
 - Team: `65M773ZG6M`
 - Version: `0.1.0`
-- Last repository-recorded verified build: `0.1.0 (153)` (2026-11-16)
+- Last repository-recorded verified build: `0.1.0 (155)` (2026-11-30)
 - Group: `Internal Health Debug`
-- App Store Connect build ID: `8e21edca-8ea5-4a72-8fcb-8c5d7b83b251`
-- Archived commit: `24b3ff37ea2f72f7a0362aac528a1f32160ab95f` (#737), built in a detached worktree pinned to that SHA.
-- Apple upload delivery UUID `8e21edca-8ea5-4a72-8fcb-8c5d7b83b251`. App Store Connect recorded the upload at 21:55:18 UTC on 16 Nov 2026. The distribution-signed app and Live Activity extension use production shared containers and `https://dayframe-web.vercel.app`.
-- The exact signed Staging build passed sign-in, Calendar List logging for a trip and named and unknown places, Undo, Reports Month and Week, and a running Today timer on the wired iPhone 11. The server confirmed one saved block for each Calendar test. Cleanup restored the previous Staging app and alias and removed the disposable fixture and runner.
-- The warm-up measured 6.7725% CPU and +2.9394 MB/min over 316.132 s. The warmed gate measured 6.8133% CPU and +1.1212 MB/min over 317.616 s against the iPhone 11 limits of 15.1% CPU and 2 MB/min. The same visible timer advanced 650 s across 650 s of capture time.
-- App Store Connect verified `VALID`, export compliance, en-GB notes and `IN_BETA_TESTING` in Internal Health Debug. Installed TestFlight 153 checks are pending.
+- Apple delivery and build ID `4fd97a3e-2225-4970-a546-9cead5ab4495`. Apple received the upload at 13:33:04 UTC on 30 Nov 2026, then verified `VALID`, `INTERNAL_ONLY`, and `IN_BETA_TESTING` with en-GB notes and export compliance. Xcode reported missing debug symbols for React, ReactNativeDependencies and Hermes.
+- Archived commit `86a3dbbc98e436db5e91f781aeb0034bb766bb23`. The signed iPhone, Watch and complication bundles are build 155. The signed app uses `https://dayframe-web.vercel.app`. The compatible production web commit `43e444e8c` supplies the active eight-hour scheduler and differs only in deployment configuration and documentation.
+- Signed Staging build 24 on the paired Watch showed centred elapsed time, activity-coloured dots and the return to Today after Watch Stop. The server confirmed the saved block. Earlier combined Staging checks covered Watch Start and Stop, Calendar, Reports and Weekly Wrapped.
+- The wired iPhone 17 Pro warmed gate measured 4.6592% of a core and +0.3165 MB/min over 307.505 s. The warm-up was 4.6833% and +0.7103 MB/min over 307.245 s. The iPhone 17 budgets are 10% and +2 MB/min, and build 119's foreground baseline was 6.8% and about +1.3 MB/min. The gate timer stopped and saved afterwards.
+- Workspace unit tests, typecheck and lint and both PostGIS jobs passed. The hosted clean Simulator job was queued at release verification. Installed TestFlight 155 and production APNs delivery still need observation.
 - Release rule: mobile/native/runtime-configuration changes require a verified internal build before their device behavior is called released. Web-only work does not require a TestFlight build unless it changes a mobile-consumed contract or the user defines TestFlight as the success criterion.
 
 Docs-only or planning-only PRs do not require a TestFlight build unless they change build, release, signing, environment, or runtime configuration.
+
+Build 153 from `24b3ff37ea2f72f7a0362aac528a1f32160ab95f` (#737) was verified in Internal Health Debug on 16 Nov 2026. Delivery `8e21edca-8ea5-4a72-8fcb-8c5d7b83b251`. The warmed wired iPhone 11 gate measured 6.8133% of a core and +1.1212 MB/min. The same timer advanced 650 s across 650 s of capture time. Calendar List logging for trips and named and unknown places and Undo passed signed Staging checks, with one saved block per case.
 
 Build 152 from `9f51bebe` was verified in Internal Health Debug on 16 Nov 2026. Delivery `3da7e8eb-dffc-4907-8f0c-5314911886fe`. It includes local Sync help diagnostics (#736). The warmed iPhone 11 Staging gate measured 6.8095% CPU and −0.1881 MB/min. The installed app exposed Export diagnostics. Verification of the installed JSON export is pending.
 
