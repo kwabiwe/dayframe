@@ -183,7 +183,8 @@ Apply `supabase/migrations/202611270001_forgotten_timer_reminders.sql` followed 
 environment before deploying the matching server. The migrations add private,
 owner-scoped tables and do not backfill time entries.
 
-Production uses the one-minute Vercel Pro schedule in `vercel.json`.
+Production uses the one-minute Vercel Pro schedule in `apps/web/vercel.json`,
+which is relative to the linked Vercel project's `apps/web` Root Directory.
 Vercel sends Production's `CRON_SECRET` as the bearer credential for
 `GET /api/cron/forgotten-timers`. For Staging, invoke the protected route
 from an approved staging runner against the exact Preview or stable Staging
