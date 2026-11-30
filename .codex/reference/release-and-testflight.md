@@ -43,9 +43,10 @@ The lane configuration is stable, but the build record is only a dated repositor
 - Bundle id: `com.layereight.dayframe`
 - Team: `65M773ZG6M`
 - Version: `0.1.0`
-- Last repository-recorded verified build: `0.1.0 (155)` (2026-11-30)
+- Last repository-recorded verified build: `0.1.0 (156)` (2026-11-30)
 - Group: `Internal Health Debug`
-- Apple delivery and build ID `4fd97a3e-2225-4970-a546-9cead5ab4495`. Apple received the upload at 13:33:04 UTC on 30 Nov 2026, then verified `VALID`, `INTERNAL_ONLY`, and `IN_BETA_TESTING` with en-GB notes and export compliance. Xcode reported missing debug symbols for React, ReactNativeDependencies and Hermes.
+- Build 156 from `daf3c0bc4db88b6babfe5a3635235de88de9c9ff`. Apple delivery ID `2702f0c3-cb76-419d-8fc2-b92cbdb2d6ba` and build ID `2702f0c3-cb76-419d-8fc2-b92cbdb2d6ba`. The release adds adaptive Calendar, Today and Reports layouts and shared pull-to-refresh. Signed Staging build 25 on the wired iPhone 17 Pro passed the warmed gate at 4.7164% CPU and +1.1306 MB/min over 386.925 seconds. The signed distribution export includes the Watch app and complication. Apple accepted the upload with missing dSYM warnings for React, ReactNativeDependencies and Hermes.
+- Build 155 Apple delivery and build ID `4fd97a3e-2225-4970-a546-9cead5ab4495`. Apple received the upload at 13:33:04 UTC on 30 Nov 2026, then verified `VALID`, `INTERNAL_ONLY`, and `IN_BETA_TESTING` with en-GB notes and export compliance. Xcode reported missing debug symbols for React, ReactNativeDependencies and Hermes.
 - Archived commit `86a3dbbc98e436db5e91f781aeb0034bb766bb23`. The signed iPhone, Watch and complication bundles are build 155. The signed app uses `https://dayframe-web.vercel.app`. The compatible production web commit `43e444e8c` supplies the active eight-hour scheduler and differs only in deployment configuration and documentation.
 - Signed Staging build 24 on the paired Watch showed centred elapsed time, activity-coloured dots and the return to Today after Watch Stop. The server confirmed the saved block. Earlier combined Staging checks covered Watch Start and Stop, Calendar, Reports and Weekly Wrapped.
 - The wired iPhone 17 Pro warmed gate measured 4.6592% of a core and +0.3165 MB/min over 307.505 s. The warm-up was 4.6833% and +0.7103 MB/min over 307.245 s. The iPhone 17 budgets are 10% and +2 MB/min, and build 119's foreground baseline was 6.8% and about +1.3 MB/min. The gate timer stopped and saved afterwards.
