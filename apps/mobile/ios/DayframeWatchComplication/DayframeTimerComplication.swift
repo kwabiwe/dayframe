@@ -25,52 +25,98 @@ private struct TimerProvider: TimelineProvider {
   }
 }
 
+/// Dayframe's coral (live recording). On tinted faces `widgetAccentable` turns it into the face's accent.
+private let recordingCoral = Color(red: 1, green: 98 / 255, blue: 72 / 255)
+
 private struct TimerComplicationView: View {
   @Environment(\.widgetFamily) private var family
   let entry: TimerEntry
 
   var body: some View {
-    Group {
-      if family == .accessoryCircular {
-        ZStack {
-          AccessoryWidgetBackground()
-          VStack(spacing: 2) {
-            Image(systemName: "timer").widgetAccentable()
-            if case .running(let startedAt, _) = entry.snapshot {
-              elapsed(since: startedAt, font: .caption2)
-            }
-          }
-          .padding(.horizontal, 3)
+    TimerComplicationFace(family: family, snapshot: entry.snapshot)
+      .containerBackground(for: .widget) { Color.clear }
+  }
+}
+
+/// The complication's drawing, given its family explicitly (WidgetKit's environment value is read-only).
+struct TimerComplicationFace: View {
+  let family: WidgetFamily
+  let snapshot: WatchComplicationSnapshot?
+
+  var body: some View {
+    if family == .accessoryCircular {
+      circular
+    } else {
+      rectangular
+    }
+  }
+
+  /// Time-first: while recording, the elapsed time alone in the centre with a coral dot above it;
+  /// otherwise the timer glyph. An equal spacer below the time keeps it on the circle's centre.
+  private var circular: some View {
+    ZStack {
+      AccessoryWidgetBackground()
+      if case .running(let startedAt, _) = snapshot {
+        VStack(spacing: 2) {
+          recordingDot(size: 5)
+          elapsed(since: startedAt, font: .system(size: 16, weight: .bold))
+            .frame(maxWidth: .infinity)
+          Color.clear.frame(width: 5, height: 5)
         }
-        .accessibilityLabel("Dayframe timer")
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
       } else {
-        VStack(alignment: .leading, spacing: 2) {
-          Label("Dayframe", systemImage: "timer")
-            .font(.caption2.weight(.semibold))
-            .widgetAccentable()
-          switch entry.snapshot {
-          case .running(let startedAt, let title):
-            elapsed(since: startedAt, font: .headline)
-            if let title, !title.isEmpty {
-              Text(title).font(.caption2).lineLimit(1).privacySensitive()
-            } else {
-              Text("Recording").font(.caption2)
-            }
-          case .idle:
-            Text("Nothing recording").font(.caption)
-          case nil:
-            Text("Open Dayframe").font(.caption)
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Image(systemName: "timer")
+          .font(.system(size: 22, weight: .semibold))
+          .widgetAccentable()
+          .accessibilityLabel(snapshot == nil ? "Dayframe" : "Dayframe, not recording")
       }
     }
-    .containerBackground(for: .widget) { Color.clear }
+  }
+
+  /// A small DAYFRAME eyebrow, then the one thing to read at a glance (the elapsed time, or the
+  /// idle state), then the block's title or a hint.
+  private var rectangular: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 4) {
+        if case .running = snapshot {
+          recordingDot(size: 6)
+        } else {
+          Image(systemName: "timer").font(.system(size: 10, weight: .semibold))
+        }
+        Text("DAYFRAME").font(.system(size: 12, weight: .semibold))
+      }
+      .foregroundStyle(.secondary)
+      switch snapshot {
+      case .running(let startedAt, let title):
+        elapsed(since: startedAt, font: .system(size: 28, weight: .bold))
+        if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+          Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1).privacySensitive()
+        } else {
+          Text("Recording").font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
+        }
+      case .idle:
+        Text("Not recording").font(.system(size: 19, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+        Text("Tap to start a block").font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+      case nil:
+        Text("Open Dayframe").font(.system(size: 19, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func recordingDot(size: CGFloat) -> some View {
+    Circle()
+      .fill(recordingCoral)
+      .frame(width: size, height: size)
+      .widgetAccentable()
+      .accessibilityHidden(true)
   }
 
   private func elapsed(since start: Date, font: Font) -> some View {
     Text(timerInterval: start ... Date.distantFuture, countsDown: false, showsHours: true)
-      .font(font.weight(.semibold).monospacedDigit())
+      .font(font.monospacedDigit())
+      .multilineTextAlignment(family == .accessoryCircular ? .center : .leading)
       .lineLimit(1)
       .minimumScaleFactor(0.5)
       .privacySensitive()
