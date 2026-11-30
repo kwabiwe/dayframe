@@ -895,15 +895,25 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
       // a new timer onto the watch face.
       let displayEntry = (context["display"] as? [String: Any])?["entryId"] as? String
       let title = displayEntry == entry ? display?.title ?? display?.activityName : nil
-      updateComplication(.running(startedAt: start, title: title.map { String($0.prefix(80)) }))
+      updateComplication(.running(startedAt: start, title: title.map { String($0.prefix(80)) }, today: complicationDay))
     } else {
-      updateComplication(.idle)
+      updateComplication(.idle(today: complicationDay))
     }
     settlePending()
   }
 
+  /// Today's total, goal and strip for the complication, from the iPhone's latest display.
+  private var complicationDay: WatchComplicationDay? {
+    guard let display else { return nil }
+    return WatchComplicationDay(seconds: display.todaySeconds, asOf: Date(), goalSeconds: display.goalSeconds,
+                                segments: display.segments.map { .init(fill: $0.fill, seconds: $0.seconds) })
+  }
+
   private func updateComplication(_ snapshot: WatchComplicationSnapshot?) {
-    if WatchComplicationSnapshot.store(snapshot, at: WatchComplicationSnapshot.fileURL) {
+    let url = WatchComplicationSnapshot.fileURL
+    // The iPhone resends today's total every minute; the complication already counts on by itself.
+    if let snapshot, let stored = WatchComplicationSnapshot.load(from: url), stored.matches(snapshot, at: Date()) { return }
+    if WatchComplicationSnapshot.store(snapshot, at: url) {
       WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationSnapshot.kind)
     }
   }
