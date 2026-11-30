@@ -183,6 +183,7 @@ function verifyBuiltProducts(appPath) {
 function verifySignedProducts(signedApp) {
   const identity = verifyBuiltProducts(signedApp);
   if (!identity) return;
+  if (identity === "com.layereight.dayframe.staging") verifyStagingApiBundle(signedApp);
   const extension = resolve(signedApp, "PlugIns/DayframeLiveActivity.appex");
   expect(existsSync(extension), "Signed app must embed DayframeLiveActivity.appex.");
   if (!existsSync(extension)) return;
@@ -214,6 +215,22 @@ function verifySignedProducts(signedApp) {
     Boolean(hostSharedKeychain) && hostSharedKeychain === extensionSharedKeychain,
     "Signed host and extension must resolve to the same shared Keychain group."
   );
+}
+
+function verifyStagingApiBundle(signedApp) {
+  const hermes = resolve(repositoryRoot, "node_modules/hermes-compiler/hermesc/osx-bin/hermesc");
+  try {
+    const bytecode = execFileSync(hermes, [
+      "-b", "-dump-bytecode", "-pretty=false", resolve(signedApp, "main.jsbundle")
+    ], { encoding: "utf8", maxBuffer: 128 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+    const stagingUrl = bytecode.match(/^s(\d+)\[ASCII,[^\n]*\]: https:\/\/dayframe-staging\.vercel\.app$/m)?.[1];
+    const resolver = bytecode.match(/^Function<resolveApiBase>[^\n]*\n([\s\S]*?)(?=\nFunction<)/m)?.[1];
+    const loadsStagingUrl = stagingUrl && resolver &&
+      new RegExp(`LoadConstString(?:LongIndex)? \\d+<Reg8>, ${stagingUrl}<UInt(?:16|32)>`).test(resolver);
+    expect(loadsStagingUrl, "The signed Staging JavaScript must resolve the staging API URL.");
+  } catch {
+    failures.push("Unable to verify the signed Staging JavaScript. A built Hermes bundle and its matching compiler are required.");
+  }
 }
 
 function signedEntitlements(productPath) {
