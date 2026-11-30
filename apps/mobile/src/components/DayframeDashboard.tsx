@@ -1,5 +1,6 @@
 import { clearLocaleDateFormats, currentTimeZoneId, formatLocaleDate } from "@/lib/localeDateFormat";
 import { useAppForeground } from "@/lib/appForeground";
+import { buildWatchDisplay, useWatchTimer, watchStopTime } from "@/lib/watchTimer";
 import { useDashboardClockTicks, useLiveTimeInFront } from "@/lib/dashboardClock";
 import { DAYFRAME_NATIVE_TABS } from "@/lib/nativeTabs";
 import { livePresentationAt } from "@/components/today/liveBlockClock";
@@ -2006,6 +2007,37 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const scopedOwner = useMemo(() => reviewOwner(data), [data]);
   const scopedOwnerKey = scopedOwner ? `${scopedOwner.backendId}:${scopedOwner.workspaceId}:${scopedOwner.userId}` : null;
   const scopedDayKey = localDayKey(minuteNow);
+  const watchActiveEntry = data?.activeEntry ?? null;
+  const watchDisplay = useMemo(
+    () => buildWatchDisplay({
+      activeEntry: watchActiveEntry ? {
+        categoryName: watchActiveEntry.categoryName,
+        categoryColor: watchActiveEntry.categoryColor,
+        categoryId: watchActiveEntry.categoryId,
+        description: displayTimerDescription(watchActiveEntry) || null,
+      } : null,
+      segments: todayWhereWent?.segments ?? [],
+      totalSeconds: todayWhereWent?.totalSeconds ?? 0,
+      goalMinutes: data?.user.dailyGoalMinutes,
+    }),
+    [watchActiveEntry, todayWhereWent, data?.user.dailyGoalMinutes]
+  );
+  useWatchTimer(
+    authState === "authenticated" && data ? `${data.workspace.id}:${data.user.id}:${noticeSessionGeneration.current}` : null,
+    data?.activeEntry?.id ?? null,
+    data?.activeEntry?.startedAt ?? null,
+    async (command) => {
+      if (authState !== "authenticated" || !latestData.current || !data) return false;
+      const owner = todayNoticeOwner();
+      if (!todayNoticeOwnerStill(owner)) return false;
+      if (command.action === "stop") return stopActiveTimer(command.entryId, command.stoppedAt);
+      return startTaskWith(
+        { startedAt: null },
+        { fromWatch: true, canStart: () => todayNoticeOwnerStill(owner) && !runningForStartNow() }
+      );
+    },
+    watchDisplay
+  );
   useEffect(() => {
     if (!reviewListAtCap || !scopedOwner) {
       setScopedReviewItems((current) => keepScopedReviewItems(current, []));
@@ -3056,7 +3088,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     description?: string | null;
     startedAt?: string | null;
     tagNames?: string[];
-  }, options: { blankStartToken?: number; canStart?: () => boolean } = {}) {
+  }, options: { blankStartToken?: number; canStart?: () => boolean; fromWatch?: boolean } = {}) {
     const generation = noticeSessionGeneration.current;
     const undoInFlight = runningSplit.undoInFlight();
     if (undoInFlight) await undoInFlight;
@@ -3096,7 +3128,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         categoryId: pendingEntry.categoryId ?? undefined,
         description: pendingEntry.description?.trim() || undefined,
         rawPayload: {
-          origin: "mobile_timer_start",
+          origin: options.fromWatch ? "watch_timer_start" : "mobile_timer_start",
           startedAt: pendingEntry.startedAt,
           tagNames: pendingEntry.tagNames ?? []
         },
@@ -3649,17 +3681,18 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   }, [shiftSelectedCalendarDay]);
 
   stopActiveTimerRef.current = stopActiveTimer;
-  async function stopActiveTimer() {
+  /** `requestedStoppedAt`: a Stop pressed earlier (on the Watch while the iPhone was out of reach). */
+  async function stopActiveTimer(expectedEntryId?: string, requestedStoppedAt?: string) {
     const generation = noticeSessionGeneration.current;
     const undoInFlight = runningSplit.undoInFlight();
     if (undoInFlight) await undoInFlight;
     if (generation !== noticeSessionGeneration.current) return false;
     const activeEntry = latestData.current?.activeEntry;
-    if (!activeEntry) return false;
+    if (!activeEntry || (expectedEntryId && activeEntry.id !== expectedEntryId)) return false;
     if (!optimisticTimerStartReconciler.current.canRunDependentMutation(activeEntry.id)) return false;
     const bootstrap = latestData.current;
     if (!bootstrap) return false;
-    const stoppedAt = new Date().toISOString();
+    const stoppedAt = watchStopTime(activeEntry.startedAt, requestedStoppedAt, Date.now());
     runningSplit.finishBeforeTimerChange(activeEntry.id);
     let pendingStop: PendingTimerStop;
     let stopBackgroundReservation: Promise<void> | null;

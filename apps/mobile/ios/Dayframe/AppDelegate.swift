@@ -16,6 +16,7 @@ class AppDelegate: ExpoAppDelegate {
     DayframeSharedFileLock.install(DayframeSharedFileLockBackgroundTask.begin)
     DayframeDiagnosticsService.shared.start()
     DayframeLocalDatabaseBackup.exclude()
+    DayframeWatchPhoneLink.shared.activate()
     let delegate = ReactNativeDelegate()
     let factory = ExpoReactNativeFactory(delegate: delegate)
     delegate.dependencyProvider = RCTAppDependencyProvider()
