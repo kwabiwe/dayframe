@@ -17,6 +17,7 @@ class AppDelegate: ExpoAppDelegate {
     DayframeDiagnosticsService.shared.start()
     DayframeLocalDatabaseBackup.exclude()
     DayframeWatchPhoneLink.shared.activate()
+    application.shortcutItems = DayframeHomeScreenTimerAction.allCases.map(\.shortcutItem)
     let delegate = ReactNativeDelegate()
     let factory = ExpoReactNativeFactory(delegate: delegate)
     delegate.dependencyProvider = RCTAppDependencyProvider()
@@ -25,6 +26,14 @@ class AppDelegate: ExpoAppDelegate {
     reactNativeFactory = factory
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  public override func application(
+    _ application: UIApplication,
+    supportedInterfaceOrientationsFor window: UIWindow?
+  ) -> UIInterfaceOrientationMask {
+    if (window?.traitCollection.userInterfaceIdiom ?? UIDevice.current.userInterfaceIdiom) == .pad { return .all }
+    return DayframeDeviceDisplay.landscapeAllowed ? .allButUpsideDown : .portrait
   }
 
   // Linking API
@@ -47,6 +56,31 @@ class AppDelegate: ExpoAppDelegate {
   }
 }
 
+@objc(DayframeDeviceDisplay)
+final class DayframeDeviceDisplay: NSObject {
+  private static let landscapeKey = "dayframe.device-display.landscape"
+  static var landscapeAllowed: Bool { UserDefaults.standard.bool(forKey: landscapeKey) }
+
+  @objc(landscapeEnabled:rejecter:)
+  func landscapeEnabled(_ resolve: RCTPromiseResolveBlock, rejecter: RCTPromiseRejectBlock) {
+    resolve(Self.landscapeAllowed)
+  }
+
+  @objc(setLandscapeEnabled:resolver:rejecter:)
+  func setLandscapeEnabled(_ enabled: Bool, resolver resolve: @escaping RCTPromiseResolveBlock,
+                           rejecter reject: RCTPromiseRejectBlock) {
+    DispatchQueue.main.async {
+      UserDefaults.standard.set(enabled, forKey: Self.landscapeKey)
+      for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+      where scene.traitCollection.userInterfaceIdiom == .phone {
+        scene.windows.first(where: \.isKeyWindow)?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        if !enabled { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+      }
+      resolve(nil)
+    }
+  }
+}
+
 final class DayframeSceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
 
@@ -63,6 +97,9 @@ final class DayframeSceneDelegate: UIResponder, UIWindowSceneDelegate {
     // Let Expo record the initial link before JS starts. Supply the same URL in
     // React Native's launch options for callers using its Linking module.
     var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
+    if let shortcut = connectionOptions.shortcutItem {
+      _ = handleHomeScreenShortcut(shortcut)
+    }
     if let context = connectionOptions.urlContexts.first {
       forward(context, to: appDelegate)
       launchOptions[.url] = context.url
@@ -84,6 +121,20 @@ final class DayframeSceneDelegate: UIResponder, UIWindowSceneDelegate {
     for context in URLContexts {
       forward(context, to: appDelegate)
     }
+  }
+
+  func windowScene(
+    _ windowScene: UIWindowScene,
+    performActionFor shortcutItem: UIApplicationShortcutItem,
+    completionHandler: @escaping (Bool) -> Void
+  ) {
+    completionHandler(handleHomeScreenShortcut(shortcutItem))
+  }
+
+  private func handleHomeScreenShortcut(_ shortcut: UIApplicationShortcutItem) -> Bool {
+    guard let action = DayframeHomeScreenTimerAction(rawValue: shortcut.type) else { return false }
+    action.submit()
+    return true
   }
 
   func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
@@ -119,6 +170,28 @@ final class DayframeSceneDelegate: UIResponder, UIWindowSceneDelegate {
     options[.sourceApplication] = context.options.sourceApplication
     options[.annotation] = context.options.annotation
     _ = appDelegate.application(UIApplication.shared, open: context.url, options: options)
+  }
+}
+
+private extension DayframeHomeScreenTimerAction {
+  var shortcutItem: UIApplicationShortcutItem {
+    let title: String
+    let symbol: String
+    switch self {
+    case .start:
+      title = NSLocalizedString("Start a block", comment: "Home Screen timer action")
+      symbol = "play.fill"
+    case .stop:
+      title = NSLocalizedString("Stop running block", comment: "Home Screen timer action")
+      symbol = "stop.fill"
+    }
+    return UIApplicationShortcutItem(
+      type: rawValue,
+      localizedTitle: title,
+      localizedSubtitle: nil,
+      icon: UIApplicationShortcutIcon(systemImageName: symbol),
+      userInfo: nil
+    )
   }
 }
 

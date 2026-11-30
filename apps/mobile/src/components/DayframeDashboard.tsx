@@ -1,6 +1,10 @@
 import { clearLocaleDateFormats, currentTimeZoneId, formatLocaleDate } from "@/lib/localeDateFormat";
 import { useAppForeground } from "@/lib/appForeground";
+import { KeepTodayAwake, useKeepTodayAwake } from "@/lib/deviceDisplay";
 import { buildWatchDisplay, useWatchTimer, watchStopTime } from "@/lib/watchTimer";
+import { FORGOTTEN_TIMER_AGE_MS, forgottenTimerAvailable, subscribeForgottenTimerOpens } from "@/lib/forgottenTimer";
+import { ForgottenTimerCard } from "@/components/today/ForgottenTimerCard";
+import { CalendarDayInspector, calendarInspectorWidth } from "@/components/calendar/CalendarDayInspector";
 import { useDashboardClockTicks, useLiveTimeInFront } from "@/lib/dashboardClock";
 import { DAYFRAME_NATIVE_TABS } from "@/lib/nativeTabs";
 import { livePresentationAt } from "@/components/today/liveBlockClock";
@@ -28,6 +32,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View
 } from "react-native";
 import Reanimated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
@@ -400,6 +405,8 @@ const DashboardContext = createContext<DashboardContextValue | null>(null);
 
 // Native tabs mount their routes eagerly. Keep sync, HealthKit and timer state in one shared owner.
 export function DayframeDashboardProvider({ children }: { children: ReactNode }) {
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const inspectorWidth = calendarInspectorWidth(windowWidth, fontScale);
   const { reloadThemePreference, styles, theme } = useMobileTheme();
   const connectivity = useConnectivity();
   const [data, setData] = useState<MobileBootstrap | null>(null);
@@ -453,6 +460,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const appIsForeground = useAppForeground();
+  const keepTodayAwake = useKeepTodayAwake();
   // Reports' running totals read the Dashboard's seconds; coming back to Reports reads the time in that render.
   const liveTimeInFront = useLiveTimeInFront(LIVE_TIME_PATHNAMES.has(usePathname()), setNow);
   const [manualDraftEntry, setManualDraftEntry] = useState<TimeEntry | null>(null);
@@ -1678,6 +1686,37 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const stopActiveTimerRef = useRef<() => Promise<boolean>>(async () => false);
   useShortcutStopHandoff(authState === "authenticated" && data !== null, () => stopActiveTimerRef.current());
 
+  const hasAuthenticatedTimerState = authState === "authenticated" && data !== null;
+  useEffect(() => {
+    if (!hasAuthenticatedTimerState || Platform.OS !== "ios") return;
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    let pendingOpen: AbortController | undefined;
+    void subscribeForgottenTimerOpens((entryId) => {
+      const current = latestData.current;
+      if (disposed || !current) return;
+      const owner = timerStopOwner(current);
+      const generation = noticeSessionGeneration.current;
+      pendingOpen?.abort();
+      const request = new AbortController();
+      pendingOpen = request;
+      // A block started elsewhere may not exist in the phone's cached dashboard.
+      void forgottenTimerAvailable(owner, entryId, request.signal).then((available) => {
+        const latest = latestData.current;
+        if (!available || request.signal.aborted || disposed || !latest ||
+            authStateCurrent.current !== "authenticated" || noticeSessionGeneration.current !== generation ||
+            !sameTimerStopOwner(timerStopOwner(latest), owner)) return;
+        router.navigate("/(tabs)/today");
+        void loadRef.current({ silent: true });
+      }).catch(() => undefined);
+    }).then((remove) => { if (disposed) remove(); else cleanup = remove; }).catch(() => undefined);
+    return () => {
+      disposed = true;
+      pendingOpen?.abort();
+      cleanup?.();
+    };
+  }, [hasAuthenticatedTimerState]);
+
   useEffect(() => {
     const subscription = Linking.addEventListener("url", async ({ url }) => {
       await handleDayframeUrl(url);
@@ -1698,9 +1737,18 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       const owner = await readActiveMobileAccount();
       return Boolean(owner && accountKey === mobileAccountKey(owner));
     };
-    void import("@/lib/reviewNudgeNative").then(({ installReviewNudgeForegroundHandler, subscribeReviewNudgeOpens }) => {
+    const isCurrentForgottenTimer = async (entryId: string) => {
+      const before = latestData.current;
+      if (cancelled || !before || before.activeEntry?.id !== entryId) return false;
+      const owner = timerStopOwner(before);
+      const session = await readOwnedAuthenticatedSessionSnapshot(owner);
+      const current = latestData.current;
+      return !cancelled && session.status === "authenticated" && isAuthenticatedSessionSnapshotCurrent(session.snapshot) &&
+        current?.activeEntry?.id === entryId && sameTimerStopOwner(timerStopOwner(current), owner);
+    };
+    void import("@/lib/reviewNudgeNative").then(({ installDayframeForegroundNotificationHandler, subscribeReviewNudgeOpens }) => {
       if (cancelled) return;
-      installReviewNudgeForegroundHandler(isCurrentAccount);
+      installDayframeForegroundNotificationHandler({ isCurrentAccount, isCurrentForgottenTimer });
       unsubscribe = subscribeReviewNudgeOpens((accountKey) => {
         void isCurrentAccount(accountKey).then((current) => {
           // "N things to check" opens Calendar › List on the latest day with one, at its first "?" (location v4 step 14).
@@ -1958,6 +2006,37 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     hasLiveActiveTimer,
     resolveEntryId: timerEntryIdentity,
   });
+  const watchActiveEntry = data?.activeEntry ?? null;
+  const watchDisplay = useMemo(
+    () => buildWatchDisplay({
+      activeEntry: watchActiveEntry ? {
+        categoryName: watchActiveEntry.categoryName,
+        categoryColor: watchActiveEntry.categoryColor,
+        categoryId: watchActiveEntry.categoryId,
+        description: displayTimerDescription(watchActiveEntry) || null,
+      } : null,
+      segments: todayWhereWent?.segments ?? [],
+      totalSeconds: todayWhereWent?.totalSeconds ?? 0,
+      goalMinutes: data?.user.dailyGoalMinutes,
+    }),
+    [watchActiveEntry, todayWhereWent, data?.user.dailyGoalMinutes]
+  );
+  useWatchTimer(
+    authState === "authenticated" && data ? `${data.workspace.id}:${data.user.id}:${noticeSessionGeneration.current}` : null,
+    data?.activeEntry?.id ?? null,
+    data?.activeEntry?.startedAt ?? null,
+    async (command) => {
+      if (authState !== "authenticated" || !latestData.current || !data) return false;
+      const owner = todayNoticeOwner();
+      if (!todayNoticeOwnerStill(owner)) return false;
+      if (command.action === "stop") return stopActiveTimer(command.entryId, command.stoppedAt);
+      return startTaskWith(
+        { startedAt: null },
+        { fromWatch: true, canStart: () => todayNoticeOwnerStill(owner) && !runningForStartNow() }
+      );
+    },
+    watchDisplay
+  );
   const clockFormat = useClockFormat();
   const todayLivePresentation: TodayActiveTimerPresentation | null = displayedActiveEntry ? {
     categoryColor: displayedActiveEntry.categoryName
@@ -4381,6 +4460,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   function renderTodayTab(isFocused: boolean) {
     todayTabFocused.current = isFocused;
     const currentDate = new Date(now);
+    const overdue = data?.activeEntry && now - Date.parse(data.activeEntry.startedAt) >= FORGOTTEN_TIMER_AGE_MS
+      ? data.activeEntry : null;
     return (
       <TodayReviewPresentationProvider
         bootstrap={data}
@@ -4391,6 +4472,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         refreshGeneration={todayPresentationRefreshGeneration}
       >
       <SafeAreaView collapsable={false} edges={["top", "left", "right"]} style={styles.safeArea}>
+        {keepTodayAwake && isFocused && appIsForeground && data?.activeEntry ? <KeepTodayAwake /> : null}
         {/* Behind the list: the blocks show in the gap a pull opens above Today. */}
         <TodayPullBlocks
           refreshing={isFocused && refreshing}
@@ -4428,6 +4510,18 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
               </View>
 
               <TodayGoalFrame dateLabel={formatEyebrowDay(currentDate)} theme={theme} {...todayGoalFrame} />
+
+              {overdue && data ? <ForgottenTimerCard
+                key={`${data.workspace.id}:${data.user.id}:${overdue.id}`}
+                entryId={overdue.id}
+                startedAt={overdue.startedAt}
+                owner={timerStopOwner(data)}
+                visible={isFocused && appIsForeground}
+                refresh={() => { void load({ silent: true }); }}
+                reduceMotion={reduceMotion}
+                theme={theme}
+                clockFormat={clockFormat}
+              /> : null}
 
               <TodayTimerSurface
                 // While the Stop flight's ghost holds the block's place, the block is hidden; once Stop
@@ -4573,7 +4667,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       };
 
       return (
-        <SafeAreaView collapsable={false} edges={["top", "left", "right"]} style={styles.safeArea}>
+        <SafeAreaView collapsable={false} edges={["top", "left", "right"]} style={[styles.safeArea, { flexDirection: "row" }]}>
           <View style={styles.nativeCalendarScreen}>
             <ScreenFocusReporter focused={isFocused} onChange={setCalendarOnScreen} />
             <Animated.View style={[styles.nativeCalendarHeader, enteringStyle]}>
@@ -4687,6 +4781,16 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             {/* The correction modal stays mounted when the same review link switches Day to List. */}
             {locationCorrections.sheet}
           </View>
+          {inspectorWidth > 0 ? (
+            <CalendarDayInspector
+              entries={nativeCalendarModel.entries}
+              onOpen={(entry) => routeOpenEvent(entry.actionKind, entry.actionId)}
+              theme={theme}
+              title={formatLocaleDate(dateFromKey(selectedDayKey), { weekday: "short", day: "numeric", month: "long" })}
+              total={nativeCalendarModel.loggedLabel}
+              width={inspectorWidth}
+            />
+          ) : null}
         </SafeAreaView>
       );
     }
