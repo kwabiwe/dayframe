@@ -26,11 +26,18 @@ private struct TimerProvider: TimelineProvider {
     let snapshot = stored
     let now = Date()
     let calendar = Calendar.current
-    guard snapshot?.today != nil else {
+    guard let snapshot else {
+      // A reinstall can request the face before the Watch app receives its first phone snapshot.
+      // Recheck shared storage even if WidgetKit coalesces the app's first timeline reload.
+      let retry = now.addingTimeInterval(15 * 60)
+      completion(Timeline(entries: [TimerEntry(date: now, snapshot: nil)], policy: .after(retry)))
+      return
+    }
+    guard snapshot.today != nil else {
       completion(Timeline(entries: [TimerEntry(date: now, snapshot: snapshot)], policy: .never))
       return
     }
-    if snapshot?.runningSince != nil {
+    if snapshot.runningSince != nil {
       let minute = calendar.dateInterval(of: .minute, for: now)?.start ?? now
       let entries = [TimerEntry(date: now, snapshot: snapshot)]
         + (1...60).map { TimerEntry(date: minute.addingTimeInterval(Double($0) * 60), snapshot: snapshot) }

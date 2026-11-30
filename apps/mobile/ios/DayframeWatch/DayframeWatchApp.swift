@@ -7,12 +7,19 @@ import WidgetKit
 @main
 struct DayframeWatchApp: App {
   @StateObject private var timer = WatchTimer()
+  @Environment(\.scenePhase) private var scenePhase
 
   init() { WatchFonts.register() }
 
   var body: some Scene {
     WindowGroup {
       WatchRootView(timer: timer)
+        .onChange(of: scenePhase) { _, phase in
+          if phase == .active { timer.refreshWhenOpened() }
+        }
+    }
+    .backgroundTask(.watchConnectivity) {
+      await timer.receiveBackgroundSnapshot()
     }
   }
 }
@@ -853,6 +860,33 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     }
   }
 
+  func refreshWhenOpened() {
+    // Returning from the clock face can leave reachability unchanged. Ask for the phone's current
+    // snapshot so an app reinstalled or suspended mid-command can immediately rebuild its face.
+    if let session { reachable = session.isReachable }
+    refreshSnapshot()
+    deliverQueuedStop()
+  }
+
+  func receiveBackgroundSnapshot() async {
+    guard let session else { return }
+    // A background wake can arrive before the session delegate delivers the application context.
+    // Give the delegate time to persist it before returning the watchOS task.
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(5)
+    while session.activationState == .notActivated || session.hasContentPending {
+      guard clock.now < deadline else { return }
+      do {
+        try await Task.sleep(for: .milliseconds(100))
+      } catch {
+        return
+      }
+    }
+    // Delegate delivery owns subsequent changes. Seed a fresh instance if the session already
+    // has a context, without replacing a newer snapshot received in a direct reply.
+    if snapshot == nil { apply(session.receivedApplicationContext) }
+  }
+
   private func refreshSnapshot() {
     guard reachable, pending == nil, !refreshingSnapshot, let session else { return }
     refreshingSnapshot = true
@@ -871,8 +905,9 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
   }
 
   fileprivate func apply(_ context: [String: Any]) {
+    guard context["dayframeWatchVersion"] as? Int == 1 else { return }
     snapshotSequence += 1
-    guard context["dayframeWatchVersion"] as? Int == 1, let revision = context["revision"] as? String else {
+    guard let revision = context["revision"] as? String else {
       snapshot = nil
       display = nil
       updateComplication(nil)
