@@ -375,14 +375,20 @@ struct LiveBlock: View {
   }
 }
 
-/// The running time. Awake, a once-a-second timeline rolls the changed digits; on the dimmed face (or
-/// under Reduce Motion) the system's own timer text keeps it right without waking the app every second.
+/// Roll seconds while awake. The dimmed screen can get a minute view from watchOS without
+/// waiting for a wrist raise or waking the app every second.
 struct LiveClock: View {
   let startedAt: Date
   let rolling: Bool
+  @Environment(\.isLuminanceReduced) private var luminanceReduced
 
   var body: some View {
-    if rolling {
+    if luminanceReduced {
+      TimelineView(.periodic(from: startedAt, by: 60)) { context in
+        Text(spokenDuration(max(0, Int(context.date.timeIntervalSince(startedAt)))))
+          .monospacedDigit()
+      }
+    } else if rolling {
       TimelineView(.periodic(from: startedAt, by: 1)) { context in
         let seconds = max(0, Int(context.date.timeIntervalSince(startedAt)))
         Text(Self.format(seconds))
@@ -528,6 +534,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
   private var session: WCSession?
   private var refreshingSnapshot = false
   private var snapshotSequence = 0
+  private var latestContextOrder: TimeInterval?
   private var pendingTimeout: Task<Void, Never>?
   private var savedTimeout: Task<Void, Never>?
   private var lastAction: Pending.Kind?
@@ -906,6 +913,12 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
 
   fileprivate func apply(_ context: [String: Any]) {
     guard context["dayframeWatchVersion"] as? Int == 1 else { return }
+    if let order = (context["contextOrder"] as? NSNumber)?.doubleValue, order.isFinite {
+      if let latestContextOrder, order <= latestContextOrder { return }
+      latestContextOrder = order
+    } else if latestContextOrder != nil {
+      return
+    }
     snapshotSequence += 1
     guard let revision = context["revision"] as? String else {
       snapshot = nil
@@ -1000,6 +1013,17 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     Task { @MainActor in
       self.reachable = canReachPhone
       self.refreshSnapshot()
+      self.deliverQueuedStop()
+    }
+  }
+
+  nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+    let currentContext = session.receivedApplicationContext
+    Task { @MainActor in
+      // Either channel can arrive first. Read the ordinary context too so a delayed complication
+      // packet cannot restore a timer or account the phone has already replaced.
+      self.apply(currentContext)
+      self.apply(userInfo)
       self.deliverQueuedStop()
     }
   }

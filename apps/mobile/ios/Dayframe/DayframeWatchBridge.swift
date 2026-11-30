@@ -49,6 +49,9 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
   private var session: WCSession?
   private var ownerKey: String?
   private var snapshot: [String: Any] = ["dayframeWatchVersion": 1]
+  private var contextOrder = Date().timeIntervalSince1970
+  private var complicationRevision: UUID?
+  private var sentComplicationRevision: UUID?
   // What the Watch draws around the timer (activity, colours, today's strip). Never part of the
   // revision: it changes on the minute, and a Start or Stop the Watch sent must stay valid.
   private var display: [String: Any]?
@@ -68,6 +71,9 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
        entryId == snapshot["entryId"] as? String,
        startedAt == snapshot["startedAt"] as? String { return }
     let ownerChanged = ownerKey != self.ownerKey
+    if ownerChanged || startedAt != snapshot["startedAt"] as? String {
+      complicationRevision = UUID()
+    }
     self.ownerKey = ownerKey
     if ownerChanged || ownerKey == nil { display = nil }
     var state: [String: Any] = ["dayframeWatchVersion": 1]
@@ -79,6 +85,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       }
     }
     snapshot = state
+    contextOrder = max(contextOrder.nextUp, Date().timeIntervalSince1970)
     sendSnapshot()
     if ownerChanged, let pending { complete(requestId: pending.id, accepted: false) }
   }
@@ -87,6 +94,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     let next = ownerKey == nil ? nil : value.map(Self.propertyListSafe)
     if next.map({ $0 as NSDictionary }) == display.map({ $0 as NSDictionary }) { return }
     display = next
+    contextOrder = max(contextOrder.nextUp, Date().timeIntervalSince1970)
     sendSnapshot()
   }
 
@@ -137,8 +145,14 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
 
   /// The snapshot plus the display, as the Watch receives it in every context and reply.
   private var context: [String: Any] {
-    var value = snapshot
+    var value = timerContext
     if let display { value["display"] = display }
+    return value
+  }
+
+  private var timerContext: [String: Any] {
+    var value = snapshot
+    value["contextOrder"] = contextOrder
     return value
   }
 
@@ -150,9 +164,23 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
   }
 
   private func sendSnapshot() {
-    guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
-    // The display is decoration: if it is ever refused, the timer state must still reach the Watch.
-    do { try session.updateApplicationContext(context) } catch { try? session.updateApplicationContext(snapshot) }
+    guard let session, session.activationState == .activated, session.isPaired else { return }
+    guard session.isWatchAppInstalled else {
+      sentComplicationRevision = nil
+      return
+    }
+    // The application context remains the latest durable state, even when the Watch face is absent.
+    let value = context
+    do { try session.updateApplicationContext(value) } catch { try? session.updateApplicationContext(timerContext) }
+    // Request timely delivery for a face that's in use. Ordinary minute totals must not use the
+    // complication transfer budget. A newer timer state supersedes any outstanding face update.
+    guard let complicationRevision, complicationRevision != sentComplicationRevision else { return }
+    for transfer in session.outstandingUserInfoTransfers where transfer.isCurrentComplicationInfo {
+      transfer.cancel()
+    }
+    guard session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 else { return }
+    session.transferCurrentComplicationUserInfo(value)
+    sentComplicationRevision = complicationRevision
   }
 
   nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
