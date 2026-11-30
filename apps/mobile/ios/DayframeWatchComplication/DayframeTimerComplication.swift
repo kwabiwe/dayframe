@@ -100,6 +100,8 @@ struct TimerComplicationFace: View {
         VStack(spacing: 2) {
           activityDot(color: activityColor ?? .clear, size: 5)
           elapsed(since: start, font: .system(size: 16, weight: .bold))
+            // WidgetKit stretches the live text to the slot width. Centre the glyphs inside it.
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
           Color.clear.frame(width: 5, height: 5)
         }
