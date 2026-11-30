@@ -8,7 +8,9 @@ describe("shortcut Stop hand-off contract", () => {
     expect(dashboard).toContain("useShortcutStopHandoff(authState === \"authenticated\" && data !== null, () => stopActiveTimerRef.current());");
     expect(dashboard).toContain("stopActiveTimerRef.current = stopActiveTimer;");
     // stopActiveTimer persists a Stop aimed at the running entry, never an untargeted one.
-    const stop = dashboard.slice(dashboard.indexOf("async function stopActiveTimer()"), dashboard.indexOf("async function deleteActiveTimer("));
+    const start = dashboard.indexOf("async function stopActiveTimer(");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const stop = dashboard.slice(start, dashboard.indexOf("async function deleteActiveTimer(", start));
     expect(stop).toContain("persistPendingTimerStop({");
     expect(stop).toContain("{ targetEntryId: persistedId }");
   });

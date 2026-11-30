@@ -164,7 +164,7 @@ export async function POST(request: Request) {
           (watchStart && startScope.activeEntryId !== null) ||
           (expectedRunningEntryId && startScope.activeEntryId !== expectedRunningEntryId)) {
         throw new BadRequestError(watchStart
-          ? "A Watch Start command requires its original account, workspace and an idle timer."
+          ? "To start from the Watch, use the original account and workspace with no block recording."
           : "A web Start command requires its original account, workspace and running block.");
       }
       if (startScope.userId !== session.userId || startScope.workspaceId !== session.workspaceId) {
