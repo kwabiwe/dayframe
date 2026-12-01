@@ -2102,7 +2102,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       return accepted && todayNoticeOwnerStill(owner) ? readCurrentWatchTimer() : null;
     },
     watchDisplay,
-    bootstrapCompletions
+    bootstrapCompletions,
+    syncQueuedEventsAndReload
   );
   useEffect(() => {
     if (!reviewListAtCap || !scopedOwner) {

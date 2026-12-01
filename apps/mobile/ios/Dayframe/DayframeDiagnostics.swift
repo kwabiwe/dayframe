@@ -104,7 +104,8 @@ final class DayframeDiagnosticsService: NSObject, MXMetricManagerSubscriber {
         "reports": reports,
         "reportCount": reports.count,
         "energy": DayframeEnergySummary(energyDays)?.dictionary ?? NSNull(),
-        "energyDays": energyDays.compactMap(Self.dictionary)
+        "energyDays": energyDays.compactMap(Self.dictionary),
+        "watchTimerPushes": DayframeWatchPushLog.read()
       ])
     }
   }
@@ -112,6 +113,7 @@ final class DayframeDiagnosticsService: NSObject, MXMetricManagerSubscriber {
   func clear(_ completion: @escaping () -> Void) {
     ioQueue.async {
       self.store?.clear()
+      DayframeWatchPushLog.clear()
       completion()
     }
   }

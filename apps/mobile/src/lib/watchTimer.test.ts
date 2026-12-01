@@ -5,7 +5,8 @@ const { bridge, addListener } = vi.hoisted(() => ({
     completeTimerCommand: vi.fn(),
     updateTimerSnapshot: vi.fn(),
     updateTimerDisplay: vi.fn(),
-    watchAppInstalled: vi.fn(async () => false)
+    watchAppInstalled: vi.fn(async () => false),
+    completeServerTimerRefresh: vi.fn()
   },
   addListener: vi.fn(() => ({ remove: vi.fn() }))
 }));
@@ -22,6 +23,13 @@ vi.mock("react-native", () => ({
 }));
 
 import { blockColorsFor, paletteColorFor } from "@dayframe/shared";
+function listenerFor(event: string) {
+  const calls = addListener.mock.calls as unknown as Array<[string, (body: never) => void]>;
+  const call = calls.filter(([name]) => name === event).at(-1);
+  if (!call) throw new Error(`No ${event} listener`);
+  return call[1] as (body: unknown) => void;
+}
+
 import { buildWatchDisplay, useWatchTimer, WATCH_NEUTRAL_FILL, WATCH_SEGMENT_LIMIT, watchStopTime } from "./watchTimer";
 
 it("acknowledges a durable Watch Start with the new timer before the dashboard effect runs again", async () => {
@@ -31,11 +39,26 @@ it("acknowledges a durable Watch Start with the new timer before the dashboard e
 
   bridge.updateTimerSnapshot.mockClear();
   useWatchTimer(true, idle.ownerKey, null, null, () => idle, apply);
-  const listener = addListener.mock.lastCall as unknown as [string, (command: unknown) => void];
-  listener[1]({ requestId: "start-1", action: "start" });
+  const listener = listenerFor("dayframeWatchTimerCommand");
+  listener({ requestId: "start-1", action: "start" });
 
   await vi.waitFor(() => expect(bridge.completeTimerCommand).toHaveBeenCalledWith("start-1", running));
   expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith(idle.ownerKey, null, null);
+});
+
+it("refreshes after a timer push, then lets the iPhone end the push's background time", async () => {
+  const order: string[] = [];
+  bridge.completeServerTimerRefresh.mockImplementation(() => { order.push("complete"); });
+  const refresh = vi.fn(async () => { order.push("refresh"); });
+  useWatchTimer(true, "w:u:0", null, null, () => null, vi.fn(), null, 0, refresh);
+  listenerFor("dayframeWatchServerTimer")({ requestId: "push-1" });
+  await vi.waitFor(() => expect(bridge.completeServerTimerRefresh).toHaveBeenCalledWith("push-1"));
+  expect(order).toEqual(["refresh", "complete"]);
+
+  bridge.completeServerTimerRefresh.mockClear();
+  useWatchTimer(true, "w:u:0", null, null, () => null, vi.fn(), null, 0, async () => { throw new Error("offline"); });
+  listenerFor("dayframeWatchServerTimer")({ requestId: "push-2" });
+  await vi.waitFor(() => expect(bridge.completeServerTimerRefresh).toHaveBeenCalledWith("push-2"));
 });
 
 describe("publishing who is signed in", () => {

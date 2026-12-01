@@ -101,12 +101,19 @@ export function useWatchTimer(
   apply: (command: WatchTimerCommand) => Promise<WatchTimerState | null>,
   display: WatchDisplay | null = null,
   /** Bumps after every completed server bootstrap: publish again even when the timer reads the same. */
-  loadGeneration = 0
+  loadGeneration = 0,
+  /**
+   * A timer push changed the Watch while this app was in the background: refresh so a Watch Start
+   * or Stop acts on the server's timer, not the one this suspended app last saw.
+   */
+  refreshAfterPush: () => Promise<unknown> = async () => undefined
 ) {
   const applyRef = useRef(apply);
   applyRef.current = apply;
   const readCurrentRef = useRef(readCurrent);
   readCurrentRef.current = readCurrent;
+  const refreshRef = useRef(refreshAfterPush);
+  refreshRef.current = refreshAfterPush;
 
   useEffect(() => {
     if (!watchBridge) return;
@@ -117,7 +124,15 @@ export function useWatchTimer(
         () => watchBridge.completeTimerCommand(command.requestId, null)
       );
     });
-    return () => subscription.remove();
+    const pushes = events.addListener("dayframeWatchServerTimer", ({ requestId }: { requestId: string }) => {
+      void refreshRef.current()
+        .catch(() => undefined)
+        .finally(() => watchBridge.completeServerTimerRefresh?.(requestId));
+    });
+    return () => {
+      subscription.remove();
+      pushes.remove();
+    };
   }, []);
 
   useEffect(() => {

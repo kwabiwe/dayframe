@@ -1,11 +1,12 @@
 import Foundation
 import React
+import UIKit
 import WatchConnectivity
 
 @objc(DayframeWatchBridge)
 final class DayframeWatchBridge: RCTEventEmitter {
   override static func requiresMainQueueSetup() -> Bool { true }
-  override func supportedEvents() -> [String] { ["dayframeWatchTimerCommand"] }
+  override func supportedEvents() -> [String] { ["dayframeWatchTimerCommand", "dayframeWatchServerTimer"] }
 
   override func startObserving() {
     Task { @MainActor [weak self] in DayframeWatchPhoneLink.shared.emitter = self }
@@ -26,6 +27,12 @@ final class DayframeWatchBridge: RCTEventEmitter {
     Task { @MainActor in
       DayframeWatchPhoneLink.shared.publishFromReact(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
     }
+  }
+
+  /// React has refreshed after a timer push (or gave up): the push's background time can end.
+  @objc(completeServerTimerRefresh:)
+  func completeServerTimerRefresh(_ requestId: String) {
+    Task { @MainActor in DayframeWatchPhoneLink.shared.finishRefresh(requestId: requestId, outcome: "refreshed") }
   }
 
   /// Whether a paired Watch has Dayframe installed, so the iPhone registers for timer pushes only then.
@@ -104,8 +111,6 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     reactConfirmed = false
   }
 
-  /// A silent push from the server with the account's current timer: a Start, Stop or edit made on
-  /// the web or another device while this app was suspended. Applied for the signed-in account only.
   /// A push that arrived while Dayframe was in front: React owns the timer then, but the push still
   /// counts as seen, so a delayed one can't later undo what React published after it.
   func noteServerTimer(_ payload: [AnyHashable: Any]) {
@@ -113,6 +118,47 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     serverAsOf = max(serverAsOf, asOf)
   }
 
+  /// A silent timer push. In front, React owns the timer and the push only advances the mark. In the
+  /// background it is applied for the Watch at once; then React, which still has the old timer, is
+  /// asked to refresh within the push's background time so Watch commands work again without
+  /// opening the iPhone. `done` runs when React has refreshed, or after 25 seconds.
+  func handleServerTimerPush(_ payload: [AnyHashable: Any], inFront: Bool,
+                             done: @escaping (UIBackgroundFetchResult) -> Void) {
+    if inFront {
+      noteServerTimer(payload)
+      DayframeWatchPushLog.record(payload, outcome: "inFront")
+      done(.noData)
+      return
+    }
+    let changed = applyServerTimer(payload)
+    let accountMatches = (payload["workspaceId"] as? String).flatMap { workspaceId in
+      (payload["userId"] as? String).map { ownerKey?.hasPrefix("\(workspaceId):\($0):") == true }
+    } ?? false
+    DayframeWatchPushLog.record(payload, outcome: changed ? "applied" : (accountMatches ? "same" : "ignored"))
+    let result: UIBackgroundFetchResult = changed ? .newData : .noData
+    guard accountMatches, let emitter else {
+      whenDelivered { done(result) }
+      return
+    }
+    let requestId = UUID().uuidString
+    refreshWaits[requestId] = { done(result) }
+    emitter.sendEvent(withName: "dayframeWatchServerTimer", body: ["requestId": requestId])
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 25_000_000_000)
+      self?.finishRefresh(requestId: requestId, outcome: "refreshTimedOut")
+    }
+  }
+
+  private var refreshWaits: [String: () -> Void] = [:]
+
+  func finishRefresh(requestId: String, outcome: String) {
+    guard let wait = refreshWaits.removeValue(forKey: requestId) else { return }
+    DayframeWatchPushLog.record(nil, outcome: outcome)
+    whenDelivered(wait)
+  }
+
+  /// A silent push from the server with the account's current timer: a Start, Stop or edit made on
+  /// the web or another device while this app was suspended. Applied for the signed-in account only.
   func applyServerTimer(_ payload: [AnyHashable: Any]) -> Bool {
     guard payload["kind"] as? String == "timer-sync",
           let workspaceId = payload["workspaceId"] as? String, let userId = payload["userId"] as? String,
@@ -395,5 +441,31 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       self.pending = (requestId, revision, replyHandler)
       emitter.sendEvent(withName: "dayframeWatchTimerCommand", body: message)
     }
+  }
+}
+
+/// The last 20 timer pushes this iPhone received and what it did with each, for Sync help's
+/// diagnostics export. Times only: no account or block identifiers.
+enum DayframeWatchPushLog {
+  private static let key = "dayframe.watch-link.push-log"
+  private static let limit = 20
+
+  static func record(_ payload: [AnyHashable: Any]?, outcome: String) {
+    var entry: [String: Any] = ["receivedAt": ISO8601DateFormatter().string(from: Date()), "outcome": outcome]
+    if let asOf = (payload?["asOf"] as? NSNumber)?.doubleValue {
+      entry["sentAt"] = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: asOf / 1000))
+    }
+    if let payload { entry["running"] = payload["entryId"] is String }
+    var entries = read()
+    entries.append(entry)
+    UserDefaults.standard.set(Array(entries.suffix(limit)), forKey: key)
+  }
+
+  static func read() -> [[String: Any]] {
+    UserDefaults.standard.array(forKey: key) as? [[String: Any]] ?? []
+  }
+
+  static func clear() {
+    UserDefaults.standard.removeObject(forKey: key)
   }
 }

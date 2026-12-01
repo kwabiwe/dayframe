@@ -47,16 +47,10 @@ class AppDelegate: ExpoAppDelegate {
       super.application(application, didReceiveRemoteNotification: userInfo, fetchCompletionHandler: completionHandler)
       return
     }
-    let link = DayframeWatchPhoneLink.shared
     // In front, Dayframe's own refresh owns the timer (and may hold a newer local change than this).
-    let changed: Bool
-    if application.applicationState == .active {
-      link.noteServerTimer(userInfo)
-      changed = false
-    } else {
-      changed = link.applyServerTimer(userInfo)
-    }
-    link.whenDelivered { completionHandler(changed ? .newData : .noData) }
+    DayframeWatchPhoneLink.shared.handleServerTimerPush(
+      userInfo, inFront: application.applicationState == .active, done: completionHandler
+    )
   }
 
   // Linking API

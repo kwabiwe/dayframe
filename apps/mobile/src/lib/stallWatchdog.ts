@@ -44,6 +44,8 @@ export type NativeDiagnosticsSnapshot = {
   energy?: NativeEnergySummary | null;
   /** Every stored day (snapshot only). */
   energyDays?: NativeEnergyDay[];
+  /** The last 20 silent timer pushes for the Watch: when sent and received, and what the iPhone did. */
+  watchTimerPushes?: Array<{ receivedAt?: string; sentAt?: string; running?: boolean; outcome?: string }>;
 };
 
 type AppStateLike = {
@@ -95,6 +97,7 @@ export function supportFreezeDiagnostics(snapshot: NativeDiagnosticsSnapshot | n
   if (!snapshot) return null;
   return {
     stalls: snapshot.stalls.slice(-20),
+    watchTimerPushes: snapshot.watchTimerPushes ?? [],
     reports: snapshot.reports.map((report, index) => ({
       receivedAt: report.receivedAt ?? null,
       summary: report.summary ?? [],
