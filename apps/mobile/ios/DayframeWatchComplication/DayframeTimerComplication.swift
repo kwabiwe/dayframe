@@ -20,35 +20,37 @@ private struct TimerProvider: TimelineProvider {
   }
 
   /// A running circle only needs the current entry because its clock runs in WidgetKit. The
-  /// rectangle adds minute entries for today's total and strip. Idle has an entry at midnight.
+  /// rectangle adds minute entries for today's total and strip. Other timelines add an entry at midnight.
   func getTimeline(in context: Context, completion: @escaping (Timeline<TimerEntry>) -> Void) {
     let snapshot = stored
     let now = Date()
     let calendar = Calendar.current
-    let first = TimerEntry(date: now, snapshot: snapshot)
+    let today = calendar.startOfDay(for: now)
+    let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
     let retry = now.addingTimeInterval(15 * 60)
+    // The rectangle shows today's date: every timeline carries an entry at midnight.
+    let first = [TimerEntry(date: now, snapshot: snapshot), TimerEntry(date: tomorrow, snapshot: snapshot)]
     guard let snapshot else {
       // A reinstall can request the face before the Watch app receives its first phone snapshot.
       // Recheck shared storage even if WidgetKit coalesces the app's first timeline reload.
-      completion(Timeline(entries: [first], policy: .after(retry)))
+      completion(Timeline(entries: first, policy: .after(retry)))
       return
     }
     if let start = snapshot.runningSince {
       guard context.family == .accessoryRectangular, snapshot.today != nil else {
-        completion(Timeline(entries: [first], policy: .after(retry)))
+        completion(Timeline(entries: first, policy: .after(retry)))
         return
       }
       let elapsedMinutes = max(0, floor(now.timeIntervalSince(start) / 60))
       let minute = start.addingTimeInterval(elapsedMinutes * 60)
-      let entries = [first]
+      let entries = [first[0]]
         + (1...15).map { TimerEntry(date: minute.addingTimeInterval(Double($0) * 60), snapshot: snapshot) }
+      // Minute entries already carry the right date across midnight, and refresh after a quarter hour.
       completion(Timeline(entries: entries, policy: .atEnd))
     } else if snapshot.today == nil {
-      completion(Timeline(entries: [first], policy: .after(retry)))
+      completion(Timeline(entries: first, policy: .after(retry)))
     } else {
-      let today = calendar.startOfDay(for: now)
-      let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-      completion(Timeline(entries: [first, TimerEntry(date: tomorrow, snapshot: snapshot)],
+      completion(Timeline(entries: first,
                           policy: .after(now.addingTimeInterval(30 * 60))))
     }
   }
@@ -168,6 +170,29 @@ struct TimerComplicationFace: View {
   }
 
   @ViewBuilder private var eyebrow: some View {
+    HStack(spacing: 4) {
+      eyebrowLabel
+      Spacer(minLength: 4)
+      todayDate.layoutPriority(1)
+    }
+  }
+
+  /// Today's date, as the face's own date reads: the weekday in red (the face's tint when tinted).
+  private var todayDate: some View {
+    HStack(spacing: 3) {
+      Text(date.formatted(.dateTime.weekday(.abbreviated)).uppercased())
+        .foregroundStyle(Color.red)
+        .widgetAccentable()
+      Text(date.formatted(.dateTime.day()))
+    }
+    .font(.system(size: 13, weight: .bold))
+    .lineLimit(1)
+    .fixedSize()
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+  }
+
+  @ViewBuilder private var eyebrowLabel: some View {
     HStack(spacing: 4) {
       if case .running(_, let title, _, _) = snapshot {
         if let activityColor { activityDot(color: activityColor, size: 6) }
