@@ -604,6 +604,8 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
       case noAnswer
       /// No answer and no timer state either: the outcome is unknown.
       case unconfirmed
+      /// The iPhone answered, but Dayframe there hasn't loaded your account since it started.
+      case notReady
     }
     let isStart: Bool
     let reason: Reason
@@ -616,6 +618,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
       case .refused: return "The timer changed on your iPhone. Check Dayframe there."
       case .noAnswer: return "Your iPhone didn’t answer. Nothing changed."
       case .unconfirmed: return "Your iPhone didn’t answer. Check Dayframe there before trying again."
+      case .notReady: return "Open Dayframe on your iPhone, then try again."
       }
     }
   }
@@ -728,6 +731,8 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
         if reply["accepted"] as? Bool == true {
           self.pending?.accepted = true
           self.settlePending()
+        } else if reply["notReady"] as? Bool == true {
+          self.holdUntilPhoneReady()
         } else {
           self.rollBack(.refused)
         }
@@ -748,6 +753,18 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     pendingTimeout?.cancel()
     pending = nil
     if let session { reachable = session.isReachable }
+    setQueuedStop(QueuedStop(entryId: entryId, at: at))
+  }
+
+  /// The iPhone has Dayframe's saved state but not your account loaded yet (it was just started in
+  /// the background). A Stop is kept and sent once it is ready; a Start can't wait, so it says so.
+  private func holdUntilPhoneReady() {
+    guard case .stop(let entryId, let at) = pending?.kind else {
+      rollBack(.notReady)
+      return
+    }
+    pendingTimeout?.cancel()
+    pending = nil
     setQueuedStop(QueuedStop(entryId: entryId, at: at))
   }
 

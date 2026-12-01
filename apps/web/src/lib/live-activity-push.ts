@@ -657,6 +657,58 @@ export function prepareForgottenTimerAlert(input: {
   }));
 }
 
+export type TimerSyncPush = {
+  workspaceId: string;
+  userId: string;
+  entryId: string | null;
+  startedAt: string | null;
+  /** Server time (ms) the timer was read, so the iPhone can drop a push that arrives after a newer one. */
+  asOf: number;
+};
+
+/**
+ * A silent push with the account's current timer, for an iPhone that relays it to a paired Watch.
+ * Background pushes must use priority 5 and carry no alert. Returns null without APNs configuration.
+ */
+export function prepareTimerSyncPush(input: {
+  token: string;
+  environment: "development" | "production";
+  timer: TimerSyncPush;
+}) {
+  const { config } = apnsConfiguration();
+  if (!config) return null;
+  const authorization = apnsAuthorization(config);
+  const host = input.environment === "development" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+  return async () => {
+    const response = await sendApnsRequest(host, input.token, {
+      authorization,
+      "apns-topic": config.bundleId,
+      "apns-push-type": "background",
+      "apns-priority": "5",
+      "apns-expiration": String(Math.floor(Date.now() / 1000) + 60 * 60),
+      "apns-collapse-id": "dayframe-timer-sync",
+      "content-type": "application/json"
+    }, timerSyncPushBody(input.timer));
+    const reason = safeApnsReason(parseApnsBody(response.body).reason, response.status);
+    return {
+      ok: response.ok,
+      invalidToken: !response.ok && classifyApnsFailure(response.status, reason) === "invalid_token"
+    };
+  };
+}
+
+export function timerSyncPushBody(timer: TimerSyncPush) {
+  return JSON.stringify({
+    aps: { "content-available": 1 },
+    kind: "timer-sync",
+    workspaceId: timer.workspaceId,
+    userId: timer.userId,
+    entryId: timer.entryId,
+    startedAt: timer.startedAt,
+    asOf: timer.asOf
+  });
+}
+
 function sendApnsRequest(
   host: string,
   token: string,

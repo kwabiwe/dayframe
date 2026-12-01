@@ -2083,6 +2083,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     };
   };
   useWatchTimer(
+    authState === "signedOut" || (authState === "authenticated" && !!data),
     authState === "authenticated" && data ? `${data.workspace.id}:${data.user.id}:${noticeSessionGeneration.current}` : null,
     data?.activeEntry?.id ?? null,
     data?.activeEntry?.startedAt ?? null,
@@ -2100,7 +2101,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       // so the Watch can refresh its face while the iPhone is still handling this command.
       return accepted && todayNoticeOwnerStill(owner) ? readCurrentWatchTimer() : null;
     },
-    watchDisplay
+    watchDisplay,
+    bootstrapCompletions
   );
   useEffect(() => {
     if (!reviewListAtCap || !scopedOwner) {

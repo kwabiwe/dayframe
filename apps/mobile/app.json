@@ -26,7 +26,8 @@
         ],
         "UIBackgroundModes": [
           "location",
-          "fetch"
+          "fetch",
+          "remote-notification"
         ],
         "NSLocationWhenInUseUsageDescription": "Dayframe uses precise location to distinguish nearby saved places and show reviewable visit evidence.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Dayframe records visits and significant location changes in the background so journeys become private, reviewable activity suggestions before they become time entries.",

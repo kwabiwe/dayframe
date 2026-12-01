@@ -183,6 +183,11 @@ Apply `supabase/migrations/202611270001_forgotten_timer_reminders.sql` followed 
 environment before deploying the matching server. The migrations add private,
 owner-scoped tables and do not backfill time entries.
 
+Apply `supabase/migrations/202612010001_watch_sync_devices.sql` before deploying
+the server that sends Watch timer pushes. It adds one private, owner-scoped table
+of iPhone push tokens bound to app sessions and backfills nothing. The pushes use
+the same `APNS_*` variables as Live Activities and reminders.
+
 Production uses the one-minute Vercel Pro schedule in `apps/web/vercel.json`,
 which is relative to the linked Vercel project's `apps/web` Root Directory.
 Vercel sends Production's `CRON_SECRET` as the bearer credential for

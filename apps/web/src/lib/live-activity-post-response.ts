@@ -4,6 +4,7 @@ import {
   notifyLiveActivitiesBestEffort,
   retryLiveActivityDeliveryBestEffort
 } from "./live-activity-push";
+import { notifyWatchSyncDevicesBestEffort } from "./watch-sync-devices";
 
 /**
  * Registers Live Activity work with Next's request lifecycle without extending
@@ -12,7 +13,11 @@ import {
  */
 export function scheduleLiveActivityNotification(session: RequestSession) {
   schedulePostResponse("mutation", async () => {
-    await notifyLiveActivitiesBestEffort(session);
+    // The same timer change also reaches a paired Apple Watch through the owner's iPhone.
+    await Promise.all([
+      notifyLiveActivitiesBestEffort(session),
+      notifyWatchSyncDevicesBestEffort(session)
+    ]);
   });
 }
 

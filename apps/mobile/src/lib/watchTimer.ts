@@ -87,13 +87,21 @@ export function watchStopTime(startedAt: string, requested: string | undefined, 
   return new Date(Math.min(now, Math.max(floor, at))).toISOString();
 }
 
+/**
+ * `ownerKnown` is false while the app is still finding out who is signed in (a cold start, including a
+ * background wake from the Watch). Nothing is published then: the iPhone keeps answering the Watch with
+ * the state it saved last, instead of telling it nobody is signed in. A signed-out app publishes null.
+ */
 export function useWatchTimer(
+  ownerKnown: boolean,
   ownerKey: string | null,
   entryId: string | null,
   startedAt: string | null,
   readCurrent: () => WatchTimerState | null,
   apply: (command: WatchTimerCommand) => Promise<WatchTimerState | null>,
-  display: WatchDisplay | null = null
+  display: WatchDisplay | null = null,
+  /** Bumps after every completed server bootstrap: publish again even when the timer reads the same. */
+  loadGeneration = 0
 ) {
   const applyRef = useRef(apply);
   applyRef.current = apply;
@@ -113,16 +121,41 @@ export function useWatchTimer(
   }, []);
 
   useEffect(() => {
+    if (!ownerKnown) return;
     const current = readCurrentRef.current();
     watchBridge?.updateTimerSnapshot(current?.ownerKey ?? null, current?.entryId ?? null, current?.startedAt ?? null);
-  }, [ownerKey, entryId, startedAt]);
+  }, [ownerKnown, ownerKey, entryId, startedAt, loadGeneration]);
+
+  // Once per signed-in account and process: a silent push then tells this iPhone about timer changes
+  // made elsewhere, so the Watch hears about them while Dayframe is in the background.
+  const registeredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ownerKnown || !ownerKey || registeredFor.current === ownerKey) return;
+    // Only a definite answer settles it: the Watch link may still be starting, so try again on the
+    // next load.
+    void registerWatchSyncPush().then((result) => {
+      if (result === "registered") registeredFor.current = ownerKey;
+    }, () => undefined);
+  }, [ownerKnown, ownerKey, loadGeneration]);
 
   // One bridge call per real change: the model is rebuilt on renders, its content only on the minute.
   // The owner is part of the key: an account change clears the Watch's display natively, so the next
   // account's display is always sent again, even when it happens to read the same.
   const displayKey = useMemo(() => (ownerKey && display ? JSON.stringify([ownerKey, display]) : null), [ownerKey, display]);
   useEffect(() => {
-    if (!watchBridge?.updateTimerDisplay) return;
+    if (!ownerKnown || !watchBridge?.updateTimerDisplay) return;
     watchBridge.updateTimerDisplay(displayKey ? (JSON.parse(displayKey) as [string, WatchDisplay])[1] : null);
-  }, [displayKey]);
+  }, [ownerKnown, displayKey]);
+}
+
+/** Registers this iPhone's push token for timer pushes, only when a paired Watch has Dayframe. */
+export async function registerWatchSyncPush() {
+  if (!watchBridge?.watchAppInstalled || await watchBridge.watchAppInstalled() !== true) return "skipped";
+  const [{ readActiveMobileAccount }, { registerWatchSyncDevice }] = await Promise.all([
+    import("./mobileAccount"),
+    import("./watchSyncDevice")
+  ]);
+  const owner = await readActiveMobileAccount();
+  if (!owner) return "skipped";
+  return registerWatchSyncDevice(owner);
 }

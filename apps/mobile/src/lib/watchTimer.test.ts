@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 const { bridge, addListener } = vi.hoisted(() => ({
-  bridge: { completeTimerCommand: vi.fn(), updateTimerSnapshot: vi.fn() },
+  bridge: {
+    completeTimerCommand: vi.fn(),
+    updateTimerSnapshot: vi.fn(),
+    updateTimerDisplay: vi.fn(),
+    watchAppInstalled: vi.fn(async () => false)
+  },
   addListener: vi.fn(() => ({ remove: vi.fn() }))
 }));
 
@@ -24,12 +29,42 @@ it("acknowledges a durable Watch Start with the new timer before the dashboard e
   const running = { ...idle, entryId: "block-1", startedAt: "2026-11-30T10:31:00.000Z" };
   const apply = vi.fn().mockResolvedValue(running);
 
-  useWatchTimer(idle.ownerKey, null, null, () => idle, apply);
+  bridge.updateTimerSnapshot.mockClear();
+  useWatchTimer(true, idle.ownerKey, null, null, () => idle, apply);
   const listener = addListener.mock.lastCall as unknown as [string, (command: unknown) => void];
   listener[1]({ requestId: "start-1", action: "start" });
 
   await vi.waitFor(() => expect(bridge.completeTimerCommand).toHaveBeenCalledWith("start-1", running));
   expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith(idle.ownerKey, null, null);
+});
+
+describe("publishing who is signed in", () => {
+  const display = buildWatchDisplay({ activeEntry: null, segments: [], totalSeconds: 600, goalMinutes: 480 });
+
+  it("publishes nothing while the app is still finding out, so the iPhone keeps its saved state", () => {
+    bridge.updateTimerSnapshot.mockClear();
+    bridge.updateTimerDisplay.mockClear();
+    bridge.watchAppInstalled.mockClear();
+    useWatchTimer(false, null, null, null, () => null, vi.fn(), display);
+    expect(bridge.updateTimerSnapshot).not.toHaveBeenCalled();
+    expect(bridge.updateTimerDisplay).not.toHaveBeenCalled();
+    expect(bridge.watchAppInstalled).not.toHaveBeenCalled();
+  });
+
+  it("publishes a sign-out as no owner and no display", () => {
+    bridge.updateTimerSnapshot.mockClear();
+    bridge.updateTimerDisplay.mockClear();
+    useWatchTimer(true, null, null, null, () => null, vi.fn(), display);
+    expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith(null, null, null);
+    expect(bridge.updateTimerDisplay).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it("asks about a paired Watch before registering for timer pushes, and skips without one", async () => {
+    bridge.watchAppInstalled.mockClear();
+    const owner = { ownerKey: "workspace:owner:0", entryId: null, startedAt: null };
+    useWatchTimer(true, owner.ownerKey, null, null, () => owner, vi.fn(), display);
+    await vi.waitFor(() => expect(bridge.watchAppInstalled).toHaveBeenCalledOnce());
+  });
 });
 
 describe("buildWatchDisplay", () => {

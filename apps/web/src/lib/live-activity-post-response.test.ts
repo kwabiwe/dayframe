@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   callbacks: [] as Array<() => void | Promise<void>>,
   afterError: undefined as Error | undefined,
   notifyLiveActivitiesBestEffort: vi.fn(),
-  retryLiveActivityDeliveryBestEffort: vi.fn()
+  retryLiveActivityDeliveryBestEffort: vi.fn(),
+  notifyWatchSyncDevicesBestEffort: vi.fn()
 }));
 
 vi.mock("next/server", () => ({
@@ -24,6 +25,10 @@ vi.mock("next/server", () => ({
 vi.mock("./live-activity-push", () => ({
   notifyLiveActivitiesBestEffort: mocks.notifyLiveActivitiesBestEffort,
   retryLiveActivityDeliveryBestEffort: mocks.retryLiveActivityDeliveryBestEffort
+}));
+
+vi.mock("./watch-sync-devices", () => ({
+  notifyWatchSyncDevicesBestEffort: mocks.notifyWatchSyncDevicesBestEffort
 }));
 
 const {
@@ -51,6 +56,7 @@ describe("Live Activity post-response scheduling", () => {
 
     const delivery = Promise.resolve(mocks.callbacks[0]());
     expect(mocks.notifyLiveActivitiesBestEffort).toHaveBeenCalledWith(session);
+    expect(mocks.notifyWatchSyncDevicesBestEffort).toHaveBeenCalledWith(session);
     let settled = false;
     void delivery.then(() => { settled = true; });
     await Promise.resolve();

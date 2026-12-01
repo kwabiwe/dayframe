@@ -67,6 +67,7 @@ RCT_EXTERN_METHOD(clearRuntimeContextIfToken:(NSString *)sessionToken
 RCT_EXTERN_METHOD(updateTimerSnapshot:(NSString *)revision entryId:(NSString *)entryId startedAt:(NSString *)startedAt)
 RCT_EXTERN_METHOD(completeTimerCommand:(NSString *)requestId nextTimer:(NSDictionary *)nextTimer)
 RCT_EXTERN_METHOD(updateTimerDisplay:(NSDictionary *)display)
+RCT_EXTERN_METHOD(watchAppInstalled:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 @end
 
 @interface RCT_EXTERN_MODULE(DayframeDeviceDisplay, NSObject)

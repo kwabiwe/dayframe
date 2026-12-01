@@ -36,6 +36,29 @@ class AppDelegate: ExpoAppDelegate {
     return DayframeDeviceDisplay.landscapeAllowed ? .allButUpsideDown : .portrait
   }
 
+  // A silent timer push: the server's current timer for the signed-in account, relayed to the Watch
+  // without waking React. Every other remote notification goes to Expo as before.
+  public override func application(
+    _ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+    guard userInfo["kind"] as? String == "timer-sync" else {
+      super.application(application, didReceiveRemoteNotification: userInfo, fetchCompletionHandler: completionHandler)
+      return
+    }
+    let link = DayframeWatchPhoneLink.shared
+    // In front, Dayframe's own refresh owns the timer (and may hold a newer local change than this).
+    let changed: Bool
+    if application.applicationState == .active {
+      link.noteServerTimer(userInfo)
+      changed = false
+    } else {
+      changed = link.applyServerTimer(userInfo)
+    }
+    link.whenDelivered { completionHandler(changed ? .newData : .noData) }
+  }
+
   // Linking API
   public override func application(
     _ app: UIApplication,

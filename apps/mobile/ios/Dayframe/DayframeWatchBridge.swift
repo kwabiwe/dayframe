@@ -11,21 +11,27 @@ final class DayframeWatchBridge: RCTEventEmitter {
     Task { @MainActor [weak self] in DayframeWatchPhoneLink.shared.emitter = self }
   }
 
+  // React going away (a reload, or the process ending) is not a sign-out: the Watch keeps the last
+  // state it was sent. Sign-out is published explicitly with a nil owner.
   override func stopObserving() {
     Task { @MainActor [weak self] in
       let link = DayframeWatchPhoneLink.shared
-      if let self, link.emitter === self {
-        link.emitter = nil
-        link.setSnapshot(ownerKey: nil, entryId: nil, startedAt: nil)
-      }
+      if let self, link.emitter === self { link.reactDetached() }
     }
   }
 
+  /// React calls this only once it knows who is signed in: a nil owner means signed out.
   @objc(updateTimerSnapshot:entryId:startedAt:)
   func updateTimerSnapshot(_ ownerKey: String?, entryId: String?, startedAt: String?) {
     Task { @MainActor in
-      DayframeWatchPhoneLink.shared.setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
+      DayframeWatchPhoneLink.shared.publishFromReact(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
     }
+  }
+
+  /// Whether a paired Watch has Dayframe installed, so the iPhone registers for timer pushes only then.
+  @objc(watchAppInstalled:rejecter:)
+  func watchAppInstalled(_ resolve: @escaping RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
+    Task { @MainActor in resolve(DayframeWatchPhoneLink.shared.watchAppInstalled) }
   }
 
   @objc(updateTimerDisplay:)
@@ -58,13 +64,76 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
   private var display: [String: Any]?
   private var consumedRevision: String?
   private var pending: (id: String, revision: String, reply: ([String: Any]) -> Void)?
+  /// React has published who is signed in during this process. Until then the state is the one saved
+  /// by the last process (or a server push), and Watch commands wait: there is no one to carry them out.
+  private var reactConfirmed = false
+  /// Server time of the newest timer push applied, so an older push arriving late never wins.
+  private var serverAsOf: Double = 0
+  private var restored = false
+
+  var watchAppInstalled: Bool {
+    guard let session, session.activationState == .activated else { return false }
+    return session.isPaired && session.isWatchAppInstalled
+  }
 
   func activate() {
     guard WCSession.isSupported(), session == nil else { return }
+    restore()
     let session = WCSession.default
     self.session = session
     session.delegate = self
     session.activate()
+  }
+
+  func publishFromReact(ownerKey: String?, entryId: String?, startedAt: String?) {
+    let becameReady = !reactConfirmed && ownerKey != nil
+    reactConfirmed = ownerKey != nil
+    // React's state is now at least this fresh: a push read before it can't override it later.
+    // (Device time against server time: close enough for a push iOS delayed.)
+    if ownerKey != nil { serverAsOf = max(serverAsOf, Date().timeIntervalSince1970 * 1000) }
+    setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
+    // Even when the state is unchanged, tell the Watch: a Stop it is holding can be sent now.
+    if becameReady {
+      contextOrder = max(contextOrder.nextUp, Date().timeIntervalSince1970)
+      sendSnapshot()
+    }
+  }
+
+  func reactDetached() {
+    emitter = nil
+    reactConfirmed = false
+  }
+
+  /// A silent push from the server with the account's current timer: a Start, Stop or edit made on
+  /// the web or another device while this app was suspended. Applied for the signed-in account only.
+  /// A push that arrived while Dayframe was in front: React owns the timer then, but the push still
+  /// counts as seen, so a delayed one can't later undo what React published after it.
+  func noteServerTimer(_ payload: [AnyHashable: Any]) {
+    guard let asOf = (payload["asOf"] as? NSNumber)?.doubleValue, asOf.isFinite else { return }
+    serverAsOf = max(serverAsOf, asOf)
+  }
+
+  func applyServerTimer(_ payload: [AnyHashable: Any]) -> Bool {
+    guard payload["kind"] as? String == "timer-sync",
+          let workspaceId = payload["workspaceId"] as? String, let userId = payload["userId"] as? String,
+          let asOf = (payload["asOf"] as? NSNumber)?.doubleValue, asOf.isFinite,
+          let ownerKey, ownerKey.hasPrefix("\(workspaceId):\(userId):"),
+          pending == nil, asOf > serverAsOf
+    else { return false }
+    let entryId = payload["entryId"] as? String
+    let startedAt = payload["startedAt"] as? String
+    guard (entryId == nil) == (startedAt == nil) else { return false }
+    serverAsOf = asOf
+    let changed = entryId != snapshot["entryId"] as? String || startedAt != snapshot["startedAt"] as? String
+    if changed {
+      // React (suspended in the background) still holds the old timer, so it can't carry out a
+      // Watch command against this one. Commands wait until React has refreshed and published again.
+      reactConfirmed = false
+      setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
+    } else {
+      save()
+    }
+    return changed
   }
 
   func setSnapshot(ownerKey: String?, entryId: String?, startedAt: String?) {
@@ -87,6 +156,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     }
     snapshot = state
     contextOrder = max(contextOrder.nextUp, Date().timeIntervalSince1970)
+    save()
     sendSnapshot()
     if ownerChanged, let pending { complete(requestId: pending.id, nextTimer: nil) }
   }
@@ -96,7 +166,64 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     if next.map({ $0 as NSDictionary }) == display.map({ $0 as NSDictionary }) { return }
     display = next
     contextOrder = max(contextOrder.nextUp, Date().timeIntervalSince1970)
+    save()
     sendSnapshot()
+  }
+
+  // MARK: Saved state
+
+  /// The last state sent to the Watch, kept in the app's own container (never the App Group) so a
+  /// cold start, including a background wake from the Watch, answers with it instead of "no account".
+  private static let storeKey = "dayframe.watch-link.state"
+
+  private struct Saved: Codable {
+    let ownerKey: String
+    let entryId: String?
+    let startedAt: String?
+    let display: Data?
+    let serverAsOf: Double
+  }
+
+  private var lastSaved: Data?
+
+  private func save() {
+    guard let ownerKey else {
+      if lastSaved != nil || restored {
+        UserDefaults.standard.removeObject(forKey: Self.storeKey)
+        lastSaved = nil
+        restored = false
+      }
+      return
+    }
+    let displayData = display.flatMap {
+      try? PropertyListSerialization.data(fromPropertyList: $0, format: .binary, options: 0)
+    }
+    let saved = Saved(ownerKey: ownerKey, entryId: snapshot["entryId"] as? String,
+                      startedAt: snapshot["startedAt"] as? String, display: displayData, serverAsOf: serverAsOf)
+    guard let data = try? JSONEncoder().encode(saved), data != lastSaved else { return }
+    UserDefaults.standard.set(data, forKey: Self.storeKey)
+    lastSaved = data
+  }
+
+  private func restore() {
+    guard let data = UserDefaults.standard.data(forKey: Self.storeKey),
+          let saved = try? JSONDecoder().decode(Saved.self, from: data),
+          (saved.entryId == nil) == (saved.startedAt == nil)
+    else { return }
+    restored = true
+    lastSaved = data
+    ownerKey = saved.ownerKey
+    serverAsOf = saved.serverAsOf
+    display = saved.display.flatMap {
+      try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any]
+    }
+    // A new revision: a command the Watch sent to the previous process can't be taken as current.
+    var state: [String: Any] = ["dayframeWatchVersion": 1, "revision": UUID().uuidString]
+    if let entryId = saved.entryId, let startedAt = saved.startedAt {
+      state["entryId"] = entryId
+      state["startedAt"] = startedAt
+    }
+    snapshot = state
   }
 
   /// A Stop pressed on the Watch while the iPhone was out of reach, sent once it is back. It carries no
@@ -111,7 +238,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       return
     }
     // Signed out, still loading, or busy with another Watch command: the Watch keeps it and asks again.
-    guard pending == nil, let emitter, ownerKey != nil, let revision = snapshot["revision"] as? String else {
+    guard pending == nil, reactConfirmed, let emitter, ownerKey != nil, let revision = snapshot["revision"] as? String else {
       replyHandler(["notReady": true, "snapshot": context])
       return
     }
@@ -196,7 +323,32 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
   }
 
   nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-    Task { @MainActor in self.sendSnapshot() }
+    Task { @MainActor in
+      self.sendSnapshot()
+      self.finishActivationWaits()
+    }
+  }
+
+  /// Runs `done` once the Watch session can carry the current state (or after a short wait), so a push
+  /// that cold-launched the app keeps the process alive until the state has been handed to the system.
+  func whenDelivered(_ done: @escaping () -> Void) {
+    guard let session, session.activationState != .activated else {
+      done()
+      return
+    }
+    activationWaits.append(done)
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 5_000_000_000)
+      self?.finishActivationWaits()
+    }
+  }
+
+  private var activationWaits: [() -> Void] = []
+
+  private func finishActivationWaits() {
+    let waits = activationWaits
+    activationWaits = []
+    waits.forEach { $0() }
   }
 
   // The iPhone can already have a timer snapshot when the Watch app finishes installing.
@@ -220,6 +372,11 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       }
       if message["dayframeWatchVersion"] as? Int == 1, message["action"] as? String == "queuedStop" {
         self.receiveQueuedStop(message, replyHandler: replyHandler)
+        return
+      }
+      // A saved or pushed state with no signed-in app behind it yet: the Watch keeps a Stop and asks again.
+      if self.pending == nil, !self.reactConfirmed || self.emitter == nil, self.ownerKey != nil {
+        replyHandler(["accepted": false, "notReady": true, "snapshot": self.context])
         return
       }
       let current = self.snapshot["entryId"] as? String
