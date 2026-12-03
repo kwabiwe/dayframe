@@ -10,13 +10,15 @@ import { viewerTimeZoneIfSentForRequest } from "@/lib/viewer-time-zone-server";
 import { getServerLocationRolloutMode } from "@/lib/location/location-rollout";
 import { scheduleLiveActivityRetry } from "@/lib/live-activity-post-response";
 
+const PRIVATE_BOOTSTRAP_HEADERS = { "Cache-Control": "private, no-store" };
+
 export async function GET(request: Request) {
   try {
     const session = await resolveRequestSession(request);
     const url = new URL(request.url);
     if (url.searchParams.get("scope") === "places") {
       return NextResponse.json(await getPlacesBootstrap(session), {
-        headers: { "Cache-Control": "private, no-store" }
+        headers: PRIVATE_BOOTSTRAP_HEADERS
       });
     }
     const mobileView = request.headers.get("x-dayframe-bootstrap-scope") === "mobile";
@@ -37,7 +39,7 @@ export async function GET(request: Request) {
       ...data,
       serverBuild: serverBuildMetadata(),
       locationRolloutMode: getServerLocationRolloutMode()
-    });
+    }, { headers: PRIVATE_BOOTSTRAP_HEADERS });
   } catch (error) {
     const response = authErrorResponse(error);
     if (response) return response;

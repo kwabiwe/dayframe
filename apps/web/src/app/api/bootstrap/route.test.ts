@@ -87,6 +87,7 @@ describe("/api/bootstrap", () => {
     const payload = await response.json();
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(payload.places[0].defaultActivityDescription).toBe("School drop-off/pickup");
     expect(payload.locationRolloutMode).toBe("v2_shadow");
     expect(mocks.getBootstrapData).toHaveBeenCalledWith(session, { selectedDate: null, timeZone: null });
@@ -116,7 +117,8 @@ describe("/api/bootstrap", () => {
 
   it("scopes older Calendar history to an explicitly requested mobile week and the device zone", async () => {
     const url = "https://dayframe.test/api/bootstrap?date=2026-12-03&calendarWeek=2026-10-25&calendarTz=Europe%2FLondon";
-    await GET(new Request(url, { headers: { "x-dayframe-bootstrap-scope": "mobile" } }));
+    const response = await GET(new Request(url, { headers: { "x-dayframe-bootstrap-scope": "mobile" } }));
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(mocks.getBootstrapData).toHaveBeenLastCalledWith(session, {
       selectedDate: "2026-12-03", mobileView: true, timeZone: null,
       calendarArchive: { week: "2026-10-19", timeZone: "Europe/London" }
