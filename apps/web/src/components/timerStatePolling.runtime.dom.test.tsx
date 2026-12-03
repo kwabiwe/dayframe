@@ -5,6 +5,7 @@ import { StrictMode, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BootstrapData, TimeEntryRow } from "@/lib/queries";
 import { TIME_ENTRY_CLIENT_COMMAND_ID_HEADER } from "@dayframe/shared";
+import { WEB_TIMER_POLL_SCOPE_HEADER } from "@/lib/timer-state-poll";
 
 // Guard for the web's `/api/timer-state` cadence (30 Oct 2026, `.codex/reference/performance.md`): 10 s
 // while visible and focused, 60 s while visible but not focused, none while hidden; one immediate poll
@@ -74,7 +75,9 @@ vi.mock("@/lib/client-auth-fetch", () => ({
         const fingerprint = server.fingerprintOverride
           ?? { activeEntryId: server.activeEntry?.id ?? null, updatedAt: server.activeEntry?.updatedAt ?? null };
         return reply(server.timerStateStatus, {
-          ...fingerprint, completedEntryRevision: server.completedRevision, serverNow: new Date().toISOString()
+          ...fingerprint, completedEntryRevision: server.completedRevision, serverNow: new Date().toISOString(),
+          ...(new Headers(init?.headers).get(WEB_TIMER_POLL_SCOPE_HEADER) === "1"
+            ? { pollOwner: `${server.workspace}:user-1` } : {})
         }, "timer body");
       } finally {
         server.inFlight -= 1;
@@ -232,14 +235,57 @@ describe("web timer-state polling cadence", () => {
     expect(bootstraps()).toHaveLength(before + 2);
   });
 
-  it("polls every 10 s while visible and focused: about 60 in 10 minutes", async () => {
+  it("backs off the focused poll after a minute with unchanged idle state", async () => {
     await mount();
     expect(polls()).toHaveLength(1); // the first poll, at once
     const before = polls().length;
     await advance(TEN_MINUTES);
     const count = polls().length - before;
-    expect(count).toBeGreaterThanOrEqual(59);
-    expect(count).toBeLessThanOrEqual(61);
+    expect(count).toBeGreaterThanOrEqual(22);
+    expect(count).toBeLessThanOrEqual(25);
+  });
+
+  it("shares one active timer probe across two visible tabs for the same owner", async () => {
+    const listeners = new Set<PeerChannel>();
+    class PeerChannel {
+      onmessage?: (event: MessageEvent) => void;
+      constructor() { listeners.add(this); }
+      postMessage(data: unknown) {
+        for (const peer of listeners) {
+          if (peer !== this) queueMicrotask(() => peer.onmessage?.({ data } as MessageEvent));
+        }
+      }
+      close() { listeners.delete(this); }
+    }
+    const activeLocks = new Set<string>();
+    const lockDescriptor = Object.getOwnPropertyDescriptor(navigator, "locks");
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: {
+        async request(name: string, _options: unknown, run: (lock: object | null) => unknown) {
+          if (activeLocks.has(name)) return run(null);
+          activeLocks.add(name);
+          try { return await run({ name }); }
+          finally { activeLocks.delete(name); }
+        }
+      }
+    });
+    vi.stubGlobal("BroadcastChannel", PeerChannel);
+    try {
+      const at = new Date().toISOString();
+      server.activeEntry = entry({ id: "running", startedAt: at, updatedAt: at });
+      await mount();
+      await mount();
+      await advance(10_050); // initial bootstrap supplies both tabs' verified scope
+      const before = polls().length;
+      await advance(60_000);
+      expect(polls().length - before).toBe(6);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+      if (lockDescriptor) Object.defineProperty(navigator, "locks", lockDescriptor);
+      else Reflect.deleteProperty(navigator, "locks");
+    }
   });
 
   it("polls every 60 s while visible but not focused: about 10 in 10 minutes", async () => {

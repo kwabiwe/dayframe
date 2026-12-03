@@ -13,7 +13,7 @@ import {
 import { clientFetch } from "@/lib/client-auth-fetch";
 import { joinSplitTimeEntries, newBlockCommandId, splitRunningTimeEntry } from "@/lib/time-entry-split";
 import { onBeforeSessionChange } from "@/lib/session-change";
-import { webTimerStatePollDelay } from "@/lib/timer-state-poll";
+import { WEB_TIMER_POLL_SCOPE_HEADER, webTimerPollOwner, webTimerStatePollDelay } from "@/lib/timer-state-poll";
 import { WEB_TIMER_DISCARD_OWNER_HEADER } from "@/lib/time-entry-details-precondition";
 import { deliverWebTimerWrite, runRequestWithDeadline } from "@/lib/web-timer-requests";
 import {
@@ -583,7 +583,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   // One poll chain for the provider's life (`refresh` is stable): a period change never restarts
   // it. The in-flight flag belongs to this chain, and a chain torn down mid-request discards its
   // answer, so a new chain always starts and the old one never acts (WEB-UI-4). Cadence
-  // (`webTimerStatePollDelay`, performance.md): 10 s visible and focused, 60 s visible but not
+  // (`webTimerStatePollDelay`, performance.md): 10 s visible and focused, 30 s after sustained idle, 60 s visible but not
   // focused, none while hidden; focus, a return to visibility and the user's own timer actions poll
   // at once (never beside one in flight); failures back off to 120 s. An account or workspace change
   // drops the answer in flight and the backoff.
@@ -593,6 +593,20 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     let epoch = 0;
     let timeout: number | null = null;
     let consecutiveFailures = 0;
+    let unchangedIdlePolls = 0;
+    let forceRead = false;
+    type ScopedFingerprint = TimerStateFingerprint & { pollOwner?: string };
+    let peer: { state: ScopedFingerprint; receivedAt: number } | null = null;
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (navigator.locks && typeof window.BroadcastChannel === "function") {
+        channel = new window.BroadcastChannel("dayframe-timer-state");
+      }
+    } catch { /* Window isolation and private browsing can disable coordination. */ }
+    const pollOwner = () => {
+      const current = dataRef.current;
+      return current ? webTimerPollOwner(current.workspace.id, current.user.id) : null;
+    };
 
     const hidden = () => document.visibilityState === "hidden";
     const clear = () => {
@@ -607,11 +621,23 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         void poll();
       }, delay);
     };
-    const scheduleNext = () => scheduleIn(webTimerStatePollDelay({ focused: document.hasFocus(), consecutiveFailures }));
+    const scheduleNext = () => scheduleIn(webTimerStatePollDelay({
+      focused: document.hasFocus(), consecutiveFailures, unchangedIdlePolls
+    }));
     // One poll now, deduped: a poll in flight already answers it, and requests in a row collapse.
     const pollSoon = () => {
+      unchangedIdlePolls = 0;
+      forceRead = true;
       if (cancelled || hidden() || inFlight) return;
       scheduleIn(0);
+    };
+
+    if (channel) channel.onmessage = ({ data }: MessageEvent<ScopedFingerprint>) => {
+      if (cancelled || hidden() || data?.pollOwner !== pollOwner() ||
+        typeof data.serverNow !== "string" ||
+        (data.activeEntryId !== null && typeof data.activeEntryId !== "string")) return;
+      peer = { state: data, receivedAt: Date.now() };
+      if (!inFlight) scheduleIn(0);
     };
 
     const poll = async () => {
@@ -623,12 +649,44 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       const pollEpoch = epoch;
       const generation = workspaceGenerationRef.current;
       const stale = () => cancelled || pollEpoch !== epoch || generation !== workspaceGenerationRef.current;
-      try {
-        const response = await clientFetch("/api/timer-state", { cache: "no-store", signal: request.signal });
-        if (stale()) return;
+      const owner = pollOwner();
+      const allowPeer = !forceRead;
+      forceRead = false;
+      let busy = false;
+      const fetchState = async () => {
+        const response = await clientFetch("/api/timer-state", {
+          cache: "no-store", signal: request.signal,
+          ...(channel && owner ? { headers: { [WEB_TIMER_POLL_SCOPE_HEADER]: "1" } } : {})
+        });
+        if (stale()) return null;
         if (!response.ok) throw new Error(`Unable to check the recording state: ${response.status}`);
-        const next = (await response.json()) as TimerStateFingerprint;
-        if (stale()) return;
+        const next = await response.json() as ScopedFingerprint;
+        if (!stale() && !request.signal.aborted && owner && owner === next.pollOwner) channel?.postMessage(next);
+        return next;
+      };
+      const readCoordinated = async () => {
+        if (!channel || !owner) return fetchState();
+        let entered = false;
+        try {
+          return await navigator.locks.request(`dayframe-timer-state:${owner}`, { ifAvailable: true }, (lock) => {
+            entered = true;
+            busy = !lock;
+            return lock ? fetchState() : null;
+          });
+        } catch (error) {
+          if (entered) throw error;
+          channel.close();
+          channel = null;
+          return fetchState();
+        }
+      };
+      try {
+        const recentPeer = peer;
+        peer = null;
+        const next = allowPeer && recentPeer && recentPeer.state.pollOwner === owner && Date.now() - recentPeer.receivedAt < 2_000
+          ? recentPeer.state
+          : await readCoordinated();
+        if (stale() || !next) return;
         // An action of the user's is still settling: its own reload has the newest state, and the
         // poll that follows it confirms. The answer is set aside so it never supersedes that reload.
         if (!request.signal.aborted && !hasCurrentTimerAction()) {
@@ -636,6 +694,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
           // loaded copy's); a failed or overtaken reload leaves the old one, so the next poll retries.
           const needsRefresh = timerStateChanged(timerStateRef.current, next) ||
             completedEntriesChanged(dataRef.current?.completedEntryRevision, next.completedEntryRevision);
+          unchangedIdlePolls = needsRefresh || next.activeEntryId !== null ? 0 : unchangedIdlePolls + 1;
           if (needsRefresh) await reconcileFromPoll(stale, request.signal);
           else timerStateRef.current = next;
         }
@@ -645,7 +704,8 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       } finally {
         window.clearTimeout(deadline);
         inFlight = null;
-        scheduleNext();
+        if (busy) scheduleIn(1_000);
+        else scheduleNext();
       }
     };
 
@@ -660,6 +720,9 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     };
     const unregister = onBeforeSessionChange(async () => {
       epoch += 1;
+      peer = null;
+      forceRead = true;
+      unchangedIdlePolls = 0;
       consecutiveFailures = 0;
       // Actions of the session left never hold the next session's polls off.
       timerActionsRef.current.clear();
@@ -673,6 +736,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       cancelled = true;
       inFlight?.abort();
       if (pollTimerStateNowRef.current === pollSoon) pollTimerStateNowRef.current = null;
+      channel?.close();
       clear();
       unregister();
       window.removeEventListener("focus", resume);
