@@ -12,10 +12,10 @@ async function dispatch(request: Request) {
   const entryId = new URL(request.url).searchParams.get("entryId");
   const staging = process.env.VERCEL_ENV === "preview" || process.env.NEXT_PUBLIC_DAYFRAME_DEPLOYMENT_ENV === "staging";
   if (staging && entryId === null) {
-    return NextResponse.json({ error: "A test entry ID is required in Staging." }, { status: 400 });
+    return NextResponse.json({ error: "A test block ID is required in Staging." }, { status: 400 });
   }
   if (entryId !== null && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(entryId)) {
-    return NextResponse.json({ error: "Invalid reminder entry ID." }, { status: 400 });
+    return NextResponse.json({ error: "Invalid reminder block ID." }, { status: 400 });
   }
   try {
     return NextResponse.json(await sendDueForgottenTimerReminders(entryId), {

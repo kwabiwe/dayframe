@@ -72,7 +72,8 @@ describe("mobile place editor contract", () => {
 describe("compact location settings contract", () => {
   it("hides internal rollout details from ordinary rendered copy", () => {
     // Blocks 6a-3: the Location page is plain grouped rows; capture details are shared from Sync help.
-    expect(settingsSource).toContain('title="Suggest visits and commutes"');
+    expect(settingsSource).toContain('title={locationSuggestionsLabel}');
+    expect(settingsSource).toContain('"Suggest saved-place visits" : "Suggest visits and commutes"');
     expect(settingsSource).toContain('title="Share location details"');
     expect(settingsSource).not.toContain("HTTP: {attempt.details.httpStatus");
     expect(settingsSource).not.toContain("Privacy & troubleshooting");
