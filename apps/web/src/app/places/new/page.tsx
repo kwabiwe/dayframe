@@ -3,8 +3,7 @@ import { PlaceRoleSchema, placeRoleLabel } from "@dayframe/shared";
 import { PlaceEditorPage } from "@/components/PlaceEditorPage";
 import { PlaceEditor } from "@/components/PlaceEditor";
 import { resolvePageSession } from "@/lib/auth/server";
-import { getBootstrapData } from "@/lib/queries";
-import { getViewerTimeZoneIfSent } from "@/lib/viewer-time-zone-server";
+import { getPlacesBootstrap } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +13,7 @@ export default async function NewPlacePage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await resolvePageSession();
-  const data = await getBootstrapData(session, { timeZone: await getViewerTimeZoneIfSent() });
+  const data = await getPlacesBootstrap(session);
   const params = await searchParams;
   const learnedPlaceId = typeof params.learnedPlaceId === "string"
     ? params.learnedPlaceId
@@ -36,6 +35,7 @@ export default async function NewPlacePage({
         learnedPlace={learnedPlace}
         mode={learnedPlace ? "learned" : "create"}
         places={data.places}
+        savedPlaceVisitsOnly={process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY === "1"}
         role={role}
       />
     </PlaceEditorPage>

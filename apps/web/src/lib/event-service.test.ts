@@ -1230,7 +1230,8 @@ describe("place persistence", () => {
         false,
         true,
         // Log automatically: off unless asked for (owner decision 14 Oct 2026).
-        false
+        false,
+        null
       ]
     );
   });
@@ -1412,7 +1413,9 @@ describe("place persistence", () => {
         false,
         false,
         true,
-        // autoLog not supplied: left alone (an older app build never turns it off).
+        // An older app sends neither Log automatically nor explicit visit consent.
+        false,
+        false,
         false,
         false
       ]

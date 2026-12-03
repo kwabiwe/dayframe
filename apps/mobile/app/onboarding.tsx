@@ -40,6 +40,7 @@ import {
 } from "@/lib/health";
 import { readReviewNudgeState, setReviewNudgeEnabled } from "@/lib/reviewNudge";
 import { requestDashboardRefresh } from "@/lib/todayRefreshRequest";
+import { configureLocationIntelligence } from "@/lib/location/runtime";
 import { readMotionFitnessStatus, requestMotionFitness } from "@/lib/location/motionPermission";
 import { mobileAccountOwnersEqual, readActiveMobileAccount, type MobileAccountOwner } from "@/lib/mobileAccount";
 import { subscribeMobileSignedOut } from "@/lib/mobileSessionTransition";
@@ -290,7 +291,8 @@ export default function OnboardingScreen() {
       try {
         const data = await fetchBootstrap();
         if (!(await stillHere(epoch))) return false;
-        await ensureAutomaticLoggingCategories(["commute"]);
+        if (data.savedPlaceVisitsOnly) await configureLocationIntelligence(data);
+        else await ensureAutomaticLoggingCategories(["commute"]);
         if (!(await stillHere(epoch))) return false;
         await setLocationLearningEnabled(true, data.places, { userId: data.user.id, workspaceId: data.workspace.id });
         if (!(await stillHere(epoch))) return false;
