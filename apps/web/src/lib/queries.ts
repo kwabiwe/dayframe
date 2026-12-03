@@ -1234,30 +1234,79 @@ export async function getTaskSuggestions(session: RequestSession) {
   return (await getTaskSuggestionSets(session)).taskSuggestions;
 }
 
-/**
- * One read of the owner's eligible completed blocks feeds both the compact contextual list
- * (`taskSuggestions`, unchanged: top 6, also read by older clients) and the bounded pool a typed
- * Description searches (`taskSuggestionCandidates`, #363 learning tiers, last 26 weeks).
- */
-export async function getTaskSuggestionSets(session: RequestSession, now: Date = new Date()) {
-  const result = await query<{
-    id: string;
-    categoryId: string | null;
-    categoryName: string | null;
-    categoryColor: string | null;
-    description: string | null;
-    durationSeconds: number;
-    eventType: string | null;
-    reviewStatus: string | null;
-    source: string | null;
-    startedAt: string;
-    stoppedAt: string | null;
-    userConfirmed: boolean;
-    confirmedInReview: boolean;
-    ownerAuthoredInReview: boolean;
-    tagNames: string[];
-  }>(
-    `select te.id,
+type TaskSuggestionInput = {
+  id: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryColor: string | null;
+  description: string | null;
+  durationSeconds: number;
+  eventType: string | null;
+  reviewStatus: string | null;
+  source: string | null;
+  startedAt: string;
+  stoppedAt: string | null;
+  userConfirmed: boolean;
+  confirmedInReview: boolean;
+  ownerAuthoredInReview: boolean;
+  tagNames: string[];
+};
+
+const taskSuggestionInputs = new Map<string, {
+  fingerprint: string;
+  rows: TaskSuggestionInput[];
+  expiresAt: number;
+}>();
+const TASK_SUGGESTION_INPUT_OWNER_LIMIT = 4;
+const TASK_SUGGESTION_INPUT_RETENTION_MS = 5 * 60_000;
+
+// A cached input set is owner-scoped and validated by the same Postgres snapshot that reads
+// fresh rows on a miss. The revision covers completed blocks and their tag links. The event's
+// type and origin are fixed at insertion, and Location Review records an owner-authored title
+// in the same transaction that creates the completed block. Catalog and Review status can change
+// independently, so include them separately.
+const taskSuggestionFingerprintSql = `select md5(jsonb_build_array(
+  (select revision from dayframe_sync.completed_entry_revisions where workspace_id = $1 and user_id = $2),
+  (select md5(string_agg(jsonb_build_array(id, name, color)::text, ',' order by id))
+   from categories where workspace_id = $1 and not is_archived),
+  (select md5(string_agg(jsonb_build_array(id, name)::text, ',' order by id))
+   from tags where workspace_id = $1),
+  (select md5(string_agg(event_id::text, ',' order by event_id))
+   from review_items where workspace_id = $1 and user_id = $2 and status = 'accepted')
+)::text) as fingerprint`;
+
+async function getTaskSuggestionInputs(session: RequestSession) {
+  const ownerKey = JSON.stringify([session.workspaceId, session.userId]);
+  const cached = taskSuggestionInputs.get(ownerKey);
+  const retained = cached && cached.expiresAt > Date.now() ? cached : undefined;
+  const statement = buildTaskSuggestionInputQuery(session, retained?.fingerprint ?? null);
+  const result = await query<{ fingerprint: string; inputs: TaskSuggestionInput[] | null }>(statement.text, statement.values);
+  const version = result.rows[0];
+  const record = version.inputs === null ? retained : {
+    fingerprint: version.fingerprint,
+    rows: version.inputs.map((row) => ({
+      ...row,
+      startedAt: timestampIso(row.startedAt) ?? row.startedAt,
+      stoppedAt: timestampIso(row.stoppedAt)
+    })),
+    expiresAt: Date.now() + TASK_SUGGESTION_INPUT_RETENTION_MS
+  };
+  if (!record || record.fingerprint !== version.fingerprint) throw new Error("Missing task suggestion inputs");
+  taskSuggestionInputs.delete(ownerKey);
+  taskSuggestionInputs.set(ownerKey, record);
+  while (taskSuggestionInputs.size > TASK_SUGGESTION_INPUT_OWNER_LIMIT) {
+    taskSuggestionInputs.delete(taskSuggestionInputs.keys().next().value!);
+  }
+  return record.rows;
+}
+
+export function buildTaskSuggestionInputQuery(session: RequestSession, fingerprint: string | null) {
+  return {
+    text: `with versions as materialized (${taskSuggestionFingerprintSql})
+     select fingerprint, case when fingerprint = $3 then null else (
+       select coalesce(jsonb_agg(to_jsonb(input) order by input."stoppedAt" desc, input.id), '[]'::jsonb)
+       from (
+         select te.id,
             cat.id as "categoryId",
             cat.name as "categoryName",
             cat.color as "categoryColor",
@@ -1308,24 +1357,31 @@ export async function getTaskSuggestionSets(session: RequestSession, now: Date =
          )
        )
        and nullif(btrim(coalesce(te.description, '')), '') is not null
-     order by te.stopped_at desc
-     limit 5000`,
-    [session.workspaceId, session.userId]
-  );
+     order by te.stopped_at desc, te.id
+     limit 5000
+       ) input
+     ) end as inputs from versions`,
+    values: [session.workspaceId, session.userId, fingerprint]
+  };
+}
 
-  const taskSuggestions = buildRecentActivitySuggestions(result.rows, {
+/**
+ * One read of the owner's eligible completed blocks feeds both the compact contextual list
+ * (`taskSuggestions`, unchanged: top 6, also read by older clients) and the bounded pool a typed
+ * Description searches (`taskSuggestionCandidates`, #363 learning tiers, last 26 weeks).
+ */
+export async function getTaskSuggestionSets(session: RequestSession, now: Date = new Date()) {
+  const rows = await getTaskSuggestionInputs(session);
+
+  const taskSuggestions = buildRecentActivitySuggestions(rows, {
     contextDate: now,
     limit: 6,
     minDurationSeconds: 60
   });
   const windowStartMs = now.getTime() - TASK_SUGGESTION_CANDIDATE_WINDOW_DAYS * 86_400_000;
-  const candidateRows = result.rows.flatMap((row) => {
-    // pg returns timestamptz as Date; the shared builder reads ISO strings.
-    const startedAt = timestampIso(row.startedAt);
-    const stoppedAt = timestampIso(row.stoppedAt);
-    if (!startedAt || !stoppedAt || Date.parse(stoppedAt) < windowStartMs) return [];
-    return [{ ...row, startedAt, stoppedAt }];
-  });
+  const candidateRows = rows.filter((row) =>
+    Number.isFinite(Date.parse(row.startedAt)) && row.stoppedAt && Date.parse(row.stoppedAt) >= windowStartMs
+  );
   const taskSuggestionCandidates = buildHistoricalSuggestionCandidates(
     candidateRows,
     {
