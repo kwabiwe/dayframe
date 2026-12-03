@@ -1,10 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ignoreCommand": "node scripts/ignore-unaffected-build.mjs",
-  "crons": [
-    {
-      "path": "/api/cron/forgotten-timers",
-      "schedule": "* * * * *"
-    }
-  ]
+  "ignoreCommand": "node scripts/ignore-unaffected-build.mjs"
 }

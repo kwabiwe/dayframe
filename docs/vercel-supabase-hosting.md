@@ -188,13 +188,13 @@ the server that sends Watch timer pushes. It adds one private, owner-scoped tabl
 of iPhone push tokens bound to app sessions and backfills nothing. The pushes use
 the same `APNS_*` variables as Live Activities and reminders.
 
-Keep the one-minute Vercel schedule active through the Supabase Cron
-rehearsal. Apply `202612030001_forgotten_timer_cron.sql` before deploying the
+Production runs the reminder through Supabase Cron. Apply
+`202612030001_forgotten_timer_cron.sql` before deploying the
 dispatcher that reads the private due-reminder view. The migration installs
 the query and trigger function without scheduling a job. Preview sweeps
 require one disposable entry ID. A dedicated
-`DAYFRAME_FORGOTTEN_TIMER_CRON_SECRET` is accepted only by this dispatcher;
-the existing Vercel job can keep using its `CRON_SECRET`.
+`DAYFRAME_FORGOTTEN_TIMER_CRON_SECRET` is accepted only by this dispatcher.
+Keep `CRON_SECRET` available for the Vercel rollback.
 
 Install the replacement schedule after Staging verification and owner approval
 for production. Keep the origin and dedicated bearer in each project's Vault
@@ -209,9 +209,10 @@ exact Preview. Remove that job and its fixture after testing.
 Check that an idle or under-eight-hour sweep makes no HTTP request. For a
 due timer, verify the returned HTTP status and the delivery
 receipt. Verify stop-before-due and duplicate calls, and confirm the timer
-keeps recording until the person acts. Retire Vercel's minute job only after
-the replacement passes these checks. To roll back, restore the Vercel schedule
-and unschedule the database job. Keep the view and reminder receipts.
+keeps recording until the person acts. To roll back, restore the one-minute
+Vercel schedule for `/api/cron/forgotten-timers`, verify it runs, then disable the
+database job named `dayframe-forgotten-timer-reminders`. Keep the view and
+reminder receipts.
 
 ## Completed-block refresh migration
 
