@@ -121,6 +121,9 @@ describe("query normalization context", () => {
 
   it("sends every activity that doesn't count, archived ones included, with bootstrap (UIA-043)", async () => {
     mocks.query.mockImplementation(async (statement: string) => {
+      if (statement.includes("with versions as materialized")) {
+        return { rows: [{ fingerprint: "goal-test", inputs: [] }] };
+      }
       if (statement.includes("dayframe_sync.completed_entry_revisions")) {
         return { rows: [{ completedEntryRevision: "3" }] };
       }
@@ -200,9 +203,9 @@ describe("task suggestions query", () => {
       expect(statement).toContain("not in ('health_sleep_import', 'health_workout_import')");
       expect(statement).not.toContain("interval '120 days'");
       expect(statement).toContain("limit 5000");
-      expect(values).toEqual([session.workspaceId, session.userId]);
+      expect(values.slice(0, 2)).toEqual([session.workspaceId, session.userId]);
       return {
-        rows: [
+        rows: [{ fingerprint: "manual-and-accepted", inputs: [
           {
             id: "manual-1",
             categoryId: "category-1",
@@ -244,7 +247,7 @@ describe("task suggestions query", () => {
             stoppedAt: "2026-07-14T15:20:00.000Z",
             userConfirmed: true
           }
-        ]
+        ] }]
       };
     });
 
@@ -299,20 +302,23 @@ describe("task suggestions query", () => {
       expect(statement).toContain(confirmedInReviewSql);
       expect(statement).toContain(ownerAuthoredInReviewSql);
       seen.push(values);
-      return { rows };
+      return { rows: [{ fingerprint: "bounded-candidates", inputs: rows }] };
     });
 
-    const sets = await getTaskSuggestionSets(session, now);
+    const owner: RequestSession = { ...session, userId: "bounded-candidates-user" };
+    const sets = await getTaskSuggestionSets(owner, now);
     const other: RequestSession = { ...session, workspaceId: "workspace-2", userId: "user-2" };
     await getTaskSuggestionSets(other, now);
     expect(seen).toEqual([
-      [session.workspaceId, session.userId],
-      [other.workspaceId, other.userId]
+      [owner.workspaceId, owner.userId, null],
+      [other.workspaceId, other.userId, null]
     ]);
 
     // The contextual list keeps its size and meaning (older clients read it).
     expect(sets.taskSuggestions).toHaveLength(6);
-    expect(sets.taskSuggestions).toEqual(buildRecentActivitySuggestions(rows as never, {
+    expect(sets.taskSuggestions).toEqual(buildRecentActivitySuggestions(rows.map((entry) => ({
+      ...entry, startedAt: entry.startedAt.toISOString(), stoppedAt: entry.stoppedAt.toISOString()
+    })) as never, {
       contextDate: now,
       limit: 6,
       minDurationSeconds: 60
@@ -332,6 +338,36 @@ describe("task suggestions query", () => {
     expect(sets.taskSuggestionCandidates[0]?.lastSeenAt).toBe(new Date(now.getTime() - 15 * 3_600_000).toISOString());
     // Payload stays small: one compact object per distinct variant, no per-block rows.
     expect(JSON.stringify(sets.taskSuggestionCandidates).length).toBeLessThan(TASK_SUGGESTION_CANDIDATE_LIMIT * 400);
+  });
+
+  it("uses unchanged inputs only for the same owner, then reads replacement inputs on a version change", async () => {
+    const account = { ...session, userId: "cached-owner" };
+    const peer = { ...account, userId: "peer-owner" };
+    const input = {
+      id: "past-block", categoryId: "focus", categoryName: "Focus", categoryColor: "blue",
+      description: "Read", durationSeconds: 1800, eventType: "timer_start",
+      reviewStatus: "confirmed", source: "manual_app", startedAt: "2026-10-12T07:00:00.000Z",
+      stoppedAt: "2026-10-12T07:30:00.000Z", userConfirmed: false,
+      confirmedInReview: false, ownerAuthoredInReview: false, tagNames: []
+    };
+    mocks.query
+      .mockResolvedValueOnce({ rows: [{ fingerprint: "a", inputs: [input] }] })
+      .mockResolvedValueOnce({ rows: [{ fingerprint: "a", inputs: null }] })
+      .mockResolvedValueOnce({ rows: [{ fingerprint: "a", inputs: [] }] })
+      .mockResolvedValueOnce({ rows: [{ fingerprint: "b", inputs: [{ ...input, description: "Updated" }] }] });
+    const now = new Date("2026-10-12T08:00:00.000Z");
+
+    expect(await getTaskSuggestionSets(account, now)).toMatchObject({
+      taskSuggestions: [{ description: "Read" }]
+    });
+    expect(await getTaskSuggestionSets(account, now)).toMatchObject({
+      taskSuggestions: [{ description: "Read" }]
+    });
+    expect(await getTaskSuggestionSets(peer, now)).toMatchObject({ taskSuggestions: [] });
+    expect(await getTaskSuggestionSets(account, now)).toMatchObject({
+      taskSuggestions: [{ description: "Updated" }]
+    });
+    expect(mocks.query.mock.calls.map(([, parameters]) => parameters[2])).toEqual([null, "a", null, "a"]);
   });
 
   it("builds category usage ranks from manual category history", async () => {
