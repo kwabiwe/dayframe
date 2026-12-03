@@ -696,9 +696,10 @@ async function fetchBootstrapNow(options: { date?: string; signal?: AbortSignal;
     `${DAYFRAME_API_BASE}/api/bootstrap${params}`,
     {
       signal: options.signal,
-      headers: sessionRead.status === "authenticated"
-        ? { Authorization: `Bearer ${sessionRead.snapshot.token}` }
-        : {}
+      headers: {
+        "x-dayframe-bootstrap-scope": "mobile",
+        ...(sessionRead.status === "authenticated" ? { Authorization: `Bearer ${sessionRead.snapshot.token}` } : {})
+      }
     },
     {
       timeoutMilliseconds: Math.max(1, Math.min(MOBILE_OPENING_REQUEST_TIMEOUT_MS, (options.deadlineAt ?? Date.now() + MOBILE_OPENING_REQUEST_TIMEOUT_MS) - Date.now())),

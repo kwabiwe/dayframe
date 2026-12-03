@@ -656,7 +656,7 @@ describe("mobile API client", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "https://dayframe.test/api/bootstrap?date=2026-07-06",
       expect.objectContaining({
-        headers: { Authorization: "Bearer session-token" }
+        headers: { Authorization: "Bearer session-token", "x-dayframe-bootstrap-scope": "mobile" }
       })
     );
     expect(bootstrap.places[0].defaultActivityDescription).toBe("School drop-off/pickup");

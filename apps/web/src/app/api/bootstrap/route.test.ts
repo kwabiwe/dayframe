@@ -105,6 +105,15 @@ describe("/api/bootstrap", () => {
     expect(payload.activeEntry.tags[0].normalizedName).toBe("planning");
     expect(payload.activeEntry.tagNames).toEqual(["Planning"]);
   });
+  it("uses the lean mobile bootstrap only for a client that requests it", async () => {
+    await GET(new Request("https://dayframe.test/api/bootstrap", {
+      headers: { "x-dayframe-bootstrap-scope": "mobile" }
+    }));
+    expect(mocks.getBootstrapData).toHaveBeenCalledWith(session, {
+      selectedDate: null, timeZone: null, mobileView: true
+    });
+  });
+
   it("uses the web viewer's zone only when the browser sent the zone cookie (the iPhone never does)", async () => {
     await GET(new Request("https://dayframe.test/api/bootstrap?date=2026-10-12", {
       headers: { cookie: "dayframe_session=abc; dayframe_tz=Europe/London" }

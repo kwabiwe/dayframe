@@ -20,6 +20,7 @@ export async function GET(request: Request) {
     }
     const data = await getBootstrapData(session, {
       selectedDate: url.searchParams.get("date"),
+      ...(request.headers.get("x-dayframe-bootstrap-scope") === "mobile" ? { mobileView: true } : {}),
       // Only the web sends the zone cookie; the iPhone's ranges are unchanged.
       timeZone: viewerTimeZoneIfSentForRequest(request)
     });
