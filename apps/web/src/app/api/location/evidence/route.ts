@@ -1,8 +1,8 @@
 import { locationRequestDiagnostics } from "@/lib/location/location-sync-diagnostics";
-import { SyncOperationError, syncFailureMetadata } from "@/lib/sync-transaction";
+import { SyncOperationError, syncFailureMetadata, withSyncTransaction } from "@/lib/sync-transaction";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { isLockNotAvailableError, isStatementTimeoutError, query } from "@/lib/db";
+import { isLockNotAvailableError, isStatementTimeoutError } from "@/lib/db";
 import { authErrorResponse } from "@/lib/api-errors";
 import { resolveRequestSession } from "@/lib/ingest-auth";
 import { openReviewCountFor, withReviewCount } from "@/lib/review-count";
@@ -100,17 +100,26 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const session = await resolveRequestSession(request);
-    const result = await query(
-      `delete from location_evidence
-       where workspace_id = $1 and user_id = $2`,
-      [session.workspaceId, session.userId]
-    );
-    return privateJson({ ok: true, deletedEvidenceCount: result.rowCount ?? 0 });
+    const owner = [session.workspaceId, session.userId];
+    const deletedEvidenceCount = await withSyncTransaction("location_evidence_delete", async ({ client, phase }) => {
+      // Use replay's owner lock so a purge cannot remove evidence that an in-flight replay is using.
+      phase("owner_lock");
+      await client.query("select pg_advisory_xact_lock(hashtext($1), hashtext($2))", owner);
+      phase("effect");
+      const result = await client.query(
+        `delete from location_evidence where workspace_id = $1 and user_id = $2`, owner
+      );
+      return result.rowCount ?? 0;
+    }, { signal: request.signal });
+    return privateJson({ ok: true, deletedEvidenceCount });
   } catch (error) {
     const authResponse = authErrorResponse(error);
     if (authResponse) {
       for (const [key, value] of Object.entries(PRIVATE_LOCATION_HEADERS)) authResponse.headers.set(key, value);
       return authResponse;
+    }
+    if (isLockNotAvailableError(error) || isStatementTimeoutError(error) || error instanceof SyncOperationError) {
+      return privateJson({ error: "Location processing is busy. Try deleting again.", code: "location_processing_busy" }, 503);
     }
     console.error("Location evidence deletion failed", {
       name: error instanceof Error ? error.name : "UnknownError"

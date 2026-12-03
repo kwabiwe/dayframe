@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { observeLocationCount, observeLocationStage, observeLocationTiming, type LocationObservation } from "./location-sync-diagnostics";
 import {
   boundedJsonBatches,
@@ -1186,6 +1187,37 @@ function* intendedLineageRows(
   }
 }
 
+// Compare the complete ordered links for each mutable segment inside the owner replay
+// transaction. Keep matching links in place, including their IDs and creation times.
+async function unchangedLineageSegments(
+  client: pg.PoolClient,
+  session: RequestSession,
+  ids: string[],
+  intended: Iterable<LineageInsertRow>
+) {
+  const existing = await client.query<{ segmentId: string; digest: string }>(
+    `select coalesce(stay_segment_id, commute_segment_id) as "segmentId",
+            encode(sha256(convert_to(string_agg(
+              concat_ws(':', sequence_index, evidence_id, role) || ',', ''
+              order by sequence_index, evidence_id, role
+            ), 'UTF8')), 'hex') as digest
+     from location_segment_evidence
+     where workspace_id = $1 and user_id = $2
+       and (stay_segment_id = any($3::uuid[]) or commute_segment_id = any($3::uuid[]))
+     group by 1`,
+    [session.workspaceId, session.userId, ids]
+  );
+  if (!existing.rows.length) return new Set<string>();
+  const hashes = new Map(existing.rows.map(({ segmentId }) => [segmentId, createHash("sha256")]));
+  for (const row of intended) {
+    const segmentId = (row.stay_segment_id ?? row.commute_segment_id)!;
+    hashes.get(segmentId)?.update(`${row.sequence_index}:${row.evidence_id}:${row.role},`);
+  }
+  return new Set(existing.rows.flatMap(({ segmentId, digest }) =>
+    hashes.get(segmentId)?.digest("hex") === digest ? [segmentId] : []
+  ));
+}
+
 async function replaceEvidenceLinks(
   client: pg.PoolClient,
   session: RequestSession,
@@ -1196,26 +1228,30 @@ async function replaceEvidenceLinks(
   protectedSegmentIds: Set<string>,
   observation: LocationReplayOptions
 ) {
-  const allIds = [...stayIds.values(), ...commuteIds.values()].filter(
+  const mutableIds = [...stayIds.values(), ...commuteIds.values()].filter(
     (segmentId) => !protectedSegmentIds.has(segmentId)
   );
-  if (allIds.length > 0) {
-    observeLocationTiming(observation, "lineage_deletion", "started");
+  const scalable = observation.persistenceProfile === LOCATION_REPLAY_SCALABILITY_PROFILE;
+  observeLocationTiming(observation, "lineage_deletion", "started");
+  const unchanged = scalable && mutableIds.length
+    ? await unchangedLineageSegments(client, session, mutableIds,
+      intendedLineageRows(segments, evidenceIds, stayIds, commuteIds, protectedSegmentIds))
+    : new Set<string>();
+  const changedIds = mutableIds.filter((id) => !unchanged.has(id));
+  if (changedIds.length > 0) {
     await client.query(
       `delete from location_segment_evidence
        where workspace_id = $1 and user_id = $2
          and (stay_segment_id = any($3::uuid[]) or commute_segment_id = any($3::uuid[]))`,
-      [session.workspaceId, session.userId, allIds]
+      [session.workspaceId, session.userId, changedIds]
     );
-    observeLocationTiming(observation, "lineage_deletion", "completed");
-  } else {
-    observeLocationTiming(observation, "lineage_deletion", "started");
-    observeLocationTiming(observation, "lineage_deletion", "completed");
   }
+  observeLocationTiming(observation, "lineage_deletion", "completed");
   observeLocationTiming(observation, "lineage_insertion", "started");
-  if (observation.persistenceProfile === LOCATION_REPLAY_SCALABILITY_PROFILE) {
+  if (scalable) {
+    const retainedIds = new Set([...protectedSegmentIds, ...unchanged]);
     let lineageLinksIntended = 0;
-    for (const row of intendedLineageRows(segments, evidenceIds, stayIds, commuteIds, protectedSegmentIds)) {
+    for (const row of intendedLineageRows(segments, evidenceIds, stayIds, commuteIds, retainedIds)) {
       if (row) lineageLinksIntended += 1;
     }
     observeLocationCount(observation, "lineageLinksIntended", lineageLinksIntended);
@@ -1226,7 +1262,7 @@ async function replaceEvidenceLinks(
       evidenceIds,
       stayIds,
       commuteIds,
-      protectedSegmentIds,
+      retainedIds,
       observation
     );
     observeLocationTiming(observation, "lineage_insertion", "completed");
