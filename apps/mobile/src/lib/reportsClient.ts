@@ -18,6 +18,7 @@ export async function fetchReportSummary(
   input: ReportSummaryRequest,
   owner: MobileAccountOwner,
   signal: AbortSignal,
+  scope: "full" | "comparison" = "full",
 ): Promise<ReportSummary> {
   const read = await readOwnedAuthenticatedSessionSnapshot(owner);
   if (read.status !== "authenticated")
@@ -30,6 +31,7 @@ export async function fetchReportSummary(
       headers: {
         Authorization: `Bearer ${read.snapshot.token}`,
         "Content-Type": "application/json",
+        ...(scope === "comparison" ? { "x-dayframe-report-scope": scope } : {}),
       },
       body: JSON.stringify(input),
     },

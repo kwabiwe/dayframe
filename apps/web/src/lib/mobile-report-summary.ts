@@ -8,6 +8,7 @@ export function buildMobileReportSummaryQuery(
   session: RequestSession,
   input: ReportSummaryRequest,
   capturedNow: string,
+  includeEntryRefs = true,
 ) {
   const values: unknown[] = [
     session.workspaceId, session.userId, capturedNow, input.start, input.end, JSON.stringify(input.buckets),
@@ -105,18 +106,23 @@ export function buildMobileReportSummaryQuery(
         'buckets', coalesce((select jsonb_agg(jsonb_build_object('key', p.key, 'seconds', p.seconds) order by p.ordinal)
           from pieces p where p.id = e.id), '[]'::jsonb))
         from eligible e where e.stopped_at is null order by e.started_at desc, e.id limit 1)${runningIdentity}
-    ) as summary,
+    ) as summary${includeEntryRefs ? `,
     coalesce((select jsonb_agg(jsonb_build_object('id', id, 'categoryId', category_id))
-      from eligible where category_id is not null), '[]'::jsonb) as "entryRefs"`,
+      from eligible where category_id is not null), '[]'::jsonb) as "entryRefs"` : ""}`,
   };
 }
 
 export async function getMobileReportSummary(
   session: RequestSession,
   input: ReportSummaryRequest,
+  scope: "full" | "comparison" = "full",
 ): Promise<ReportSummary> {
   const capturedNow = new Date().toISOString();
-  const sql = buildMobileReportSummaryQuery(session, input, capturedNow);
+  const sql = buildMobileReportSummaryQuery(session, input, capturedNow, scope === "full");
+  if (scope === "comparison") {
+    const result = await query<{ summary: ReportSummary }>(sql.text, sql.values);
+    return result.rows[0].summary;
+  }
   const range = { start: input.start, end: input.end };
   const [result, notLoggedSeconds] = await Promise.all([
     query<{ summary: ReportSummary; entryRefs: { id: string; categoryId: string }[] }>(sql.text, sql.values),

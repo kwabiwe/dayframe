@@ -18,6 +18,16 @@ describe("the iPhone report summary's location lines (location v4 step 18)", () 
     getNotLoggedSeconds.mockReset();
   });
 
+  it("reads comparison time without loading the location breakdown or block references", async () => {
+    const summary = { totalSeconds: 3600, categories: [], buckets: [], active: null };
+    query.mockResolvedValue({ rows: [{ summary }] });
+    expect(await getMobileReportSummary(session, input, "comparison")).toEqual(summary);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).not.toContain('"entryRefs"');
+    expect(getNotLoggedSeconds).not.toHaveBeenCalled();
+    expect(getGettingAround).not.toHaveBeenCalled();
+  });
+
   it("adds Getting around from the range's logged blocks and the not-logged time, times only", async () => {
     query.mockResolvedValue({ rows: [{
       summary: { totalSeconds: 3_600, categories: [], buckets: [], active: null },
