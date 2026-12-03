@@ -3,7 +3,7 @@ import { sendDueForgottenTimerReminders } from "@/lib/forgotten-timer-devices";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+async function dispatch(request: Request) {
   const authorization = request.headers.get("authorization");
   const secrets = [process.env.CRON_SECRET, process.env.DAYFRAME_FORGOTTEN_TIMER_CRON_SECRET];
   if (!secrets.some((secret) => secret && authorization === `Bearer ${secret}`)) {
@@ -24,4 +24,11 @@ export async function GET(request: Request) {
   } catch {
     return NextResponse.json({ error: "Reminder delivery failed." }, { status: 500 });
   }
+}
+
+export const GET = dispatch;
+
+export async function HEAD(request: Request) {
+  const result = await dispatch(request);
+  return new NextResponse(null, { status: result.status, headers: { "Cache-Control": "private, no-store" } });
 }
