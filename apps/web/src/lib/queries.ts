@@ -1352,7 +1352,7 @@ async function getTaskSuggestionInputs(session: RequestSession) {
     })),
     expiresAt: Date.now() + TASK_SUGGESTION_INPUT_RETENTION_MS
   };
-  if (!record || record.fingerprint !== version.fingerprint) throw new Error("Missing task suggestion inputs");
+  if (!record || record.fingerprint !== version.fingerprint) throw new Error("Unable to load activity suggestions");
   taskSuggestionInputs.delete(ownerKey);
   taskSuggestionInputs.set(ownerKey, record);
   while (taskSuggestionInputs.size > TASK_SUGGESTION_INPUT_OWNER_LIMIT) {
