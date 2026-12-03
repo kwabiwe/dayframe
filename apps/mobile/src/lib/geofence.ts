@@ -185,8 +185,12 @@ const SAVED_PLACE_VISITS_KEY = "dayframe.location.savedPlaceVisits.v1";
 type SavedPlaceVisitDraft = {
   bindingId: string;
   enteredAt: string;
-  exitedAt?: string;
+  radiusMeters: number;
   confirmedInside: boolean;
+};
+type SavedPlaceVisitJournal = {
+  open: Record<string, SavedPlaceVisitDraft>;
+  pending: Record<string, SavedPlaceVisitDraft & { placeId: string; exitedAt: string }>;
 };
 const SEEN_VISIT_IDS_KEY = "dayframe.location.seenVisits.v1";
 const LOCATION_DIAGNOSTICS_KEY = "dayframe.location.diagnostics.v1";
@@ -513,11 +517,21 @@ export async function migrateLegacyLocationOptIn(owner: MobileAccountOwner) {
   await AsyncStorage.removeItem(LOCATION_LEARNING_ENABLED_KEY);
 }
 
-export async function clearLocationCaptureCaches(ownerKey?: string) {
+export async function clearLocationCaptureCaches(ownerKey?: string, explicitLogout = false) {
   for (const key of [MONITORED_PLACES_KEY, SAVED_PLACE_CATALOGUE_KEY, GEOFENCE_REGISTRATION_KEY, GEOFENCE_SELECTION_AT_KEY,
-    OPEN_VISITS_KEY, SAVED_PLACE_VISITS_KEY, SEEN_VISIT_IDS_KEY, LOCATION_DIAGNOSTICS_KEY, LEARNED_PLACE_CLUSTERS_KEY, LAST_COMPLETED_VISIT_KEY]) {
+    OPEN_VISITS_KEY, SEEN_VISIT_IDS_KEY, LOCATION_DIAGNOSTICS_KEY, LEARNED_PLACE_CLUSTERS_KEY, LAST_COMPLETED_VISIT_KEY]) {
     await AsyncStorage.removeItem(key);
     if (ownerKey) await AsyncStorage.removeItem(accountStorageKey(key, ownerKey));
+  }
+  if (ownerKey) {
+    const key = accountStorageKey(SAVED_PLACE_VISITS_KEY, ownerKey);
+    if (explicitLogout) await AsyncStorage.removeItem(key);
+    else {
+      const journal = parseJson<SavedPlaceVisitJournal | null>(await AsyncStorage.getItem(key), null);
+      if (journal?.open && Object.keys(journal.open).length > 0) {
+        await AsyncStorage.setItem(key, JSON.stringify({ open: {}, pending: journal.pending }));
+      }
+    }
   }
 }
 
@@ -590,7 +604,7 @@ export async function setLocationLearningEnabled(
   const started = await withLocationCaptureLifecycle(async () => {
     if (!await startLocationLearningUnsafe(places, capture)) return false;
     await startGeofencesUnsafe(places, capture);
-    if (isLocationCaptureSnapshotCurrent(capture)) {
+    if (!capture.context?.savedPlaceVisitsOnly && isLocationCaptureSnapshotCurrent(capture)) {
       await import("./location/runtime").then(({ startNativeLocationIntelligence }) => startNativeLocationIntelligence());
     }
     return isLocationCaptureSnapshotCurrent(capture) && await getLocationLearningEnabled() &&
@@ -960,7 +974,7 @@ async function startLocationLearningUnsafe(
   const applied = await withNativeLocationOptions(async () => {
     // Ownership again, in the queue: a refresh queued behind a burst's start never sets options once capture is
     // turned off or changes hands; opt-out and sign-out end the snapshot synchronously (Codex r18 on #619).
-    if (!isLocationCaptureSnapshotCurrent(capture)) return null;
+    if (!await continuousCaptureIsCurrent(capture)) return null;
     const held = liveAccuracyBurstLease(capture);
     try {
       await Location.startLocationUpdatesAsync(DAYFRAME_LOCATION_LEARNING_TASK, learningUpdateOptions(Boolean(held)));
@@ -1034,9 +1048,11 @@ async function refreshGeofencesForPlacesUnsafe(
   await updateLocationDiagnostics({ foregroundPermission, backgroundPermission });
   if (await getLocationLearningEnabled()) {
     await startLocationLearningUnsafe(places, capture);
-    await import("./location/runtime").then(({ startNativeLocationIntelligence }) =>
-      startNativeLocationIntelligence()
-    ).catch(error => recordV2LocationFailure(error, capture));
+    if (!capture.context?.savedPlaceVisitsOnly) {
+      await import("./location/runtime").then(({ startNativeLocationIntelligence }) =>
+        startNativeLocationIntelligence()
+      ).catch(error => recordV2LocationFailure(error, capture));
+    }
   }
   return startGeofencesUnsafe(places, capture);
 }
@@ -1311,54 +1327,68 @@ async function recordSavedPlaceBoundary(
   const place = capture.context!.savedPlaces.find(saved => saved.id === placeId);
   if (!place?.visitCaptureOptIn || !place.loggingEnabled) return;
 
-  const drafts = await drainSavedPlaceVisits(capture);
+  const journal = await readSavedPlaceVisitJournal(capture);
   if (!isLocationCaptureSnapshotCurrent(capture)) return;
   const now = new Date();
-  const active = drafts[placeId];
+  const active = journal.open[placeId];
   if (transition === "enter") {
     if (active?.bindingId === capture.binding!.id) return;
     const evidence = await getGeofenceTransitionEvidence("enter", monitoredPlaceFromInput(place), now);
     if (evidence.outcome === "rejected_far_from_region") return;
     const confirmedInside = evidence.outcome === "accepted" && (evidence.sampleAgeSeconds ?? Infinity) <= 60 &&
       (evidence.distanceMeters ?? Infinity) + (evidence.accuracyMeters ?? Infinity) <= place.radiusMeters;
-    drafts[placeId] = { bindingId: capture.binding!.id, enteredAt: now.toISOString(), confirmedInside };
+    journal.open[placeId] = {
+      bindingId: capture.binding!.id, enteredAt: now.toISOString(), radiusMeters: place.radiusMeters, confirmedInside
+    };
   } else {
-    if (active?.bindingId !== capture.binding!.id || active.exitedAt) return;
-    if (now.getTime() - Date.parse(active.enteredAt) < LOCATION_VISIT_DWELL_THRESHOLD_MS) delete drafts[placeId];
-    else active.exitedAt = now.toISOString();
+    if (active?.bindingId !== capture.binding!.id) return;
+    delete journal.open[placeId];
+    if (now.getTime() - Date.parse(active.enteredAt) >= LOCATION_VISIT_DWELL_THRESHOLD_MS) {
+      journal.pending[visitLocalId({ placeId, enteredAt: active.enteredAt })] = {
+        ...active, placeId, exitedAt: now.toISOString()
+      };
+    }
   }
-  await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(drafts), capture);
-  if (transition === "exit") await drainSavedPlaceVisits(capture);
+  await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
+  if (transition === "exit") await drainSavedPlaceVisits(capture, journal);
 }
 
-/** Keep the exact end and local ID durable before handing a visit to the owner-scoped activity queue. */
-async function drainSavedPlaceVisits(capture: LocationCaptureSnapshot) {
-  const drafts = parseJson<Record<string, SavedPlaceVisitDraft>>(await readLocationCache(SAVED_PLACE_VISITS_KEY, capture), {});
-  for (const [placeId, visit] of Object.entries(drafts)) {
+async function readSavedPlaceVisitJournal(capture: LocationCaptureSnapshot) {
+  return parseJson<SavedPlaceVisitJournal>(await readLocationCache(SAVED_PLACE_VISITS_KEY, capture), {
+    open: {}, pending: {}
+  });
+}
+
+/** Keep exact boundaries and IDs until the owner's durable queue has taken them. */
+async function drainSavedPlaceVisits(capture: LocationCaptureSnapshot, drafts?: SavedPlaceVisitJournal) {
+  const journal = drafts ?? await readSavedPlaceVisitJournal(capture);
+  for (const [localId, visit] of Object.entries(journal.pending)) {
     if (!isLocationCaptureSnapshotCurrent(capture)) break;
-    if (!visit.exitedAt) continue;
-    const place = capture.context!.savedPlaces.find(saved => saved.id === placeId);
-    if (place?.loggingEnabled && place.visitCaptureOptIn) {
-      const occurredAt = new Date(visit.exitedAt);
+    try {
       await enqueueEvent({
         owner: capture.context!,
-        localId: visitLocalId({ placeId, enteredAt: visit.enteredAt }),
-        source: geofenceSource(place.radiusMeters),
+        localId,
+        source: geofenceSource(visit.radiusMeters),
         type: "geofence_exit",
-        occurredAt,
-        placeId,
+        occurredAt: new Date(visit.exitedAt),
+        placeId: visit.placeId,
         rawPayload: {
           evidenceKind: "saved_place_visit",
           startedAt: visit.enteredAt,
           stoppedAt: visit.exitedAt,
+          radiusMeters: visit.radiusMeters,
           confirmedInside: visit.confirmedInside
         }
       });
+    } catch {
+      await updateLocationDiagnostics({
+        lastStatus: "A saved-place visit is waiting to enter the sync queue."
+      }, capture).catch(() => undefined);
+      continue;
     }
-    delete drafts[placeId];
-    await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(drafts), capture);
+    delete journal.pending[localId];
+    await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
   }
-  return drafts;
 }
 
 export async function recordGeofenceTransition(
@@ -1929,12 +1959,19 @@ function learningUpdateOptions(burst: boolean): Location.LocationTaskOptions {
  * starts a burst when the trial allows one; a Visit never takes the day's last one. A burst past its 3 minutes is
  * settled first, so a late end never lets the next start early.
  */
+async function continuousCaptureIsCurrent(capture: LocationCaptureSnapshot) {
+  if (capture.context?.savedPlaceVisitsOnly || !isLocationCaptureSnapshotCurrent(capture)) return false;
+  const current = await captureLocationOwnership();
+  return current.binding?.id === capture.binding?.id && !current.context?.savedPlaceVisitsOnly &&
+    isLocationCaptureSnapshotCurrent(current) && isLocationCaptureSnapshotCurrent(capture);
+}
+
 export async function maybeStartAccuracyBurst(
   kind: AccuracyBurstKind, capture: LocationCaptureSnapshot, source: "saved_place" | "visit" = "saved_place"
 ) {
   const trigger = accuracyBurstTrigger(kind, source);
   const captureId = capture.binding?.id;
-  if (!captureId || !isLocationCaptureSnapshotCurrent(capture) || !await learningEnabledOrGuard()) return false;
+  if (!captureId || capture.context?.savedPlaceVisitsOnly || !isLocationCaptureSnapshotCurrent(capture) || !await learningEnabledOrGuard()) return false;
   const running = await Location.hasStartedLocationUpdatesAsync(DAYFRAME_LOCATION_LEARNING_TASK).catch(() => null);
   // An unknown native status may still hide inherited options: they're put back (or guarded) before giving up
   // (Codex r16 on #619).
@@ -1954,7 +1991,7 @@ export async function maybeStartAccuracyBurst(
   const stopBy = Date.parse(started.stopBy ?? started.endsAt);
   const ok = await withNativeLocationOptions(async () => {
     // A recording that took long enough to reach an off day never starts best accuracy (Codex r17 on #619).
-    if (!isLocationCaptureSnapshotCurrent(capture) || accuracyBurstArm(reserved, new Date()) !== "on") return false;
+    if (!await continuousCaptureIsCurrent(capture) || accuracyBurstArm(reserved, new Date()) !== "on") return false;
     const done = await Location.startLocationUpdatesAsync(DAYFRAME_LOCATION_LEARNING_TASK, learningUpdateOptions(true)).then(() => true, () => false);
     if (!done) return false;
     nativeLocationMode = "burst";
@@ -2240,7 +2277,7 @@ async function accuracyBurstGuardTick(lease: AccuracyBurstLease) {
   // A lifetime that ended has its own teardown, which stops updates and ends the burst. If that teardown failed and
   // its options are still the last ones set (no newer capture has set its own), the guard keeps stopping them; a
   // newer capture's start has replaced them, so there is nothing of this lease's left to stop (Codex r13 on #619).
-  if (!isLocationCaptureSnapshotCurrent(lease.capture)) {
+  if (!await continuousCaptureIsCurrent(lease.capture)) {
     const stopped = await withNativeLocationOptions(async () => {
       // Inherited options (the guard's own unknown burst) stay its to stop until a capture in this process sets the
       // options; a burst's, while its lifetime still owns them (Codex r13–r14 on #619).
@@ -2271,7 +2308,7 @@ async function accuracyBurstGuardTick(lease: AccuracyBurstLease) {
   if (lease.nativeDoneAt == null && elapsed >= lease.endsInMs) {
     let failedRestore = false;
     const done = await withNativeLocationOptions(async () => {
-      if (accuracyBurstLease !== lease || !isLocationCaptureSnapshotCurrent(lease.capture)) return false;
+      if (accuracyBurstLease !== lease || !await continuousCaptureIsCurrent(lease.capture)) return false;
       if (await Location.startLocationUpdatesAsync(DAYFRAME_LOCATION_LEARNING_TASK, learningUpdateOptions(false)).then(() => true, () => false)) {
         nativeLocationMode = "normal";
         stoppedCaptureRecoveryLeft = STOPPED_CAPTURE_RECOVERY_TRIES;
@@ -2317,7 +2354,7 @@ async function accuracyBurstGuardTick(lease: AccuracyBurstLease) {
  * admitted wake, a headless one too, when there is none yet (Codex r2 on #619).
  */
 export async function maybeEndAccuracyBurst(capture: LocationCaptureSnapshot) {
-  if (!isLocationCaptureSnapshotCurrent(capture)) return false;
+  if (capture.context?.savedPlaceVisitsOnly || !isLocationCaptureSnapshotCurrent(capture)) return false;
   // A process's first wake (a headless relaunch too) without a live lease of its own puts normal capture back before
   // anything else, storage readable or not: Expo may have kept a burst's options (Codex r12 on #619).
   // So does one after this process stopped updates (a guard or a teardown), for a capture current and consenting:
@@ -2325,7 +2362,7 @@ export async function maybeEndAccuracyBurst(capture: LocationCaptureSnapshot) {
   const unset = () => nativeLocationMode === "unknown" || nativeLocationMode === "stopped";
   if (unset() && !liveAccuracyBurstLease(capture)) {
     const first = await withNativeLocationOptions(async () => {
-      if (!unset() || liveAccuracyBurstLease(capture) || !isLocationCaptureSnapshotCurrent(capture)) return { done: true, failed: false, ended: null };
+      if (!unset() || liveAccuracyBurstLease(capture) || !await continuousCaptureIsCurrent(capture)) return { done: true, failed: false, ended: null };
       const restored = await Location.startLocationUpdatesAsync(DAYFRAME_LOCATION_LEARNING_TASK, learningUpdateOptions(false)).then(() => true, () => false);
       if (!restored) return { done: false, failed: true, ended: null };
       nativeLocationMode = "normal";
@@ -2355,7 +2392,7 @@ export async function maybeEndAccuracyBurst(capture: LocationCaptureSnapshot) {
   if (lease && lease.nativeDoneAt == null) {
     let failedRestore = false;
     const restored = await withNativeLocationOptions(async () => {
-      if (!isLocationCaptureSnapshotCurrent(capture) || accuracyBurstLease !== lease) return lease.nativeDoneAt != null;
+      if (accuracyBurstLease !== lease || !await continuousCaptureIsCurrent(capture)) return lease.nativeDoneAt != null;
       const done = await Location.startLocationUpdatesAsync(DAYFRAME_LOCATION_LEARNING_TASK, learningUpdateOptions(false)).then(() => true, () => false);
       if (done) {
         nativeLocationMode = "normal";
@@ -2427,7 +2464,7 @@ function scheduleStoppedCaptureRecovery() {
     stoppedCaptureRecoveryTimer = null;
     if (nativeLocationMode !== "stopped") return;
     void captureLocationOwnership().then(hydrateLegacyCapture).then(async (capture) => {
-      if (!isLocationCaptureSnapshotCurrent(capture) || !await getLocationLearningEnabled()) return true;
+      if (capture.context?.savedPlaceVisitsOnly || !isLocationCaptureSnapshotCurrent(capture) || !await getLocationLearningEnabled()) return true;
       await maybeEndAccuracyBurst(capture);
       return nativeLocationMode !== "stopped";
     }).then((done) => {

@@ -77,8 +77,8 @@ import {
   healthCategorySpecForEventType,
   type AutomaticLoggingCategoryKind
 } from "./automatic-category-service";
-import { getServerLocationRolloutMode } from "./location/location-rollout";
-import { LOCATION_AUTO_LOG_SOURCE } from "./location/location-auto-log";
+import { getServerLocationRolloutMode, savedPlaceVisitsOnlyEnabled } from "./location/location-rollout";
+import { automaticSavedVisitOverlapSql, LOCATION_AUTO_LOG_SOURCE } from "./location/location-auto-log";
 import { placeDisplayNameSql } from "./place-display";
 import { assignPlaceRoleWith, lockLocationOwnersForArchive, placeWriteMigrationError } from "./place-role-service";
 
@@ -587,14 +587,17 @@ async function processActivityEventWithClient(
   const savedPlaceVisit = parsed.type === "geofence_exit" &&
     (parsed.source === "geofence_specific" || parsed.source === "geofence_broad") &&
     parsed.rawPayload.evidenceKind === "saved_place_visit";
+  const savedPlaceOnly = savedPlaceVisitsOnlyEnabled();
   const suppressLegacyLocationSemantics = !savedPlaceVisit &&
-    getServerLocationRolloutMode() !== "v1" && isLegacyLocationSemanticInput(parsed);
+    (savedPlaceOnly || getServerLocationRolloutMode() !== "v1") && isLegacyLocationSemanticInput(parsed);
   if (suppressLegacyLocationSemantics) {
     candidate = {
       ...candidate,
       action: "record_only",
       reviewStatus: "confirmed",
-      reason: "Legacy location evidence was retained for audit, but Location Intelligence V2 is authoritative."
+      reason: savedPlaceOnly
+        ? "Legacy location evidence was retained without deriving new location activity."
+        : "Legacy location evidence was retained for audit, but Location Intelligence V2 is authoritative."
     };
   }
   const stopScope = timerStopScope(parsed);
@@ -826,6 +829,18 @@ async function processActivityEventWithClient(
       ]
     );
     const eventId = eventResult.rows[0].id;
+    const visitSegmentId = savedPlaceVisit && candidate.placeId && candidate.action !== "record_only"
+      ? (await client.query<{ id: string }>(
+        `insert into stay_segments (
+           workspace_id, user_id, place_id, client_segment_id, algorithm_version, source, status,
+           started_at, stopped_at, confidence, continuity_status, review_status, created_from_event_id
+         ) values ($1, $2, $3, $4::text, 'saved-place-geofence-1', 'saved_place_geofence', 'finalised',
+           $5, $6, $7, 'uncertain_gap', $8, $4::text::uuid)
+         returning id`,
+        [session.workspaceId, session.userId, candidate.placeId, eventId,
+          suggestedStartedAtForEvent(parsed), suggestedStoppedAtForEvent(parsed), candidate.confidence, candidate.reviewStatus]
+      )).rows[0].id
+      : null;
     let timeEntryId: string | undefined = sourceDecision.kind === "existing_workout" ? sourceDecision.timeEntryId : undefined;
     let reviewItemId: string | undefined;
     let stopOutcome: "stopped" | "superseded" | "ignored_unscoped" | undefined =
@@ -1002,9 +1017,10 @@ async function processActivityEventWithClient(
             suggested_stopped_at,
             confidence,
             status,
-            notes
+            notes,
+            location_segment_id
          )
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'open', $12) returning id`,
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'open', $12, $13) returning id`,
         [
           parsed.workspaceId,
           parsed.userId,
@@ -1017,7 +1033,8 @@ async function processActivityEventWithClient(
           suggestedStartedAt,
           suggestedStoppedAt,
           candidate.confidence,
-          candidate.reason
+          candidate.reason,
+          visitSegmentId
         ]
       );
       reviewItemId = createdReview.rows[0]?.id;
@@ -4547,28 +4564,35 @@ async function resolveSavedPlaceVisit(
       shouldClosePrevious: false
     };
   }
-  if (candidate.action !== "create_review_item" || !place.autoLog || event.source !== "geofence_specific" ||
-    place.radius > 250 || durationMs > 18 * 60 * 60_000 || event.rawPayload.confirmedInside !== true) return candidate;
+  if (candidate.action !== "create_review_item") return candidate;
 
-  // Even a short overlap makes this visit review-first. A previous review decision at the
-  // place stays authoritative where delayed uploads from two devices describe the same stay.
-  const { rows } = await client.query<{ blocked: boolean }>(
-    `select exists (
+  // Keep the result of a previous automatic visit even if the person moved or deleted its block.
+  // Any other time overlap puts a new visit in Review without changing the existing block.
+  const { rows } = await client.query<{ decision: "logged" | "overlap" | null }>(
+    `select case when exists (
+       select 1 from activity_events ae where ae.workspace_id = $1 and ae.user_id = $2 and ae.suggested_place_id = $5
+         and ${automaticSavedVisitOverlapSql("ae", "$3::timestamptz", "$4::timestamptz")}
+     ) then 'logged' when exists (
        select 1 from time_entries where workspace_id = $1 and user_id = $2
          and review_status <> 'ignored' and started_at < $4::timestamptz
          and coalesce(stopped_at, 'infinity'::timestamptz) > $3::timestamptz
      ) or exists (
        select 1 from review_items where workspace_id = $1 and user_id = $2 and suggested_place_id = $5
          and suggested_started_at < $4::timestamptz and suggested_stopped_at > $3::timestamptz
-     ) or exists (
-       select 1 from activity_events where workspace_id = $1 and user_id = $2 and suggested_place_id = $5
-         and event_type = 'geofence_exit' and occurred_at > $3::timestamptz
-         and case when raw_payload ->> 'serverSavedPlaceAutoLog' = 'true'
-           then (raw_payload ->> 'startedAt')::timestamptz < $4::timestamptz else false end
-     ) as blocked`,
+     ) then 'overlap' end as decision`,
     [session.workspaceId, session.userId, startedAt, stoppedAt, event.placeId]
   );
-  if (rows[0].blocked) return candidate;
+  if (rows[0].decision === "logged") {
+    return {
+      ...candidate,
+      action: "record_only",
+      reviewStatus: "confirmed",
+      reason: "This saved-place visit already has an automatic logging decision."
+    };
+  }
+  if (rows[0].decision === "overlap" || !place.autoLog || event.source !== "geofence_specific" ||
+    place.radius > 250 || event.rawPayload.radiusMeters !== place.radius ||
+    durationMs > 18 * 60 * 60_000 || event.rawPayload.confirmedInside !== true) return candidate;
   event.rawPayload.serverSavedPlaceAutoLog = true;
   return {
     ...candidate,

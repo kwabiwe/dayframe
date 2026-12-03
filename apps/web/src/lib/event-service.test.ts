@@ -28,7 +28,8 @@ vi.mock("./location/timer-trip-clash-service", () => ({
   timerTripChecksEnabled: () => false
 }));
 vi.mock("./location/location-rollout", () => ({
-  getServerLocationRolloutMode: mocks.getServerLocationRolloutMode
+  getServerLocationRolloutMode: mocks.getServerLocationRolloutMode,
+  savedPlaceVisitsOnlyEnabled: () => process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY === "1"
 }));
 
 const {
@@ -826,7 +827,8 @@ describe("category persistence", () => {
       "2026-07-06T08:00:00.000Z",
       "2026-07-06T08:25:00.000Z",
       "medium",
-      "Commute learning found movement between places, but an uncertain endpoint keeps it review-first."
+      "Commute learning found movement between places, but an uncertain endpoint keeps it review-first.",
+      null
     ]);
   });
 
@@ -1609,7 +1611,8 @@ describe("health event persistence", () => {
       "2026-06-06T23:55:00.000Z",
       "2026-06-07T06:27:00.000Z",
       "high",
-      "Sleep imports are reviewed when the duration or confidence is uncertain."
+      "Sleep imports are reviewed when the duration or confidence is uncertain.",
+      null
     ]);
     expect(client.query).toHaveBeenCalledWith("commit");
     expect(client.release).toHaveBeenCalled();
@@ -1918,7 +1921,8 @@ describe("health event persistence", () => {
       "2026-06-07T06:39:00.000Z",
       "2026-06-07T07:43:18.000Z",
       "high",
-      "Health workouts are reviewed when the type, duration, or confidence is uncertain."
+      "Health workouts are reviewed when the type, duration, or confidence is uncertain.",
+      null
     ]);
     expect(
       client.query.mock.calls.find(([statement]) => String(statement).includes("insert into categories"))

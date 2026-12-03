@@ -56,6 +56,21 @@ describe("Location replay timeout configuration routing", () => {
     expect(replayOptions.persistenceProfile).toBe(expected ? "review_scalability_v1" : undefined);
   });
 
+  it("does not read or rederive legacy evidence after saved-place cutover", async () => {
+    vi.stubEnv("DAYFRAME_LOCATION_ROLLOUT_MODE", "v2_review");
+    vi.stubEnv("DAYFRAME_LOCATION_SAVED_PLACES_ONLY", "1");
+
+    const result = await replayRetainedLocationEvidence(
+      requestFor("v2_review"),
+      { workspaceId: "workspace", userId: "user", authMode: "provider", scopes: [] },
+      "2026-09-17T10:00:01.000Z"
+    );
+
+    expect(result).toMatchObject({ ok: true, rolloutMode: "v2_review", semanticChangeCount: 0 });
+    expect(withSyncTransaction).not.toHaveBeenCalled();
+    expect(replayLocationEvidence).not.toHaveBeenCalled();
+  });
+
   it("uses the server-effective mode rather than a client mode request", async () => {
     vi.stubEnv("DAYFRAME_LOCATION_ROLLOUT_MODE", "v2_review");
     await replayRetainedLocationEvidence(

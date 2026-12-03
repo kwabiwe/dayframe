@@ -14,6 +14,7 @@ vi.mock("@/lib/ingest-auth", () => ({ resolveRequestSession: vi.fn(async () => h
 import { pool } from "@/lib/db";
 import { processActivityEvent } from "@/lib/event-service";
 import type { RequestSession } from "@/lib/session";
+import { getPlaceVisitStats } from "@/lib/queries";
 import { PATCH, POST } from "./route";
 
 // Run with DAYFRAME_PLACE_PATCH_TEST_DATABASE_URL pointing at a disposable local *_test database.
@@ -133,7 +134,8 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
         evidenceKind: "saved_place_visit",
         startedAt: new Date(now - (endMinutesAgo + 20) * 60_000).toISOString(),
         stoppedAt: new Date(now - endMinutesAgo * 60_000).toISOString(),
-        confirmedInside
+        confirmedInside,
+        radiusMeters: 150
       }
     });
     const session = holder.session as RequestSession;
@@ -143,9 +145,28 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     const repeat = await processActivityEvent(first, session);
     expect(repeat).toMatchObject({ duplicate: true, timeEntryId: saved.timeEntryId });
 
-    const overlap = await processActivityEvent(visit(61), session);
+    const otherTime = visit(90);
+    await pool.query(
+      `insert into time_entries(workspace_id,user_id,source,started_at,stopped_at)
+       values($1,$2,'manual_app',$3,$4)`,
+      [workspaceId, userId, otherTime.rawPayload.startedAt, otherTime.rawPayload.stoppedAt]
+    );
+    const overlap = await processActivityEvent(otherTime, session);
     expect(overlap.reviewItemId).toBeDefined();
     expect(overlap.timeEntryId).toBeUndefined();
+
+    const historical = visit(145);
+    await pool.query(
+      `insert into activity_events (workspace_id,user_id,source,event_type,occurred_at,confidence,review_status,suggested_place_id,raw_payload)
+       values($1,$2,'location_learning','geofence_exit',$3,'medium_high','confirmed',$4,$5::jsonb)`,
+      [workspaceId, userId, historical.rawPayload.startedAt, placeId, JSON.stringify({
+        semanticDisposition: "auto_logged", stoppedAt: historical.rawPayload.stoppedAt
+      })]
+    );
+    const priorDecision = await processActivityEvent(historical, session);
+    expect(priorDecision.timeEntryId).toBeUndefined();
+    expect(priorDecision.reviewItemId).toBeUndefined();
+    expect(priorDecision.candidate.action).toBe("record_only");
 
     const uncertain = await processActivityEvent(visit(15, false), session);
     expect(uncertain.reviewItemId).toBeDefined();
@@ -156,6 +177,8 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(revoked.candidate.action).toBe("record_only");
     expect(revoked.reviewItemId).toBeUndefined();
     expect(revoked.timeEntryId).toBeUndefined();
+    const stats = await getPlaceVisitStats(session);
+    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 3 })]);
   });
 
   it("a name-only PATCH keeps the place's logging defaults and other fields", async () => {
