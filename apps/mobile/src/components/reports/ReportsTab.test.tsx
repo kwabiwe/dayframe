@@ -811,6 +811,34 @@ describe("Blocks Reports owner (parity step 10a)", () => {
     act(() => tree.unmount());
   });
 
+  it("reuses a closed comparison through unchanged refreshes and reads it again after edits", async () => {
+    mocks.fetch.mockImplementation(async (input: ReportSummaryRequest) => result(input));
+    const comparisonCalls = () => mocks.fetch.mock.calls.filter(
+      ([input]) => (input as ReportSummaryRequest).buckets[0]?.key === "previous",
+    );
+    const tree = await render("week", { completedEntryRevision: "revision-1" });
+    const update = async (completedEntryRevision: string) => {
+      await act(async () => tree.update(
+        <ReportsTab
+          data={{ ...data, completedEntryRevision }}
+          initialChoice="week"
+          isFocused
+          nowMs={nowMs}
+          styles={{} as never}
+          theme={{ mode: "dark" } as never}
+        />,
+      ));
+    };
+
+    expect(comparisonCalls()).toHaveLength(1);
+    expect(comparisonCalls()[0][3]).toBe("comparison");
+    await update("revision-1");
+    expect(comparisonCalls()).toHaveLength(1);
+    await update("revision-2");
+    expect(comparisonCalls()).toHaveLength(2);
+    act(() => tree.unmount());
+  });
+
   it("reads the comparison again on refresh even when it is cached", async () => {
     let previousSeconds = 1800;
     mocks.fetch.mockImplementation(async (input: ReportSummaryRequest) =>

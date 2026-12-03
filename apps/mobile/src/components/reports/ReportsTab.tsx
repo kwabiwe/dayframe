@@ -149,6 +149,7 @@ function ReportsTabView({
     key: string;
     summary: ReportSummary;
   } | null>(null);
+  const previousRead = useRef<{ key: string; revision: string; reload: number } | null>(null);
   const [focusedDayKey, setFocusedDayKey] = useState<string | null>(null);
   const [previousFailedKey, setPreviousFailedKey] = useState<string | null>(null);
   const blocksAnimated = useRef(false);
@@ -238,6 +239,7 @@ function ReportsTabView({
         activeDatePresentation.current = null;
         setLoaded(null);
         setPreviousLoaded(null);
+        previousRead.current = null;
         setFailure(null);
         setFocusedDayKey(null);
         setSelection({ mode: "all" });
@@ -306,9 +308,18 @@ function ReportsTabView({
   }, [data, reload]);
   useEffect(() => {
     if (!isFocused || !foreground || !previousRequest || !previousKey) return;
-    // Show a cached comparison at once, but read it again on every refresh: a comparison window
-    // that stops moving (the whole of a shorter last month) must still pick up edits.
     const cached = cache.current.get(previousKey);
+    const revision = data.completedEntryRevision === undefined ? null :
+      JSON.stringify([data.workspace.id, data.user.id, data.completedEntryRevision]);
+    const rangeEnd = Date.parse(previousRequest.end);
+    const currentTimerIsOutsideWindow = !data.activeEntry || Date.parse(data.activeEntry.startedAt) >= rangeEnd;
+    const successfulRead = previousRead.current;
+    // A closed period containing only completed blocks is stable until a completed block changes.
+    if (cached && revision !== null && successfulRead?.key === previousKey &&
+        successfulRead.revision === revision && successfulRead.reload === reload &&
+        rangeEnd <= Date.parse(cached.capturedNow) && !cached.active && !cached.runningEntryId &&
+        currentTimerIsOutsideWindow) return;
+
     if (cached) setPreviousLoaded({ key: previousKey, summary: cached });
     const current = generation.current;
     const controller = new AbortController();
@@ -317,17 +328,21 @@ function ReportsTabView({
       previousRequest,
       { userId: data.user.id, workspaceId: data.workspace.id },
       controller.signal,
+      "comparison",
     )
       .then((result) => {
         if (controller.signal.aborted || current !== generation.current) return;
         cache.current.put(previousKey, result);
+        previousRead.current = revision === null ? null : { key: previousKey, revision, reload };
         setPreviousLoaded({ key: previousKey, summary: result });
         setPreviousFailedKey(null);
       })
       .catch(() => {
         // A failed re-read hides the pill rather than showing an old comparison as current.
-        if (!controller.signal.aborted && current === generation.current)
+        if (!controller.signal.aborted && current === generation.current) {
+          previousRead.current = null;
           setPreviousFailedKey(previousKey);
+        }
       });
     return () => controller.abort();
   }, [previousKey, data, reload, isFocused, foreground]);

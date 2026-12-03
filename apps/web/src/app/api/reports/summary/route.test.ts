@@ -45,6 +45,16 @@ describe("POST report summary", () => {
       body,
     );
   });
+  it("opts into the narrower authenticated comparison read", async () => {
+    const input = request(body);
+    input.headers.set("x-dayframe-report-scope", "comparison");
+    expect((await POST(input)).status).toBe(200);
+    expect(mocks.getMobileReportSummary).toHaveBeenCalledWith(
+      { userId: "u", workspaceId: "w" },
+      body,
+      "comparison",
+    );
+  });
   it.each([
     null,
     { ...body, buckets: [] },

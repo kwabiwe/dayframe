@@ -46,10 +46,10 @@ export async function POST(request: Request) {
         { error: "Invalid report range or buckets" },
         { status: 400 },
       );
-    return NextResponse.json(
-      await getMobileReportSummary(session, parsed.data),
-      { headers: { "Cache-Control": "private, no-store" } },
-    );
+    const summary = request.headers.get("x-dayframe-report-scope") === "comparison"
+      ? await getMobileReportSummary(session, parsed.data, "comparison")
+      : await getMobileReportSummary(session, parsed.data);
+    return NextResponse.json(summary, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return (
       authErrorResponse(error) ??
