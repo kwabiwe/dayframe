@@ -118,6 +118,7 @@ const {
   readAccuracyBurstState,
   stopLocationLearningIfStarted,
   refreshGeofencesForPlaces,
+  clearLocationCaptureCaches,
   refreshNearestGeofencesInLifecycleLane,
   setLocationLearningEnabled,
   startGeofences,
@@ -127,6 +128,7 @@ const {
 } = await import("./geofence");
 const { readQueue, syncQueue } = await import("./api");
 const { defineTask } = await import("expo-task-manager");
+const { default: storage } = await import("@react-native-async-storage/async-storage");
 const registeredGeofenceTask = vi.mocked(defineTask).mock.calls[0]?.[1];
 const { __resetMobileAccountForTests, activateMobileAccount } = await import("./mobileAccount");
 
@@ -190,6 +192,13 @@ describe("mobile geofence visit candidates", () => {
       { ...place, loggingEnabled: true, visitCaptureOptIn: true },
       { ...homePlace, loggingEnabled: true, visitCaptureOptIn: false }
     ];
+    const write = vi.mocked(storage.setItem);
+    const originalWrite = write.getMockImplementation()!;
+    let queueUnavailable = false;
+    write.mockImplementation((key, value) => {
+      if (queueUnavailable && key === "dayframe.offlineQueue.v1") return Promise.reject(new Error("queue storage unavailable"));
+      return originalWrite(key, value);
+    });
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-12-03T09:00:00Z"));
@@ -207,7 +216,12 @@ describe("mobile geofence visit candidates", () => {
       expect(await readQueue()).toHaveLength(0);
 
       vi.setSystemTime(new Date("2026-12-03T09:10:00Z"));
+      queueUnavailable = true;
       await boundary(2, region);
+      expect(await readQueue()).toHaveLength(0);
+      await clearLocationCaptureCaches("workspace-geofence:user-geofence");
+      queueUnavailable = false;
+      await refreshGeofencesForPlaces([place]);
       await boundary(2, region);
       await boundary(2, homeRegion);
       const queued = await readQueue();
@@ -225,6 +239,7 @@ describe("mobile geofence visit candidates", () => {
       expect(locationMocks.startLocationUpdatesAsync).not.toHaveBeenCalled();
       expect(runtimeMocks.startNativeLocationIntelligence).not.toHaveBeenCalled();
     } finally {
+      write.mockImplementation(originalWrite);
       captureState.savedPlaceVisitsOnly = false;
       captureState.savedPlaces = null;
       vi.useRealTimers();

@@ -29,6 +29,7 @@ import { placeDisplayNameSql, placeRoleLabelSql } from "../place-display";
 import {
   decideLocationRollout,
   getServerLocationRolloutMode,
+  savedPlaceVisitsOnlyEnabled,
   segmentStartedAfterSemanticCutover
 } from "./location-rollout";
 import { locationSemanticDisposition } from "./location-semantic-policy";
@@ -260,6 +261,20 @@ export async function replayRetainedLocationEvidence(
     request.rolloutMode,
     request.semanticModeAcknowledgedAt
   );
+  if (savedPlaceVisitsOnlyEnabled()) {
+    // Old clients still receive upload receipts and can read or edit their existing history.
+    // Once capture has cut over, a replay can neither emit new trips nor rederive historical visits.
+    return {
+      ok: true,
+      replayVersion: request.algorithmVersion,
+      rolloutMode: rollout.effectiveMode,
+      clientAcknowledgedMode: rollout.clientAcknowledgedMode,
+      finalisedSegmentCount: 0,
+      semanticSegmentCount: 0,
+      semanticChangeCount: 0,
+      warnings: []
+    };
+  }
   const transactionOptions = {
     ...options,
     // Only the server-effective Review replay has the bounded query path that

@@ -83,14 +83,17 @@ async function stopCaptureUnsafe(binding: LocationCaptureBinding | null, reason:
   // End admission before any fallible OS cleanup; retain accepted rows except
   // for deliberate explicit logout. Each cleanup failure is coordinate-free.
   if (!await endLocationOwnership(binding, reason === "logout", options)) return false;
-  return stopCaptureSourcesUnsafe(options.owner ? `${options.owner.workspaceId}:${options.owner.userId}` : binding?.accountKey);
+  return stopCaptureSourcesUnsafe(
+    options.owner ? `${options.owner.workspaceId}:${options.owner.userId}` : binding?.accountKey,
+    reason === "logout"
+  );
 }
 
-async function stopCaptureSourcesUnsafe(ownerKey?: string) {
+async function stopCaptureSourcesUnsafe(ownerKey?: string, explicitLogout = false) {
   const geofence = await import("../geofence");
   let cleared = true;
   for (const operation of [geofence.stopLocationLearningIfStarted, geofence.stopGeofencesIfStarted,
-    stopNativeLocationIntelligence, clearNativeLocationSignals, () => geofence.clearLocationCaptureCaches(ownerKey)]) {
+    stopNativeLocationIntelligence, clearNativeLocationSignals, () => geofence.clearLocationCaptureCaches(ownerKey, explicitLogout)]) {
     try { await operation(); }
     catch { cleared = false; await recordLocationCaptureCleanupFailure(); }
   }
@@ -220,7 +223,7 @@ export function endLocationCaptureOwnership(reason: "logout" | "signed_out" | "o
           // a newer A start can only run after this job has finished.
           if (mobileAccountOwnersEqual(getActiveMobileAccountSnapshot(), owner) &&
             (saved || revision === locationCaptureRevision())) {
-            if (!await stopCaptureSourcesUnsafe(`${owner.workspaceId}:${owner.userId}`)) {
+            if (!await stopCaptureSourcesUnsafe(`${owner.workspaceId}:${owner.userId}`, duringLogout)) {
               throw new Error("Location is paused, but some local capture cleanup failed. Try again before signing out.");
             }
           }
@@ -275,7 +278,8 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
       if (!capture.context || !ownerIsCurrent(owner, revision)) return;
       const geofence = await import("../geofence");
       const savedPlaceVisitsOnly = bootstrap.savedPlaceVisitsOnly === true;
-      if (savedPlaceVisitsOnly && !capture.context.savedPlaceVisitsOnly && capture.binding?.enabled) {
+      const captureModeChanged = Boolean(capture.context.savedPlaceVisitsOnly) !== savedPlaceVisitsOnly;
+      if (savedPlaceVisitsOnly && captureModeChanged && capture.binding?.enabled) {
         await stopNativeLocationIntelligence();
         await drainNativeLocationSignalsInBatchesUnsafe();
       }
@@ -288,8 +292,9 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
           id: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude,
           radiusMeters: place.radiusMeters, priority: 0, accepted: true as const
         }])
-      }, rolloutMode, Boolean(capture.binding?.enabled && await geofence.getLocationLearningEnabled()), revision);
+      }, rolloutMode, Boolean(capture.binding?.enabled && await geofence.getLocationLearningEnabled()), revision, captureModeChanged);
       if (!ownerIsCurrent(owner, revision)) return;
+      if (captureModeChanged) admitted = await captureLocationOwnership();
       if (savedPlaceVisitsOnly) await geofence.stopLocationLearningIfStarted();
     } finally {
       // However the account setup ended (a failure too), a consenting capture gets normal capture back here and the
