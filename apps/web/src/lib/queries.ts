@@ -693,7 +693,7 @@ async function getClients(session: RequestSession) {
   return result.rows;
 }
 
-async function getCategories(session: RequestSession, execute: typeof query = query) {
+export async function getCategories(session: RequestSession, execute: typeof query = query) {
   try {
     const result = await execute<CategoryRow>(
       `select id, name, color, is_pinned as "isPinned", icon, starter_key as "starterKey",
@@ -902,7 +902,7 @@ export async function getPlaceVisitStats(session: RequestSession, now = new Date
   }));
 }
 
-async function getLearnedPlaces(session: RequestSession, limit = 10) {
+export async function getLearnedPlaces(session: RequestSession, limit = 10) {
   try {
     const result = await query<LearnedPlaceRow>(
       `select id,
