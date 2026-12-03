@@ -1119,7 +1119,9 @@ export default function SettingsScreen() {
       setTripsDraft(null);
     }
   }
-  const shownLogTrips = shownTripSwitch(shownUser, tripsSaved);
+  const savedPlaceVisitsOnly = data?.savedPlaceVisitsOnly === true;
+  const locationSuggestionsLabel = savedPlaceVisitsOnly ? "Suggest saved-place visits" : "Suggest visits and commutes";
+  const shownLogTrips = savedPlaceVisitsOnly ? undefined : shownTripSwitch(shownUser, tripsSaved);
 
   // Settings › Your day: shown at once, saved to the account a moment after the last tap.
   const [goalDraft, setGoalDraft] = useState<TimeGoals | null>(null);
@@ -1177,7 +1179,7 @@ export default function SettingsScreen() {
     ? "Paused. Open Location to restart it."
     : shownLocation?.learningEnabled && !shownMonitoringAllowed
       ? "Needs Always location access"
-      : "Anything uncertain is asked in Calendar";
+      : savedPlaceVisitsOnly ? "Only places you turn on" : "Anything uncertain is asked in Calendar";
   // Display only (A4): this visit's Health types once read, otherwise the last-known ones.
   const shownHealthImportPreferences = healthImportPreferences ?? shownHealthPreferencesFrom(lastKnown?.healthImportPreferences);
   const healthWorkoutKeys = HEALTH_IMPORT_PREFERENCE_OPTIONS.filter((option) => option.key !== "sleep");
@@ -1194,7 +1196,7 @@ export default function SettingsScreen() {
       : shownLocation?.learningEnabled && !shownMonitoringAllowed
         ? "On, but needs Always location access"
         : shownLocation?.learningActive
-          ? "On. Anything uncertain is asked in Calendar."
+          ? savedPlaceVisitsOnly ? "On for the places you choose." : "On. Anything uncertain is asked in Calendar."
           : "Off";
   // Settings › Apple Health: one plain access line (the notes behind it stay in the details).
   const healthConnected = healthAccessGranted === true || healthPermissionStatus?.status === "available";
@@ -2386,7 +2388,7 @@ export default function SettingsScreen() {
                         consentOn: shownLocation?.learningEnabled === true
                       })}
                       disabled={shownLocation === null}
-                      label="Suggest visits and commutes"
+                      label={locationSuggestionsLabel}
                       // Acts only on this visit's live read (a last-known position is display only).
                       onValueChange={(enabled) => { if (locationDiagnostics) void toggleLocationLearning(enabled); }}
                       theme={theme}
@@ -2396,7 +2398,7 @@ export default function SettingsScreen() {
                   subtitle={locationSuggestionsSummary}
                   testID="settings-location-suggestions"
                   theme={theme}
-                  title="Suggest visits and commutes"
+                  title={locationSuggestionsLabel}
                 />
                 {/* Only when the server knows the switch (an older server sends no value). */}
                 {typeof shownLogTrips === "boolean" ? (
@@ -3080,7 +3082,7 @@ export default function SettingsScreen() {
                         consentOn: shownLocation?.learningEnabled === true
                       })}
                       disabled={shownLocation === null}
-                      label="Suggest visits and commutes"
+                      label={locationSuggestionsLabel}
                       // Acts only on this visit's live read (a last-known position is display only).
                       onValueChange={(enabled) => { if (locationDiagnostics) void toggleLocationLearning(enabled); }}
                       theme={theme}
@@ -3091,7 +3093,7 @@ export default function SettingsScreen() {
                   subtitle={locationSuggestionsDetail}
                   testID="location-suggestions"
                   theme={theme}
-                  title="Suggest visits and commutes"
+                  title={locationSuggestionsLabel}
                 />
                 <SettingsBlockRow
                   control={shownMotionFitness?.action ? (

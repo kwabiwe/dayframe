@@ -91,10 +91,12 @@ vi.mock("./config", () => ({
 vi.mock("./location/runtime", () => runtimeMocks);
 // These legacy classifier fixtures intentionally isolate the capture owner;
 // real account/task/SQLite admission is exercised in ownership.sqlite.test.ts.
-const captureState = vi.hoisted(() => ({ current: true, savedPlaces: null as unknown[] | null }));
+const captureState = vi.hoisted(() => ({
+  current: true, savedPlaceVisitsOnly: false, savedPlaces: null as unknown[] | null
+}));
 vi.mock("./location/store", () => ({
   captureLocationOwnership: async () => ({ revision: 0, binding: {id:"capture-test", enabled:true, boundAt:"2020-01-01T00:00:00Z"},
-    context: {userId:"user-geofence",workspaceId:"workspace-geofence",savedPlaces:captureState.savedPlaces ?? {some:()=>true}} }),
+    context: {userId:"user-geofence",workspaceId:"workspace-geofence",savedPlaceVisitsOnly:captureState.savedPlaceVisitsOnly, savedPlaces:captureState.savedPlaces ?? {some:()=>true}} }),
   updateLocationCaptureCatalogue: async () => true,
   getLocationRolloutMode: async () => "v1",
   hasLegacyLocationOwner: async () => true,
@@ -124,6 +126,8 @@ const {
   requestForegroundLocationPermission
 } = await import("./geofence");
 const { readQueue, syncQueue } = await import("./api");
+const { defineTask } = await import("expo-task-manager");
+const registeredGeofenceTask = vi.mocked(defineTask).mock.calls[0]?.[1];
 const { __resetMobileAccountForTests, activateMobileAccount } = await import("./mobileAccount");
 
 const place = {
@@ -177,6 +181,54 @@ describe("mobile geofence visit candidates", () => {
     __resetMobileAccountForTests();
     await activateMobileAccount({ userId: "user-geofence", workspaceId: "workspace-geofence" });
     asyncStore.set("dayframe.location.learning.enabled.v1:account:https%3A%2F%2Fdayframe.test:workspace-geofence:user-geofence", "true");
+  });
+
+  it("queues one compact opt-in visit without starting continuous location or a trip", async () => {
+    expect(registeredGeofenceTask).toBeDefined();
+    captureState.savedPlaceVisitsOnly = true;
+    captureState.savedPlaces = [
+      { ...place, loggingEnabled: true, visitCaptureOptIn: true },
+      { ...homePlace, loggingEnabled: true, visitCaptureOptIn: false }
+    ];
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-03T09:00:00Z"));
+      const boundary = (eventType: number, source: typeof region) => registeredGeofenceTask!({
+        data: { eventType, region: { ...source, identifier: `capture-test:${source.identifier}` } },
+        error: null,
+        executionInfo: { eventId: "synthetic-geofence", taskName: "saved-place-test" }
+      });
+
+      await startGeofences([place, homePlace]);
+      const watched = vi.mocked(locationMocks.startGeofencingAsync).mock.lastCall as unknown as [string, { identifier: string }[]];
+      expect(watched[1].map(value => value.identifier)).toEqual([`capture-test:${place.id}`]);
+      await boundary(1, region);
+      await boundary(1, homeRegion);
+      expect(await readQueue()).toHaveLength(0);
+
+      vi.setSystemTime(new Date("2026-12-03T09:10:00Z"));
+      await boundary(2, region);
+      await boundary(2, region);
+      await boundary(2, homeRegion);
+      const queued = await readQueue();
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({
+        type: "geofence_exit",
+        placeId: place.id,
+        rawPayload: {
+          evidenceKind: "saved_place_visit",
+          startedAt: "2026-12-03T09:00:00.000Z",
+          stoppedAt: "2026-12-03T09:10:00.000Z",
+          confirmedInside: false
+        }
+      });
+      expect(locationMocks.startLocationUpdatesAsync).not.toHaveBeenCalled();
+      expect(runtimeMocks.startNativeLocationIntelligence).not.toHaveBeenCalled();
+    } finally {
+      captureState.savedPlaceVisitsOnly = false;
+      captureState.savedPlaces = null;
+      vi.useRealTimers();
+    }
   });
 
   it("rehydrates unchanged region state without repeatedly re-registering iOS geofences", async () => {

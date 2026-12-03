@@ -42,6 +42,7 @@ export function PlaceEditor({
   mode,
   place,
   places,
+  savedPlaceVisitsOnly = false,
   role = null
 }: {
   categories: CategoryRow[];
@@ -49,6 +50,7 @@ export function PlaceEditor({
   mode: PlaceEditorMode;
   place?: PlaceRow | null;
   places: PlaceRow[];
+  savedPlaceVisitsOnly?: boolean;
   /** Adding a new place straight into the Home or Work slot. */
   role?: PlaceRole | null;
 }) {
@@ -66,7 +68,7 @@ export function PlaceEditor({
     String(entity?.radiusMeters ?? DEFAULT_WEB_PLACE_RADIUS_METERS)
   );
   const [loggingEnabled, setLoggingEnabled] = useState(
-    place ? place.loggingEnabled !== false : true
+    savedPlaceVisitsOnly ? place?.visitCaptureOptIn === true : place ? place.loggingEnabled !== false : true
   );
   const [autoLog, setAutoLog] = useState(place?.autoLog === true);
   const [defaultCategoryId, setDefaultCategoryId] = useState(place?.defaultCategoryId ?? "");
@@ -212,6 +214,7 @@ export function PlaceEditor({
           ...(mode === "edit" && place ? { id: place.id } : {}),
           ...(mode === "learned" && learnedPlace ? { learnedPlaceId: learnedPlace.id } : {}),
           ...validation.value,
+          ...(savedPlaceVisitsOnly ? { visitCaptureOptIn: loggingEnabled } : {}),
           priority: place?.priority ?? 5,
           autoStart: false,
           ...(newRole ? {

@@ -176,6 +176,7 @@ export default function PlaceEditorScreen() {
     try {
       const bootstrap = await fetchPlacesBootstrap();
       setData(bootstrap);
+      if (mode === "create" && bootstrap.savedPlaceVisitsOnly) setLoggingEnabled(false);
       let existingCoordinate: { latitude: number; longitude: number } | null = null;
       if (mode === "edit") {
         const place = bootstrap.places.find((candidate) => candidate.id === params.placeId);
@@ -185,13 +186,14 @@ export default function PlaceEditorScreen() {
         setLatitudeText(formatOptionalCoordinate(place.latitude));
         setLongitudeText(formatOptionalCoordinate(place.longitude));
         setRadiusMeters(String(place.radiusMeters));
-        setLoggingEnabled(place.loggingEnabled !== false);
+        setLoggingEnabled(bootstrap.savedPlaceVisitsOnly ? place.visitCaptureOptIn === true : place.loggingEnabled !== false);
         setAutoLog(place.loggingEnabled !== false && place.autoLog === true);
         setDefaultCategoryId(place.defaultCategoryId ?? "");
         setDefaultActivityDescription(place.defaultActivityDescription ?? "");
         existingCoordinate = coordinateFromPlace(place);
         initialCoordinate.current = existingCoordinate;
       } else if (mode === "learned") {
+        if (bootstrap.savedPlaceVisitsOnly) setLoggingEnabled(false);
         const learnedPlace = (bootstrap.learnedPlaces ?? []).find(
           (candidate) => candidate.id === params.learnedPlaceId
         );
@@ -367,6 +369,7 @@ export default function PlaceEditorScreen() {
           longitude: validation.value.longitude,
           radiusMeters: validation.value.radiusMeters,
           loggingEnabled,
+          visitCaptureOptIn: data?.savedPlaceVisitsOnly ? loggingEnabled : undefined,
           autoLog: loggingEnabled && autoLog,
           defaultCategoryId: loggingEnabled ? validation.value.defaultCategoryId : null,
           defaultActivityDescription: loggingEnabled ? validation.value.defaultActivityDescription : null
@@ -390,6 +393,7 @@ export default function PlaceEditorScreen() {
           radiusMeters: validation.value.radiusMeters,
           priority: 5,
           loggingEnabled,
+          visitCaptureOptIn: data?.savedPlaceVisitsOnly ? loggingEnabled : undefined,
           autoLog: loggingEnabled && autoLog,
           defaultCategoryId: loggingEnabled ? validation.value.defaultCategoryId : null,
           defaultActivityDescription: loggingEnabled ? validation.value.defaultActivityDescription : null

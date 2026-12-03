@@ -12,6 +12,8 @@ const holder = vi.hoisted(() => {
 vi.mock("@/lib/ingest-auth", () => ({ resolveRequestSession: vi.fn(async () => holder.session) }));
 
 import { pool } from "@/lib/db";
+import { processActivityEvent } from "@/lib/event-service";
+import type { RequestSession } from "@/lib/session";
 import { PATCH } from "./route";
 
 // Run with DAYFRAME_PLACE_PATCH_TEST_DATABASE_URL pointing at a disposable local *_test database.
@@ -102,6 +104,43 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(await patch({ loggingEnabled: false })).toBe(200);
     const legacyEnable = await (await patchPlace({ loggingEnabled: true })).json();
     expect(legacyEnable.place).toMatchObject({ loggingEnabled: true, visitCaptureOptIn: false });
+  });
+
+  it("records one opted-in visit, preserves an overlap for review, and ignores a revoked place", async () => {
+    const now = Date.now();
+    const visit = (endMinutesAgo: number, confirmedInside = true) => ({
+      type: "geofence_exit",
+      source: "geofence_specific",
+      placeId,
+      occurredAt: new Date(now - endMinutesAgo * 60_000),
+      clientEventId: randomUUID(),
+      rawPayload: {
+        evidenceKind: "saved_place_visit",
+        startedAt: new Date(now - (endMinutesAgo + 20) * 60_000).toISOString(),
+        stoppedAt: new Date(now - endMinutesAgo * 60_000).toISOString(),
+        confirmedInside
+      }
+    });
+    const session = holder.session as RequestSession;
+    const first = visit(60);
+    const saved = await processActivityEvent(first, session);
+    expect(saved.timeEntryId).toBeDefined();
+    const repeat = await processActivityEvent(first, session);
+    expect(repeat).toMatchObject({ duplicate: true, timeEntryId: saved.timeEntryId });
+
+    const overlap = await processActivityEvent(visit(61), session);
+    expect(overlap.reviewItemId).toBeDefined();
+    expect(overlap.timeEntryId).toBeUndefined();
+
+    const uncertain = await processActivityEvent(visit(15, false), session);
+    expect(uncertain.reviewItemId).toBeDefined();
+    expect(uncertain.timeEntryId).toBeUndefined();
+
+    expect(await patch({ visitCaptureOptIn: false })).toBe(200);
+    const revoked = await processActivityEvent(visit(120), session);
+    expect(revoked.candidate.action).toBe("record_only");
+    expect(revoked.reviewItemId).toBeUndefined();
+    expect(revoked.timeEntryId).toBeUndefined();
   });
 
   it("a name-only PATCH keeps the place's logging defaults and other fields", async () => {

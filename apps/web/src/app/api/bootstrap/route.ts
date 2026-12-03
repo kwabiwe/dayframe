@@ -12,8 +12,9 @@ export async function GET(request: Request) {
   try {
     const session = await resolveRequestSession(request);
     const url = new URL(request.url);
+    const savedPlaceVisitsOnly = process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY === "1";
     if (url.searchParams.get("scope") === "places") {
-      return NextResponse.json(await getPlacesBootstrap(session), {
+      return NextResponse.json({ ...await getPlacesBootstrap(session), savedPlaceVisitsOnly }, {
         headers: { "Cache-Control": "private, no-store" }
       });
     }
@@ -25,6 +26,7 @@ export async function GET(request: Request) {
     scheduleLiveActivityRetry(session);
     return NextResponse.json({
       ...data,
+      savedPlaceVisitsOnly,
       serverBuild: serverBuildMetadata(),
       locationRolloutMode: getServerLocationRolloutMode()
     });
