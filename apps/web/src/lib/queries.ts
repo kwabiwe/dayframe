@@ -89,6 +89,7 @@ export type PlaceRow = {
   autoStart: boolean;
   loggingEnabled: boolean;
   autoLog: boolean;
+  visitCaptureOptIn?: boolean;
 };
 
 export type LearnedPlaceRow = {
@@ -612,7 +613,8 @@ export async function getNormalizationContext(
       defaultActivityDescription: place.defaultActivityDescription,
       autoStart: place.autoStart,
       loggingEnabled: place.loggingEnabled,
-      autoLog: place.autoLog
+      autoLog: place.autoLog,
+      visitCaptureOptIn: place.visitCaptureOptIn
     })),
     // A rule at an archived place never runs: matching sees the event's place id, not the
     // catalogue, so leaving the place out of `places` alone would not stop it (Codex r1 on #503).
@@ -812,7 +814,8 @@ export async function getPlaces(session: RequestSession, execute: typeof query =
               pl.default_activity_description as "defaultActivityDescription",
               pl.auto_start as "autoStart",
               pl.logging_enabled as "loggingEnabled",
-              pl.auto_log as "autoLog"
+              pl.auto_log as "autoLog",
+              pl.logging_enabled and coalesce(pl.visit_capture_opt_in, pl.auto_log) as "visitCaptureOptIn"
        from places pl
        left join projects p on p.id = pl.default_project_id and p.workspace_id = pl.workspace_id
        left join categories c on c.id = pl.default_category_id and c.workspace_id = pl.workspace_id

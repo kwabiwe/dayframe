@@ -26,7 +26,8 @@ const placeFieldsSchema = z.object({
   autoStart: z.boolean().optional(),
   loggingEnabled: z.boolean().optional(),
   // "Log automatically" (owner decision 14 Oct 2026); off whenever logging is off.
-  autoLog: z.boolean().optional()
+  autoLog: z.boolean().optional(),
+  visitCaptureOptIn: z.boolean().optional()
 });
 
 const placeCreateSchema = placeFieldsSchema.extend({

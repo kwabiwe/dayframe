@@ -62,13 +62,16 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     await pool.end();
   });
 
-  async function patch(body: Record<string, unknown>) {
-    const response = await PATCH(new Request("http://localhost/api/places", {
+  function patchPlace(body: Record<string, unknown>) {
+    return PATCH(new Request("http://localhost/api/places", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: placeId, ...body })
     }));
-    return response.status;
+  }
+
+  async function patch(body: Record<string, unknown>) {
+    return (await patchPlace(body)).status;
   }
 
   async function storedPlace() {
@@ -85,6 +88,21 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     );
     return result.rows[0];
   }
+
+  it("keeps explicit visit consent separate from the old default-on setting", async () => {
+    await pool.query("update places set auto_log = false where id = $1", [placeId]);
+    const baseline = await (await patchPlace({ name: "Renamed" })).json();
+    expect(baseline.place).toMatchObject({ loggingEnabled: true, visitCaptureOptIn: false });
+
+    const enabled = await (await patchPlace({ visitCaptureOptIn: true })).json();
+    expect(enabled.place).toMatchObject({ loggingEnabled: true, autoLog: false, visitCaptureOptIn: true });
+
+    const legacyUpdate = await (await patchPlace({ name: "Still opted in" })).json();
+    expect(legacyUpdate.place.visitCaptureOptIn).toBe(true);
+    expect(await patch({ loggingEnabled: false })).toBe(200);
+    const legacyEnable = await (await patchPlace({ loggingEnabled: true })).json();
+    expect(legacyEnable.place).toMatchObject({ loggingEnabled: true, visitCaptureOptIn: false });
+  });
 
   it("a name-only PATCH keeps the place's logging defaults and other fields", async () => {
     expect(await patch({ name: "Place B" })).toBe(200);

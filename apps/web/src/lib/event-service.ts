@@ -145,6 +145,7 @@ type PlaceRowLike = {
   autoStart: boolean;
   loggingEnabled: boolean;
   autoLog: boolean;
+  visitCaptureOptIn?: boolean;
 };
 
 type PlaceMutationFields = {
@@ -158,6 +159,7 @@ type PlaceMutationFields = {
   autoStart?: boolean;
   loggingEnabled?: boolean;
   autoLog?: boolean;
+  visitCaptureOptIn?: boolean;
 };
 
 type QueryRunner = <T extends pg.QueryResultRow>(statement: string, values?: unknown[]) => Promise<{ rows: T[] }>;
@@ -2174,9 +2176,10 @@ async function insertPlaceRecord(
             default_activity_description,
             auto_start,
             logging_enabled,
-            auto_log
+            auto_log,
+            visit_capture_opt_in
          )
-         values ($1, $2, $3, $4, $5, $6, null, $7, $8, $9, $10, $11)
+         values ($1, $2, $3, $4, $5, $6, null, $7, $8, $9, $10, $11, $12)
          returning id,
                    name,
                    role,
@@ -2189,7 +2192,8 @@ async function insertPlaceRecord(
                    default_activity_description,
                    auto_start,
                    logging_enabled,
-                   auto_log
+                   auto_log,
+                   visit_capture_opt_in
        )
        select inserted.id,
               inserted.name,
@@ -2205,7 +2209,8 @@ async function insertPlaceRecord(
               inserted.default_activity_description as "defaultActivityDescription",
               inserted.auto_start as "autoStart",
               inserted.logging_enabled as "loggingEnabled",
-              inserted.auto_log as "autoLog"
+              inserted.auto_log as "autoLog",
+              inserted.logging_enabled and coalesce(inserted.visit_capture_opt_in, inserted.auto_log) as "visitCaptureOptIn"
        from inserted
        left join projects p on p.id = inserted.default_project_id
        left join categories c on c.id = inserted.default_category_id`,
@@ -2220,7 +2225,8 @@ async function insertPlaceRecord(
         normalizeOptionalText(input.defaultActivityDescription),
         Boolean(input.autoStart),
         input.loggingEnabled !== false,
-        input.loggingEnabled !== false && Boolean(input.autoLog)
+        input.loggingEnabled !== false && Boolean(input.autoLog),
+        input.loggingEnabled === false ? false : input.visitCaptureOptIn ?? null
       ]
     );
 
@@ -2255,6 +2261,7 @@ export async function updatePlace(
     autoStart?: boolean;
     loggingEnabled?: boolean;
     autoLog?: boolean;
+    visitCaptureOptIn?: boolean;
   },
   session: RequestSession = getDevSession()
 ) {
@@ -2271,6 +2278,7 @@ export async function updatePlace(
   const hasAutoStart = sent("autoStart");
   const hasLoggingEnabled = sent("loggingEnabled");
   const hasAutoLog = sent("autoLog");
+  const hasVisitCaptureOptIn = sent("visitCaptureOptIn");
 
   try {
     const result = await query<PlaceRowLike>(
@@ -2293,6 +2301,11 @@ export async function updatePlace(
                when $19 and not $20 then false
                when $21 then $22 and (case when $19 then $20 else logging_enabled end)
                else auto_log
+             end,
+             visit_capture_opt_in = case
+               when $19 and not $20 then false
+               when $23 then $24
+               else visit_capture_opt_in
              end
          where id = $1 and workspace_id = $2
          returning id,
@@ -2307,7 +2320,8 @@ export async function updatePlace(
                    default_activity_description,
                    auto_start,
                    logging_enabled,
-                   auto_log
+                   auto_log,
+                   visit_capture_opt_in
        )
        select updated.id,
               updated.name,
@@ -2323,7 +2337,8 @@ export async function updatePlace(
               updated.default_activity_description as "defaultActivityDescription",
               updated.auto_start as "autoStart",
               updated.logging_enabled as "loggingEnabled",
-              updated.auto_log as "autoLog"
+              updated.auto_log as "autoLog",
+              updated.logging_enabled and coalesce(updated.visit_capture_opt_in, updated.auto_log) as "visitCaptureOptIn"
        from updated
        left join projects p on p.id = updated.default_project_id
        left join categories c on c.id = updated.default_category_id`,
@@ -2349,7 +2364,9 @@ export async function updatePlace(
         hasLoggingEnabled,
         input.loggingEnabled !== false,
         hasAutoLog,
-        Boolean(input.autoLog)
+        Boolean(input.autoLog),
+        hasVisitCaptureOptIn,
+        Boolean(input.visitCaptureOptIn)
       ]
     );
 
