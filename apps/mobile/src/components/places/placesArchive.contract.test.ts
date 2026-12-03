@@ -23,7 +23,7 @@ describe("Places › Archived on the page (Codex r1 on #508)", () => {
     expect(refresh.match(/setStatusMessage\(/g)).toHaveLength(1);
     expect(refresh).toContain("const failureMessage = options.failureMessage?.();");
     // Re-checked after every await before any write (Codex r3 on #508).
-    expect(refresh).toMatch(/const bootstrap = await fetchBootstrap\(\);\s*\/\/[^\n]*\n\s*if \(!still\(\)/);
+    expect(refresh).toMatch(/const bootstrap = await fetchPlacesBootstrap\(\);\s*\/\/[^\n]*\n\s*if \(!still\(\)/);
     expect(refresh).toMatch(/await monitorList\(reconciled\);\s*if \(!still\(\)\) return;/);
     expect(refresh).toMatch(/await monitorList\(\{ \.\.\.current, places: options\.fallbackPlaces \}\);\s*if \(!still\(\)\) return;/);
     expect(places).toContain("archive.restoreUnresolved(place.id) ? restoredNotRefreshedMessage(place.name)");

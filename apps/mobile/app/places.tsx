@@ -74,12 +74,12 @@ import {
 } from "@/components/SwipeDismissSheet";
 import {
   AuthRequiredError,
-  fetchBootstrap,
+  fetchPlacesBootstrap,
   fetchPlaceVisits,
   forgetLearnedPlace,
   ignoreLearnedPlace,
   setPlaceRole,
-  type MobileBootstrap,
+  type MobilePlacesData,
   type MobileLearnedPlace,
   type MobilePlace
 } from "@/lib/api";
@@ -102,7 +102,7 @@ import {
 } from "@/lib/motion";
 import { formatLocaleDate } from "../src/lib/localeDateFormat";
 
-type Category = MobileBootstrap["categories"][number];
+type Category = MobilePlacesData["categories"][number];
 
 /** A restore accepted while Places couldn't refresh is retried after this long, doubling each time… */
 const RESTORE_REFRESH_RETRY_MS = 5_000;
@@ -110,10 +110,10 @@ const RESTORE_REFRESH_RETRY_MS = 5_000;
 const RESTORE_REFRESH_RETRY_MAX_MS = 60_000;
 
 /** What monitoring is refreshed from: a list the page showed, and the account lifetime it was asked in. */
-type MonitorInput = { list: MobileBootstrap; epoch: number };
+type MonitorInput = { list: MobilePlacesData; epoch: number };
 
 /** The account a page list belongs to. */
-function listAccountKey(list: Pick<MobileBootstrap, "user" | "workspace">) {
+function listAccountKey(list: Pick<MobilePlacesData, "user" | "workspace">) {
   return mobileAccountKey({ userId: list.user.id, workspaceId: list.workspace.id });
 }
 
@@ -124,7 +124,7 @@ export default function PlacesScreen() {
   // Ignore/Forget are asked from the learned-place sheet, which presents this controller's sheet
   // over its own modal (UIA-005).
   const confirmSheet = useBlocksConfirm();
-  const [data, setData] = useState<MobileBootstrap | null>(null);
+  const [data, setData] = useState<MobilePlacesData | null>(null);
   // Each place's last visit and visits in 30 days (location v3 PR 16c), for the account whose list
   // they were read with; another account's list never shows them.
   const [visits, setVisits] = useState<{ key: string; lifetime: string; rows: PlaceVisitStats[]; at: number } | null>(null);
@@ -242,7 +242,7 @@ export default function PlacesScreen() {
    * reads are dropped by the read gate) that lacks a restored place: the place isn't active on the
    * server any more, so its restore settles silently, with its waiting row, warning and retries.
    */
-  const settleGoneRestores = useCallback((list: MobileBootstrap) => {
+  const settleGoneRestores = useCallback((list: MobilePlacesData) => {
     clearRestoreWarning(settleRestoresAbsentFrom(listAccountKey(list), list.places));
   }, [clearRestoreWarning, settleRestoresAbsentFrom]);
 
@@ -317,7 +317,7 @@ export default function PlacesScreen() {
   // Closing the page drops whatever monitoring still waits.
   useEffect(() => () => monitor.clear(), [monitor]);
   /** Monitoring refreshed from `list` (latest wins); resolves once it ran, or was overtaken or dropped. */
-  const monitorList = useCallback((list: MobileBootstrap) =>
+  const monitorList = useCallback((list: MobilePlacesData) =>
     monitor.request({ list, epoch: currentMobileAccountEpoch() }), [monitor]);
 
   /**
@@ -325,7 +325,7 @@ export default function PlacesScreen() {
    * lifetime's list and this is the newest visits read; any failure just leaves the rows without a
    * visit line (a session that ended still opens sign-in).
    */
-  const loadVisits = useCallback(async (list: MobileBootstrap, origin: string | null) => {
+  const loadVisits = useCallback(async (list: MobilePlacesData, origin: string | null) => {
     // Started for every list the page applies (a read or a change's refresh), so only the newest
     // list's visits ever land (Codex r1 on #521).
     const still = lifetimeCheck();
@@ -354,7 +354,7 @@ export default function PlacesScreen() {
     const ticket = pageReads.begin(accountLifetime());
     const origin = activeAccountKey();
     try {
-      const bootstrap = await fetchBootstrap();
+      const bootstrap = await fetchPlacesBootstrap();
       // A delete or archive accepted while this read was out dropped it (Codex r6 on #508): any list
       // that applies started after every accepted change, so it never has a place removed since.
       if (!mounted.current || pageReads.judge(ticket, accountLifetime()) !== "apply") return;
@@ -410,7 +410,7 @@ export default function PlacesScreen() {
     const owner = await readActiveMobileAccount();
     // Read for the lifetime it started in: another one takes its deletes at its own focus.
     if (!mounted.current || !owner || currentMobileAccountEpoch() !== epoch) return false;
-    const sameAccount = (list: MobileBootstrap) =>
+    const sameAccount = (list: MobilePlacesData) =>
       mobileAccountOwnersEqual(owner, { userId: list.user.id, workspaceId: list.workspace.id });
     const current = dataRef.current;
     // Another account's list is shown: its deletes wait for that account's page.
@@ -586,7 +586,7 @@ export default function PlacesScreen() {
     // Starts after the change it follows, so it is newer than every read already out.
     const ticket = pageReads.begin(accountLifetime());
     try {
-      const bootstrap = await fetchBootstrap();
+      const bootstrap = await fetchPlacesBootstrap();
       // Another account (or lifetime) is shown now, or this list is another account's: that page's.
       if (!still() || listAccountKey(bootstrap) !== listAccountKey(dataRef.current ?? bootstrap)) return;
       const verdict = pageReads.judge(ticket, accountLifetime());
@@ -1295,9 +1295,9 @@ function LearnedPlaceDetailSheet({
 }
 
 function reconcileBootstrapPlaces(
-  data: MobileBootstrap,
+  data: MobilePlacesData,
   options: { upsertPlace?: MobilePlace; removePlaceId?: string; removeLearnedPlaceId?: string }
-): MobileBootstrap {
+): MobilePlacesData {
   const withoutChangedPlace = data.places.filter((place) => {
     if (options.removePlaceId && place.id === options.removePlaceId) return false;
     if (options.upsertPlace && place.id === options.upsertPlace.id) return false;
@@ -1313,12 +1313,12 @@ function reconcileBootstrapPlaces(
 }
 
 function mergeLearnedPlaceResolutions(
-  data: MobileBootstrap,
+  data: MobilePlacesData,
   resolved: Array<Pick<
     MobileLearnedPlace,
     "id" | "name" | "address" | "poiName" | "formattedAddress" | "geocodedAt"
   >>
-): MobileBootstrap {
+): MobilePlacesData {
   const byId = new Map(resolved.map((learnedPlace) => [learnedPlace.id, learnedPlace]));
   return {
     ...data,

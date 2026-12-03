@@ -13,8 +13,7 @@ import {
 } from "@/lib/event-service";
 import { resolveRequestSession } from "@/lib/ingest-auth";
 import { PlaceRoleConflictError } from "@/lib/place-role-service";
-import { getBootstrapData } from "@/lib/queries";
-import { viewerTimeZoneIfSentForRequest } from "@/lib/viewer-time-zone-server";
+import { getPlaces } from "@/lib/queries";
 
 const placeFieldsSchema = z.object({
   name: z.string().trim().min(1, "Place name is required."),
@@ -48,8 +47,9 @@ const placeUpdateSchema = placeFieldsSchema.partial().extend({
 export async function GET(request: Request) {
   try {
     const session = await resolveRequestSession(request);
-    const data = await getBootstrapData(session, { timeZone: viewerTimeZoneIfSentForRequest(request) });
-    return NextResponse.json({ places: data.places });
+    return NextResponse.json({ places: await getPlaces(session) }, {
+      headers: { "Cache-Control": "private, no-store" }
+    });
   } catch (error) {
     const response = authErrorResponse(error);
     if (response) return response;
