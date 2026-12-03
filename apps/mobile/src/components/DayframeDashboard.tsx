@@ -2559,8 +2559,9 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   );
   const serverCalendarSnapshot = useCalendarTimelineSnapshot({
     dayKey: selectedDayKey,
-    // The Grid reads the day's places too (its Places lane and trip legs, steps 16–17).
-    enabled: true,
+    // The single-day Grid and List use the place timeline. The other tabs and the wide
+    // overview can leave it dormant until a day comes into view.
+    enabled: calendarOnScreen && appIsForeground && !showCalendarOverview,
     fetchTimeline: fetchLocationTimeline,
     owner: authState === "authenticated" && data ? `${data.workspace.id}:${data.user.id}` : null,
     refreshKey: calendarTimelineRefreshKey

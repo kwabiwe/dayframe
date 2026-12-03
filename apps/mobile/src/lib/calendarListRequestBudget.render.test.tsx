@@ -71,10 +71,36 @@ describe("Calendar › List request budget on iPhone (request-storm fix, 30 Oct 
     expect(fetchTimeline.mock.calls.length).toBe(afterFirst);
   });
 
+  it("defers the day timeline until visible and discards a read after leaving", async () => {
+    let finish: (timeline: LocationTimeline) => void = () => undefined;
+    const fetchTimeline = vi.fn((dayKey: string) => new Promise<LocationTimeline>((resolve) => {
+      if (dayKey === "2026-10-30") finish = resolve;
+      else resolve(day(dayKey));
+    }));
+    let visible: LocationTimeline | null = null;
+    function Probe({ enabled, dayKey }: { enabled: boolean; dayKey: string }) {
+      visible = useCalendarTimelineSnapshot({ dayKey, enabled, fetchTimeline, owner: "w:u", refreshKey: 0 }).timeline;
+      return null;
+    }
+    let renderer: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<Probe enabled={false} dayKey="2026-10-30" />); });
+    expect(fetchTimeline).not.toHaveBeenCalled();
+    await act(async () => { renderer.update(<Probe enabled dayKey="2026-10-30" />); });
+    expect(fetchTimeline).toHaveBeenCalledTimes(1);
+    await act(async () => { renderer.update(<Probe enabled={false} dayKey="2026-10-30" />); });
+    await act(async () => { finish(day("2026-10-30")); });
+    expect(visible).toBeNull();
+    await act(async () => { renderer.update(<Probe enabled dayKey="2026-10-31" />); });
+    expect(fetchTimeline).toHaveBeenCalledTimes(2);
+    expect(visible).toEqual(day("2026-10-31"));
+    await act(async () => { renderer.unmount(); });
+  });
+
   it("the dashboard keeps the scoped items through keepScopedReviewItems", () => {
     const dashboard = readFileSync(new URL("../components/DayframeDashboard.tsx", import.meta.url), "utf8");
     const writes = dashboard.match(/setScopedReviewItems\([^\n]*/g) ?? [];
     expect(writes.length).toBeGreaterThan(0);
+    expect(dashboard).toContain("enabled: calendarOnScreen && appIsForeground && !showCalendarOverview");
     for (const write of writes) expect(write).toContain("keepScopedReviewItems(");
   });
 });
