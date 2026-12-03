@@ -1,7 +1,7 @@
 import { LibraryHead } from "@/components/library/LibraryHead";
 import { PlacesManager } from "@/components/PlacesManager";
 import { resolvePageSession } from "@/lib/auth/server";
-import { getArchivedPlaces, getBootstrapData, getPlaceVisitStats } from "@/lib/queries";
+import { getArchivedPlaces, getLearnedPlaces, getPlaces, getPlaceVisitStats } from "@/lib/queries";
 import { getViewerTimeZoneIfSent } from "@/lib/viewer-time-zone-server";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +10,9 @@ export default async function PlacesPage() {
   const session = await resolvePageSession();
   const timeZone = await getViewerTimeZoneIfSent();
   const now = new Date();
-  const [data, archivedPlaces, visits] = await Promise.all([
-    getBootstrapData(session, { timeZone }),
+  const [places, learnedPlaces, archivedPlaces, visits] = await Promise.all([
+    getPlaces(session),
+    getLearnedPlaces(session),
     getArchivedPlaces(session),
     getPlaceVisitStats(session, now)
   ]);
@@ -21,9 +22,9 @@ export default async function PlacesPage() {
       <LibraryHead current="/places" />
       <PlacesManager
         archivedPlaces={archivedPlaces}
-        learnedPlaces={data.learnedPlaces}
+        learnedPlaces={learnedPlaces}
         now={now.toISOString()}
-        places={data.places}
+        places={places}
         timeZone={timeZone}
         visits={visits}
       />

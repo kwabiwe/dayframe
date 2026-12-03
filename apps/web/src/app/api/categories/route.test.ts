@@ -9,7 +9,7 @@ const session = {
 
 const mocks = vi.hoisted(() => ({
   resolveRequestSession: vi.fn(),
-  getBootstrapData: vi.fn(),
+  getCategories: vi.fn(),
   createCategory: vi.fn(),
   updateCategory: vi.fn(),
   archiveCategory: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock("@/lib/ingest-auth", () => ({
 }));
 
 vi.mock("@/lib/queries", () => ({
-  getBootstrapData: mocks.getBootstrapData
+  getCategories: mocks.getCategories
 }));
 
 vi.mock("@/lib/event-service", () => ({
@@ -46,9 +46,7 @@ describe("/api/categories", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.resolveRequestSession.mockResolvedValue(session);
-    mocks.getBootstrapData.mockResolvedValue({
-      categories: [{ id: categoryId(), name: "Focus", color: "lime", isPinned: true }]
-    });
+    mocks.getCategories.mockResolvedValue([{ id: categoryId(), name: "Focus", color: "lime", isPinned: true }]);
     mocks.createCategory.mockResolvedValue({ id: categoryId(), name: "Focus", color: "lime", isPinned: true });
     mocks.updateCategory.mockResolvedValue({ id: categoryId(), name: "Deep work", color: "sky", isPinned: true });
     mocks.archiveCategory.mockResolvedValue(undefined);
@@ -131,7 +129,7 @@ describe("/api/categories", () => {
 
     expect(response.status).toBe(200);
     expect(payload.categories).toHaveLength(1);
-    expect(mocks.getBootstrapData).toHaveBeenCalledWith(session, { timeZone: null });
+    expect(mocks.getCategories).toHaveBeenCalledWith(session);
   });
 
   it("creates a pinned category", async () => {
@@ -223,7 +221,7 @@ describe("/api/categories archive, restore and limits", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ categories: [{ id: categoryId(), name: "Pottery", color: "orange", isPinned: false }] });
     expect(mocks.listArchivedCategories).toHaveBeenCalledWith(session);
-    expect(mocks.getBootstrapData).not.toHaveBeenCalled();
+    expect(mocks.getCategories).not.toHaveBeenCalled();
   });
 
   it("restores with isArchived false and refuses any other archive value", async () => {
