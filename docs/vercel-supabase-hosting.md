@@ -61,7 +61,7 @@ Do not paste the Supabase service-role key into chat unless an admin-only backen
 
 Never copy production database or Supabase credentials into Vercel Preview. Preview must use the staging project; Production must use production. Set `NEXT_PUBLIC_DAYFRAME_DEPLOYMENT_ENV=staging` for Preview so signed-in web surfaces show the staging badge. Keep the variable absent in Production.
 
-After changing Preview variables, create a new Preview deployment; existing deployments retain their original environment snapshot. Point the stable staging hostname at the selected Preview with:
+After changing Preview variables, create a new Preview deployment; existing deployments retain their original environment snapshot. The web Ignore Build Step compares the whole Git range since the last successful deployment. Mobile and documentation changes alone skip the web build. Changes to web, shared packages, dependencies or deployment configuration build normally. For an explicit staging deployment, set the build variable `DAYFRAME_FORCE_WEB_BUILD=1`. Point the stable staging hostname at the selected Preview with:
 
 ```bash
 vercel alias set <preview-deployment-url> dayframe-staging.vercel.app
@@ -188,21 +188,30 @@ the server that sends Watch timer pushes. It adds one private, owner-scoped tabl
 of iPhone push tokens bound to app sessions and backfills nothing. The pushes use
 the same `APNS_*` variables as Live Activities and reminders.
 
-Production uses the one-minute Vercel Pro schedule in `apps/web/vercel.json`,
-which is relative to the linked Vercel project's `apps/web` Root Directory.
-Vercel sends Production's `CRON_SECRET` as the bearer credential for
-`GET /api/cron/forgotten-timers`. For Staging, invoke the protected route
-from an approved staging runner against the exact Preview or stable Staging
-hostname with Staging's own `CRON_SECRET`. Store that token in the runner's
-secret store. If the project moves to a plan without minute scheduling,
-replace the Vercel entry with an approved external scheduler at the same
-interval before switching plans.
+Keep the one-minute Vercel schedule active through the Supabase Cron
+rehearsal. Apply `202612030001_forgotten_timer_cron.sql` before deploying the
+dispatcher that reads the private due-reminder view. The migration installs
+the query and trigger function without scheduling a job. Preview sweeps
+require one disposable entry ID. A dedicated
+`DAYFRAME_FORGOTTEN_TIMER_CRON_SECRET` is accepted only by this dispatcher;
+the existing Vercel job can keep using its `CRON_SECRET`.
 
-Verify an opted-in disposable timer is ignored before eight hours, alerts once
-after the threshold, and stays silent when another client stops it before
-delivery. Check that tapping a stale notification leaves the replacement timer
-unchanged. An inactive scheduler can be disabled or removed without dropping
-the reminder receipts. Receipts prevent duplicate alerts after a restart.
+Install the replacement schedule after Staging verification and owner approval
+for production. Keep the origin and dedicated bearer in each project's Vault
+as `dayframe_forgotten_timer_cron_origin` and
+`dayframe_forgotten_timer_cron_bearer`. Confirm the `net` schema is outside
+the Data API and only trusted database roles can read queued request headers.
+The hosted job calls
+`dayframe_sync.request_forgotten_timer_sweep()` every minute in production.
+A deliberate Staging job passes the disposable entry UUID and points at the
+exact Preview. Remove that job and its fixture after testing.
+
+Check that an idle or under-eight-hour sweep queues no HTTP request. For a
+due timer, verify the returned `pg_net` request's response and the delivery
+receipt. Verify stop-before-due and duplicate calls, and confirm the timer
+keeps recording until the person acts. Retire Vercel's minute job only after
+the replacement passes these checks. To roll back, restore the Vercel schedule
+and unschedule the database job. Keep the view and reminder receipts.
 
 ## Completed-block refresh migration
 
