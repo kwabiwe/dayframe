@@ -1,3 +1,4 @@
+import { calendarArchiveWeek } from "@/lib/calendarOverview";
 import { clearLocaleDateFormats, currentTimeZoneId, formatLocaleDate } from "@/lib/localeDateFormat";
 import { useAppForeground } from "@/lib/appForeground";
 import { KeepTodayAwake, useKeepTodayAwake } from "@/lib/deviceDisplay";
@@ -426,6 +427,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authState, setAuthState] = useState<AuthState>("checking");
   const [selectedDayKey, setSelectedDayKey] = useState(() => formatDateKey(new Date()));
+  const [calendarOnScreen, setCalendarOnScreen] = useState(false);
   const [calendarEditEntry, setCalendarEditEntry] = useState<NativeCalendarEntry | null>(null);
   const [calendarEditPresentation, setCalendarEditPresentation] = useState<TimeEntrySheetPresentation | null>(null);
   const [calendarEditDismissRequestId, setCalendarEditDismissRequestId] = useState<number | null>(null);
@@ -555,6 +557,13 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const recoveredBootstrapGuards = useRef(new Map<number, DashboardRefreshGuard>());
   const dashboardReadOrder = useRef(createDashboardReadOrder());
   const loadRef = useRef<(options?: DashboardLoadOptions) => Promise<boolean>>(async () => false);
+  const todayKey = useMemo(() => formatDateKey(new Date(now)), [now]);
+  const archiveWeek = useMemo(() => calendarOnScreen ? calendarArchiveWeek(selectedDayKey, todayKey) : null,
+    [calendarOnScreen, selectedDayKey, todayKey]);
+  const archiveTimeZone = archiveWeek ? currentTimeZoneId(now) : null;
+  const calendarArchiveRequest = useRef<Parameters<typeof fetchBootstrap>[0]>(undefined);
+  calendarArchiveRequest.current = archiveWeek && archiveTimeZone
+    ? { calendarArchive: { week: archiveWeek, timeZone: archiveTimeZone } } : undefined;
   // Server data applied (a bootstrap read the refresh guard accepted and published; when its read started): delete
   // tombstones and acknowledged End it projections settle only against this (Codex r3 on #618).
   const appliedServerDataListeners = useRef(new Set<(startedAtMs: number, server: MobileBootstrap) => void>());
@@ -1112,7 +1121,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       await readPendingTimerStops();
       await hydrateTimerEntryIdCorrelations();
       let readStartedAt = Date.now();
-      let serverBootstrap = await fetchBootstrap({ date });
+      const request = { date, ...calendarArchiveRequest.current };
+      let serverBootstrap = await fetchBootstrap(request);
       const nativeDrain = await drainNativeShortcutQueue();
       for (const localId of nativeDrain.transferredLocalIds) {
         pendingNativeShortcutLocalIds.current.add(localId);
@@ -1126,7 +1136,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         const hasRemainingShortcutEvents = syncResult.remaining.some((event) => event.source === "shortcut");
         if (pendingNativeShortcutLocalIds.current.size === 0 && !hasRemainingShortcutEvents) {
           readStartedAt = Date.now();
-          serverBootstrap = await fetchBootstrap({ date });
+          serverBootstrap = await fetchBootstrap(request);
           liveActivityReconciliationDeferred.current = false;
         }
       } else {
@@ -1217,6 +1227,13 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     }
   }, [applyWaitingLockScreenStops, transitionToSignedOut]);
   loadRef.current = load;
+
+  const shownArchiveWeek = data?.calendarArchive?.week;
+  const shownArchiveTimeZone = data?.calendarArchive?.timeZone;
+  useEffect(() => {
+    if (!archiveWeek || !archiveTimeZone || !appIsForeground || authState !== "authenticated" || connectivity.isOffline) return;
+    if (shownArchiveWeek !== archiveWeek || shownArchiveTimeZone !== archiveTimeZone) void load({ silent: true });
+  }, [appIsForeground, archiveTimeZone, archiveWeek, authState, connectivity.isOffline, load, shownArchiveWeek, shownArchiveTimeZone]);
 
   const refreshTodayPresentation = useCallback(() => {
     // An explicit Today pull-to-refresh is also an explicit foreground retry
@@ -1854,7 +1871,6 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const displayedActiveDurationSeconds = retainedActiveEntryForSheet && activeEntryForDisplay
     ? activeDurationSeconds
     : activeTimerElapsedSeconds(retainedActiveEntryForSheet, now);
-  const todayKey = useMemo(() => formatDateKey(new Date(now)), [now]);
   const historySourceEntries = useMemo(() => dashboardHistoryEntries(timerShownData), [timerShownData]);
   const lastStopBaseline = lastStopServerBootstrap.current;
   const hasLastStopEditor = Boolean(manualEntryPresentation || activeEditPresentation || calendarEditPresentation);
@@ -2394,8 +2410,6 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const openCalendarCheck = openCalendarCheckId
     ? shownCalendarData?.reviewItems.find((item) => item.id === openCalendarCheckId) ?? null
     : null;
-  // Whether the Calendar tab is the screen in front, as its render last said (the search runs only then).
-  const [calendarOnScreen, setCalendarOnScreen] = useState(false);
   const openCheckVenue = useCheckVenueGuess({
     item: openCalendarCheck,
     outing: Boolean(openCalendarCheck?.id && calendarCheckBase.outings.has(openCalendarCheck.id)),

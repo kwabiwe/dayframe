@@ -292,6 +292,7 @@ export type BootstrapData = {
   automationRules: AutomationRuleRow[];
   entries: TimeEntryRow[];
   historyEntries: TimeEntryRow[];
+  calendarArchive?: { week: string; timeZone: string; start: string; end: string };
   dayEntries: TimeEntryRow[];
   weekEntries: TimeEntryRow[];
   activeEntry: TimeEntryRow | null;
@@ -430,6 +431,7 @@ export async function getBootstrapData(
   options: {
     selectedDate?: string | Date | null;
     mobileView?: boolean;
+    calendarArchive?: Pick<NonNullable<BootstrapData["calendarArchive"]>, "week" | "timeZone">;
     /**
      * The web viewer's zone (the `dayframe_tz` cookie), when the browser sent it: days, weeks and
      * series then start at that zone's midnights instead of the server's (UTC on Vercel). Callers
@@ -445,6 +447,16 @@ export async function getBootstrapData(
   const timeZone = options.timeZone ?? null;
   const capturedNow = new Date().toISOString();
   const entryScopes = bootstrapEntryScopes(dateRange, capturedNow);
+  const archiveRequest = options.calendarArchive;
+  // Pad by two days because the iPad's three-day overview can keep its anchor after selecting a day.
+  const archive = archiveRequest && {
+    ...archiveRequest,
+    start: zonedStartOfDay(addDaysToDateKey(archiveRequest.week, -2), archiveRequest.timeZone).toISOString(),
+    end: zonedStartOfDay(addDaysToDateKey(archiveRequest.week, 9), archiveRequest.timeZone).toISOString()
+  };
+  const archiveScope = archive && {
+    capturedNow, overlappingFrom: archive.start, startedBefore: archive.end, limit: 600
+  };
   const [
     user,
     workspaces,
@@ -476,7 +488,7 @@ export async function getBootstrapData(
     () => getPlaces(session),
     () => getLearnedPlaces(session),
     () => options.mobileView ? [] : getAutomationRules(session),
-    () => getBootstrapEntryLists(session, entryScopes),
+    () => getBootstrapEntryLists(session, { ...entryScopes, archive: archiveScope }),
     () => getActiveEntry(session),
     () => getReviewItems(session),
     () => options.mobileView ? [] : getActivityEvents(session),
@@ -533,6 +545,7 @@ export async function getBootstrapData(
     automationRules,
     entries: grouped(entries),
     historyEntries: grouped(historyEntries),
+    ...(archive && { calendarArchive: archive }),
     dayEntries: grouped(dayEntries),
     weekEntries: grouped(weekEntries),
     activeEntry,
@@ -1188,17 +1201,19 @@ export function buildTimeEntriesQuery(
   return { text: `select ${timeEntryFields} ${timeEntryJoins} ${scope.text}`, values: scope.values };
 }
 
-const bootstrapEntryListBits = { recent: 1, history: 2, day: 4, week: 8 } as const;
+const bootstrapEntryListBits = { recent: 1, history: 2, day: 4, week: 8, archive: 16 } as const;
 type BootstrapEntryList = keyof typeof bootstrapEntryListBits;
 const bootstrapEntryListNames = Object.keys(bootstrapEntryListBits) as BootstrapEntryList[];
+type BootstrapEntryScopes = ReturnType<typeof bootstrapEntryScopes> & { archive?: TimeEntryQueryOptions };
 
 export function buildBootstrapTimeEntriesQuery(
   session: RequestSession,
-  scopes: ReturnType<typeof bootstrapEntryScopes>
+  scopes: BootstrapEntryScopes
 ) {
   const values: Array<string | number> = [session.workspaceId, session.userId, scopes.recent.capturedNow];
-  const requested = bootstrapEntryListNames.map((name) => {
-    const scope = timeEntryQueryScope(session, scopes[name], true);
+  const listNames = bootstrapEntryListNames.filter((name) => scopes[name]);
+  const requested = listNames.map((name) => {
+    const scope = timeEntryQueryScope(session, scopes[name]!, true);
     const offset = values.length - 3;
     values.push(...scope.values.slice(3));
     const bounds = scope.text.replace(/\$(\d+)/g, (parameter, index: string) =>
@@ -1206,7 +1221,7 @@ export function buildBootstrapTimeEntriesQuery(
     );
     return `array(select te.id from time_entries te ${bounds}) as ${name}`;
   });
-  const memberships = bootstrapEntryListNames.map((name) =>
+  const memberships = listNames.map((name) =>
     `select unnest(${name}) as id, ${bootstrapEntryListBits[name]} as list_bit from requested`
   );
   // Scope and cap each list first. The expensive entry projection runs once per union member
@@ -1225,14 +1240,16 @@ export function buildBootstrapTimeEntriesQuery(
   };
 }
 
-async function getBootstrapEntryLists(session: RequestSession, scopes: ReturnType<typeof bootstrapEntryScopes>) {
+async function getBootstrapEntryLists(session: RequestSession, scopes: BootstrapEntryScopes) {
   const statement = buildBootstrapTimeEntriesQuery(session, scopes);
   const { rows } = await query<TimeEntryRow & { lists: number }>(statement.text, statement.values);
-  const lists: Record<BootstrapEntryList, TimeEntryRow[]> = { recent: [], history: [], day: [], week: [] };
+  const lists = { recent: [] as TimeEntryRow[], history: [] as TimeEntryRow[], day: [] as TimeEntryRow[], week: [] as TimeEntryRow[] };
+  const { recent, history, day, week, archive } = bootstrapEntryListBits;
   for (const { lists: membership, ...entry } of rows) {
-    for (const name of bootstrapEntryListNames) {
-      if (membership & bootstrapEntryListBits[name]) lists[name].push(entry);
-    }
+    if (membership & recent) lists.recent.push(entry);
+    if (membership & (history | archive)) lists.history.push(entry);
+    if (membership & day) lists.day.push(entry);
+    if (membership & week) lists.week.push(entry);
   }
   return lists;
 }

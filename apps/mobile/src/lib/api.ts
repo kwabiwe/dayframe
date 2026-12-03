@@ -317,6 +317,7 @@ export type MobileBootstrap = {
   tags?: MobileTag[];
   entries: MobileTimeEntry[];
   historyEntries?: MobileTimeEntry[];
+  calendarArchive?: { week: string; timeZone: string; start: string; end: string };
   dayEntries?: MobileTimeEntry[];
   weekEntries?: MobileTimeEntry[];
   places: Array<{
@@ -672,15 +673,29 @@ export async function fetchPlacesBootstrap(): Promise<MobilePlacesData> {
   return body;
 }
 
-export function fetchBootstrap(options: { date?: string; signal?: AbortSignal; deadlineAt?: number } = {}): Promise<MobileBootstrap> {
+type MobileBootstrapRequest = {
+  date?: string;
+  signal?: AbortSignal;
+  deadlineAt?: number;
+  calendarArchive?: Pick<NonNullable<MobileBootstrap["calendarArchive"]>, "week" | "timeZone">;
+};
+
+export function fetchBootstrap(options: MobileBootstrapRequest = {}): Promise<MobileBootstrap> {
   return withJsTask("bootstrap", () => fetchBootstrapNow(options));
 }
 
-async function fetchBootstrapNow(options: { date?: string; signal?: AbortSignal; deadlineAt?: number }): Promise<MobileBootstrap> {
+async function fetchBootstrapNow(options: MobileBootstrapRequest): Promise<MobileBootstrap> {
   const logoutAllowsResponse = captureBootstrapLogoutGuard();
   const requireLogoutAllowsResponse = () => { if (!logoutAllowsResponse()) throw new StaleMobileSessionResponseError(); };
   requireLogoutAllowsResponse();
-  const params = options.date ? `?date=${encodeURIComponent(options.date)}` : "";
+  const params = new URLSearchParams();
+  if (options.date) params.set("date", options.date);
+  if (options.calendarArchive) {
+    params.set("calendarWeek", options.calendarArchive.week);
+    params.set("calendarTz", options.calendarArchive.timeZone);
+  }
+  const encodedParams = params.toString();
+  const search = encodedParams ? `?${encodedParams}` : "";
   const sessionRead = await readAuthenticatedSessionSnapshot();
   if (sessionRead.status === "changed") {
     throw new StaleMobileSessionResponseError();
@@ -690,7 +705,7 @@ async function fetchBootstrapNow(options: { date?: string; signal?: AbortSignal;
     ? await readTimerCacheRevision(requestOwner).catch(() => 0)
     : 0;
   const { response, body } = await mobileJsonRequest<MobileBootstrap | null>(
-    `${DAYFRAME_API_BASE}/api/bootstrap${params}`,
+    `${DAYFRAME_API_BASE}/api/bootstrap${search}`,
     {
       signal: options.signal,
       headers: {

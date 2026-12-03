@@ -7,6 +7,23 @@ import {
 
 const DAY_MS = 86_400_000;
 
+type EntryWindow = { from: number; until: number };
+
+function overlaps(windows: EntryWindow[], start: number, end: number) {
+  return windows.some(({ from, until }) => start < until && end > from);
+}
+
+function completedEntryWindows(data: MobileBootstrap) {
+  const range = data.dateRange;
+  const day = range ? [{ from: Date.parse(range.dayStart), until: Date.parse(range.dayEnd) }] : [];
+  const week = range ? [{ from: Date.parse(range.weekStart), until: Date.parse(range.weekEnd) }] : [];
+  const history = day.map(({ from, until }) => ({ from: from - 59 * DAY_MS, until }));
+  if (data.calendarArchive) {
+    history.push({ from: Date.parse(data.calendarArchive.start), until: Date.parse(data.calendarArchive.end) });
+  }
+  return { day, week, history };
+}
+
 export function projectCompletedEntryCopy(
   data: MobileBootstrap,
   entryId: string,
@@ -72,26 +89,21 @@ export function projectCompletedEntryCopy(
     locationGroup: undefined,
     automaticMoveEventId: undefined
   };
-  const range = projected.dateRange;
-  function inRange(entries: MobileTimeEntry[] | undefined, from?: number, until?: number) {
+  const windows = completedEntryWindows(projected);
+  function inRange(entries: MobileTimeEntry[] | undefined, scope: EntryWindow[]) {
     if (!entries) return entries;
-    const containsCopy = from !== undefined && until !== undefined
-      ? copyStart < until && copyEnd > from
-      : entries.some((candidate) => candidate.id === entryId);
-    const shortened = copy.action.kind === "split" && from !== undefined && copyStart <= from
+    const containsCopy = scope.length ? overlaps(scope, copyStart, copyEnd) : entries.some((candidate) => candidate.id === entryId);
+    const shortened = copy.action.kind === "split" && scope.length && !overlaps(scope, startMs, copyStart)
       ? entries.filter((candidate) => candidate.id !== entryId)
       : entries;
     return containsCopy && !removedOnServer ? insertCompletedEntry(shortened, entry) : shortened;
   }
-
-  const dayStart = range ? Date.parse(range.dayStart) : undefined;
-  const dayEnd = range ? Date.parse(range.dayEnd) : undefined;
   return {
     ...projected,
     entries: removedOnServer ? projected.entries : insertCompletedEntry(projected.entries, entry),
-    historyEntries: inRange(projected.historyEntries, dayStart === undefined ? undefined : dayStart - 59 * DAY_MS, dayEnd),
-    dayEntries: inRange(projected.dayEntries, dayStart, dayEnd),
-    weekEntries: inRange(projected.weekEntries, range ? Date.parse(range.weekStart) : undefined, range ? Date.parse(range.weekEnd) : undefined)
+    historyEntries: inRange(projected.historyEntries, windows.history),
+    dayEntries: inRange(projected.dayEntries, windows.day),
+    weekEntries: inRange(projected.weekEntries, windows.week)
   };
 }
 
@@ -136,19 +148,17 @@ function insertCompletedEntry(entries: MobileTimeEntry[], entry: MobileTimeEntry
 }
 
 function restoreCompletedEntryRanges(data: MobileBootstrap, entry: MobileTimeEntry) {
-  const range = data.dateRange;
-  if (!range || !entry.stoppedAt) return data;
+  if (!entry.stoppedAt) return data;
   const start = Date.parse(entry.startedAt);
   const end = Date.parse(entry.stoppedAt);
-  const dayStart = Date.parse(range.dayStart);
-  const dayEnd = Date.parse(range.dayEnd);
-  const put = (items: MobileTimeEntry[] | undefined, from: number, until: number) =>
-    items && start < until && end > from ? insertCompletedEntry(items, entry) : items;
+  const windows = completedEntryWindows(data);
+  const put = (items: MobileTimeEntry[] | undefined, scope: EntryWindow[]) =>
+    items && overlaps(scope, start, end) ? insertCompletedEntry(items, entry) : items;
   return {
     ...data,
-    historyEntries: put(data.historyEntries, dayStart - 59 * DAY_MS, dayEnd),
-    dayEntries: put(data.dayEntries, dayStart, dayEnd),
-    weekEntries: put(data.weekEntries, Date.parse(range.weekStart), Date.parse(range.weekEnd))
+    historyEntries: put(data.historyEntries, windows.history),
+    dayEntries: put(data.dayEntries, windows.day),
+    weekEntries: put(data.weekEntries, windows.week)
   };
 }
 
@@ -177,7 +187,9 @@ export function rollbackRejectedCompletedCopy(
   if (!previousEnd) return next;
   next = optimisticPatchTimeEntry(next, entryId, { stoppedAt: previousEnd }) ?? next;
   next = setPendingCompletedCopy(next, entryId, false);
-  if (scopedBaseline && matchingSaved && data.dateRange?.selectedDate === scopedBaseline.dateRange?.selectedDate) {
+  if (scopedBaseline && matchingSaved && data.dateRange?.selectedDate === scopedBaseline.dateRange?.selectedDate &&
+      data.calendarArchive?.start === scopedBaseline.calendarArchive?.start &&
+      data.calendarArchive?.end === scopedBaseline.calendarArchive?.end) {
     // A split exactly at a day boundary can remove the first half from that day's collection.
     const restored = mobileTimeEntryById(next, entryId);
     const preserveNewDrafts = (items: MobileTimeEntry[] | undefined) =>
@@ -190,7 +202,7 @@ export function rollbackRejectedCompletedCopy(
       weekEntries: preserveNewDrafts(scopedBaseline.weekEntries)
     }, [entryId]) ?? next;
   } else {
-    const restored = mobileTimeEntryById(next, entryId);
+    const restored = mobileTimeEntryById(next, entryId) ?? matchingSaved;
     if (restored) next = restoreCompletedEntryRanges(next, restored);
   }
   return next;

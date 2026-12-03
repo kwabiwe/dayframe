@@ -202,7 +202,8 @@ function projectAcknowledgedChange(bootstrap: MobileBootstrap, effect: TimerCach
     entries: update(bootstrap.entries, inDay),
     dayEntries: bootstrap.dayEntries && update(bootstrap.dayEntries, inDay),
     weekEntries: bootstrap.weekEntries && update(bootstrap.weekEntries, inWeek),
-    historyEntries: bootstrap.historyEntries && update(bootstrap.historyEntries, inWeek)
+    historyEntries: bootstrap.historyEntries && update(bootstrap.historyEntries,
+      inWeek || Boolean(bootstrap.calendarArchive && overlaps(bootstrap.calendarArchive.start, bootstrap.calendarArchive.end)))
   };
 }
 
