@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { bundledStations, distanceMeters, LOCATION_ENGINE_V2_CONFIG as config, nearestStation } from "@dayframe/shared";
 import type { RequestSession } from "../session";
+import { LOCATION_REPLAY_SCALABILITY_PROFILE } from "./location-replay-batching";
 
 // Run with DAYFRAME_BROAD_READINGS_TEST_DATABASE_URL pointing at a disposable local *_test database
 // (base or ordered schema). Synthetic ids; positions between two bundled Underground stations (public data, read
@@ -84,16 +85,26 @@ describeWithDatabase("broad readings across ingest and replay on disposable Post
     }
   }
 
-  async function legModes(deviceId: string) {
+  async function replay(deviceId: string) {
     const { replayLocationEvidence } = await import("./location-replay-service");
     const client = await database!.connect();
     try {
       await client.query("begin");
-      await replayLocationEvidence(client, session, { deviceId, algorithmVersion: config.algorithmVersion, processingAt: at(200) });
+      await replayLocationEvidence(client, session, {
+        deviceId, algorithmVersion: config.algorithmVersion, processingAt: at(200),
+        persistenceProfile: LOCATION_REPLAY_SCALABILITY_PROFILE
+      });
       await client.query("commit");
+    } catch (error) {
+      await client.query("rollback");
+      throw error;
     } finally {
       client.release();
     }
+  }
+
+  async function legModes(deviceId: string) {
+    await replay(deviceId);
     const trips = await database!.query<{ legs: Array<{ mode: string; unobserved?: boolean }> | null }>(
       `select metadata -> 'legs' as legs from commute_segments where workspace_id = $1 and device_id = $2 and status <> 'superseded'`,
       [workspaceId, deviceId]);
@@ -106,5 +117,33 @@ describeWithDatabase("broad readings across ingest and replay on disposable Post
     await seed("device-seen", true);
     expect(await legModes("device-quiet")).toEqual(["underground"]);
     expect(await legModes("device-seen")).toEqual([]);
+  }, 30_000);
+
+  it("preserves unchanged links and replaces only a changed segment's links", async () => {
+    const deviceId = "device-stable-lineage";
+    const db = database!;
+    await seed(deviceId, false);
+    await replay(deviceId);
+    const readLinks = async () => (await db.query<{ id: string; segment: string; evidence: string; position: number }>(
+      `select link.id, coalesce(link.stay_segment_id, link.commute_segment_id) as segment,
+              link.evidence_id as evidence, link.sequence_index as position
+       from location_segment_evidence link
+       join location_evidence evidence on evidence.id = link.evidence_id
+       where link.workspace_id = $1 and link.user_id = $2 and evidence.device_id = $3
+       order by segment, position, link.evidence_id`, [workspaceId, userId, deviceId]
+    )).rows;
+    const original = await readLinks();
+    const changed = original[0];
+    expect(changed).toBeDefined();
+    expect(original.some((row) => row.segment !== changed!.segment)).toBe(true);
+    await replay(deviceId);
+    expect(await readLinks()).toEqual(original);
+
+    await db.query("update location_segment_evidence set sequence_index = sequence_index + 1000 where id = $1", [changed!.id]);
+    await replay(deviceId);
+    const repaired = await readLinks();
+    expect(repaired.filter((row) => row.segment !== changed!.segment)).toEqual(original.filter((row) => row.segment !== changed!.segment));
+    expect(repaired.some((row) => row.id === changed!.id)).toBe(false);
+    expect(repaired.map(({ id, ...row }) => row)).toEqual(original.map(({ id, ...row }) => row));
   }, 30_000);
 });

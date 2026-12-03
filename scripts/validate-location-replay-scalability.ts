@@ -883,6 +883,9 @@ async function secondLineageBatchRollback() {
       onSyncTiming: (event) => setCaptureStage(seedCapture, event.stage)
     });
     await markMinimalProtectedHistory(owner);
+    // Make the synthetic lineage differ so this replay must reach both write batches.
+    await database.query(`update location_segment_evidence set sequence_index = sequence_index + 1000
+      where workspace_id = $1 and user_id = $2`, [owner.session.workspaceId, owner.session.userId]);
     const before = {
       counts: await counts(owner),
       logicalFingerprint: await logicalFingerprint(owner)

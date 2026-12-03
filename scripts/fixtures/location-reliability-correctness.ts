@@ -125,6 +125,9 @@ export async function verifyReliabilityCorrectness({database,owner,batch}:Fixtur
 }
 
 export async function verifyLineageRollback(database:pg.Pool,session:RequestSession,read:()=>Promise<unknown[]>,replayRequest:unknown) {
+  // A replay with unchanged lineage now skips writes. Give the rollback probe a real write to undo.
+  await database.query(`update location_segment_evidence set sequence_index = sequence_index + 1000
+    where workspace_id = $1 and user_id = $2`, [session.workspaceId, session.userId]);
   const before=await read();let lineageWrites=0;let executedWrite=false;
   const databasePool={connect:async()=>{
     const raw=await database.connect();

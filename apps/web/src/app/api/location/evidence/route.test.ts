@@ -19,8 +19,13 @@ vi.mock("@/lib/review-count", () => ({
   withReviewCount: (body: object, reviewCount?: number) => reviewCount === undefined ? body : { ...body, reviewCount }
 }));
 vi.mock("@/lib/ingest-auth", () => ({ resolveRequestSession: mocks.resolveRequestSession }));
+vi.mock("@/lib/sync-transaction", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/sync-transaction")>(),
+  withSyncTransaction: async (_operation: string, work: (scope: unknown) => Promise<unknown>) =>
+    work({ client: { query: mocks.query }, phase: vi.fn() })
+}));
 vi.mock("@/lib/db", () => ({
-  query: mocks.query,
+  pool: {},
   isLockNotAvailableError: (error: { code?: string }) => error?.code === "55P03",
   isStatementTimeoutError: (error: { code?: string }) => error?.code === "57014"
 }));
@@ -168,10 +173,22 @@ describe("POST /api/location/evidence", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store, max-age=0");
-    expect(mocks.query).toHaveBeenCalledWith(
+    expect(mocks.query).toHaveBeenNthCalledWith(1,
+      "select pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+      [session.workspaceId, session.userId]
+    );
+    expect(mocks.query).toHaveBeenNthCalledWith(2,
       expect.stringContaining("workspace_id = $1 and user_id = $2"),
       [session.workspaceId, session.userId]
     );
+    expect(await response.json()).toEqual({ ok: true, deletedEvidenceCount: 3 });
+  });
+
+  it("reports a busy purge without deleting evidence if the replay lock is held", async () => {
+    mocks.query.mockRejectedValueOnce({ code: "55P03" });
+    const response = await DELETE(new Request("https://dayframe.test/api/location/evidence", { method: "DELETE" }));
+    expect(response.status).toBe(503);
+    expect(mocks.query).toHaveBeenCalledTimes(1);
   });
 });
 
