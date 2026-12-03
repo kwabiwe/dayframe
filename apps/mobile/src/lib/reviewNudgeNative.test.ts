@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { installDayframeForegroundNotificationHandler } from "./reviewNudgeNative";
+import { installDayframeForegroundNotificationHandler, subscribeReviewNudgeOpens } from "./reviewNudgeNative";
 
-const notifications = vi.hoisted(() => ({ setNotificationHandler: vi.fn() }));
+const notifications = vi.hoisted(() => ({
+  setNotificationHandler: vi.fn(),
+  addNotificationResponseReceivedListener: vi.fn(),
+  getLastNotificationResponseAsync: vi.fn(),
+  clearLastNotificationResponseAsync: vi.fn()
+}));
 vi.mock("expo-notifications", () => notifications);
 vi.mock("react-native", () => ({ NativeModules: {} }));
 vi.mock("./config", () => ({ DAYFRAME_API_BASE: "https://test.invalid" }));
@@ -35,5 +40,30 @@ describe("Dayframe foreground notifications", () => {
       });
     }
     expect(isCurrentForgottenTimer.mock.calls).toEqual([["current-block"], ["finished-block"]]);
+  });
+});
+
+describe("notification taps", () => {
+  it("leaves an eight-hour alert to iOS and routes only the Review alert", async () => {
+    const timer = { notification: { request: {
+      content: { data: { kind: "forgotten-timer", entryId: "running-block" } },
+      trigger: { type: "push", payload: { kind: "forgotten-timer", entryId: "running-block" } }
+    } } };
+    notifications.getLastNotificationResponseAsync.mockResolvedValue(timer);
+    const remove = vi.fn();
+    notifications.addNotificationResponseReceivedListener.mockReturnValue({ remove });
+    const routeToReview = vi.fn();
+    const unsubscribe = subscribeReviewNudgeOpens(routeToReview);
+    const [handle] = notifications.addNotificationResponseReceivedListener.mock.lastCall!;
+    await Promise.resolve();
+
+    handle(timer);
+    expect(routeToReview).not.toHaveBeenCalled();
+    expect(notifications.clearLastNotificationResponseAsync).not.toHaveBeenCalled();
+
+    handle({ notification: { request: { content: { data: { kind: "review-nudge", accountKey: "current-account" } } } } });
+    expect(routeToReview).toHaveBeenCalledExactlyOnceWith("current-account");
+    unsubscribe();
+    expect(remove).toHaveBeenCalledOnce();
   });
 });

@@ -2,8 +2,6 @@ import { clearLocaleDateFormats, currentTimeZoneId, formatLocaleDate } from "@/l
 import { useAppForeground } from "@/lib/appForeground";
 import { KeepTodayAwake, useKeepTodayAwake } from "@/lib/deviceDisplay";
 import { buildWatchDisplay, useWatchTimer, watchStopTime } from "@/lib/watchTimer";
-import { FORGOTTEN_TIMER_AGE_MS, forgottenTimerAvailable, subscribeForgottenTimerOpens } from "@/lib/forgottenTimer";
-import { ForgottenTimerCard } from "@/components/today/ForgottenTimerCard";
 import { CalendarOverview, CalendarToolbar, type WideCalendarMode } from "@/components/calendar/CalendarOverview";
 import { dashboardPresentationLayout } from "@/lib/dashboardPresentationLayout";
 import { useDashboardClockTicks, useLiveTimeInFront } from "@/lib/dashboardClock";
@@ -1687,37 +1685,6 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   // another account lifetime, is dropped).
   const stopActiveTimerRef = useRef<() => Promise<boolean>>(async () => false);
   useShortcutStopHandoff(authState === "authenticated" && data !== null, () => stopActiveTimerRef.current());
-
-  const hasAuthenticatedTimerState = authState === "authenticated" && data !== null;
-  useEffect(() => {
-    if (!hasAuthenticatedTimerState || Platform.OS !== "ios") return;
-    let disposed = false;
-    let cleanup: (() => void) | undefined;
-    let pendingOpen: AbortController | undefined;
-    void subscribeForgottenTimerOpens((entryId) => {
-      const current = latestData.current;
-      if (disposed || !current) return;
-      const owner = timerStopOwner(current);
-      const generation = noticeSessionGeneration.current;
-      pendingOpen?.abort();
-      const request = new AbortController();
-      pendingOpen = request;
-      // A block started elsewhere may not exist in the phone's cached dashboard.
-      void forgottenTimerAvailable(owner, entryId, request.signal).then((available) => {
-        const latest = latestData.current;
-        if (!available || request.signal.aborted || disposed || !latest ||
-            authStateCurrent.current !== "authenticated" || noticeSessionGeneration.current !== generation ||
-            !sameTimerStopOwner(timerStopOwner(latest), owner)) return;
-        router.navigate("/(tabs)/today");
-        void loadRef.current({ silent: true });
-      }).catch(() => undefined);
-    }).then((remove) => { if (disposed) remove(); else cleanup = remove; }).catch(() => undefined);
-    return () => {
-      disposed = true;
-      pendingOpen?.abort();
-      cleanup?.();
-    };
-  }, [hasAuthenticatedTimerState]);
 
   useEffect(() => {
     const subscription = Linking.addEventListener("url", async ({ url }) => {
@@ -4450,8 +4417,6 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   function renderTodayTab(isFocused: boolean) {
     todayTabFocused.current = isFocused;
     const currentDate = new Date(now);
-    const overdue = data?.activeEntry && now - Date.parse(data.activeEntry.startedAt) >= FORGOTTEN_TIMER_AGE_MS
-      ? data.activeEntry : null;
     const renderRows = (section: (typeof todaySections)[number]) => (
       <TodayBlockRows
         activeTimerRunning={Boolean(displayedActiveEntry)}
@@ -4518,18 +4483,6 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
               </View>
 
               <TodayGoalFrame dateLabel={formatEyebrowDay(currentDate)} inline={splitToday} theme={theme} {...todayGoalFrame} />
-
-              {overdue && data ? <ForgottenTimerCard
-                key={`${data.workspace.id}:${data.user.id}:${overdue.id}`}
-                entryId={overdue.id}
-                startedAt={overdue.startedAt}
-                owner={timerStopOwner(data)}
-                visible={isFocused && appIsForeground}
-                refresh={() => { void load({ silent: true }); }}
-                reduceMotion={reduceMotion}
-                theme={theme}
-                clockFormat={clockFormat}
-              /> : null}
 
               <TodayTimerSurface
                 // While the Stop flight's ghost holds the block's place, the block is hidden; once Stop
