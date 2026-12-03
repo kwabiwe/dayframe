@@ -18,7 +18,10 @@ async function dispatch(request: Request) {
     return NextResponse.json({ error: "Invalid reminder block ID." }, { status: 400 });
   }
   try {
-    return NextResponse.json(await sendDueForgottenTimerReminders(entryId), {
+    const result = await sendDueForgottenTimerReminders(entryId);
+    return NextResponse.json(result, {
+      // Supabase Cron uses HEAD and only sees the status, so expose provider failures there.
+      status: request.method === "HEAD" && result.failed > 0 ? 502 : 200,
       headers: { "Cache-Control": "private, no-store" }
     });
   } catch {
