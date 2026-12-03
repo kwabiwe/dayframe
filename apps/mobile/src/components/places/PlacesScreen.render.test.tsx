@@ -51,7 +51,7 @@ const factories = vi.hoisted(() => ({
     return {
       AuthRequiredError,
       fetchArchivedPlaces: () => mocks.fetchArchivedPlaces(),
-      fetchBootstrap: () => mocks.fetchBootstrap(),
+      fetchPlacesBootstrap: () => mocks.fetchBootstrap(),
       fetchPlaceVisits: () => mocks.fetchPlaceVisits(),
       forgetLearnedPlace: vi.fn(),
       ignoreLearnedPlace: (id: string) => mocks.ignoreLearnedPlace(id),

@@ -10,6 +10,7 @@ const session = {
 const mocks = vi.hoisted(() => ({
   resolveRequestSession: vi.fn(),
   getBootstrapData: vi.fn(),
+  getPlacesBootstrap: vi.fn(),
   scheduleLiveActivityRetry: vi.fn()
 }));
 
@@ -18,7 +19,8 @@ vi.mock("@/lib/ingest-auth", () => ({
 }));
 
 vi.mock("@/lib/queries", () => ({
-  getBootstrapData: mocks.getBootstrapData
+  getBootstrapData: mocks.getBootstrapData,
+  getPlacesBootstrap: mocks.getPlacesBootstrap
 }));
 
 vi.mock("@/lib/live-activity-post-response", () => ({
@@ -58,6 +60,26 @@ describe("/api/bootstrap", () => {
         }
       ]
     });
+  });
+
+  it("skips timeline reads and timer push work for the places scope", async () => {
+    const data = {
+      user: { id: session.userId },
+      workspace: { id: session.workspaceId },
+      places: [],
+      categories: [],
+      learnedPlaces: []
+    };
+    mocks.getPlacesBootstrap.mockResolvedValue(data);
+
+    const response = await GET(new Request("https://dayframe.test/api/bootstrap?scope=places"));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual(data);
+    expect(mocks.getPlacesBootstrap).toHaveBeenCalledWith(session);
+    expect(mocks.getBootstrapData).not.toHaveBeenCalled();
+    expect(mocks.scheduleLiveActivityRetry).not.toHaveBeenCalled();
   });
 
   it("includes place default activity descriptions in bootstrap places", async () => {

@@ -634,6 +634,44 @@ type ApiJsonRead<T> =
   | { ok: true; payload: T }
   | { ok: false; message: string };
 
+export type MobilePlacesData = Pick<MobileBootstrap, "places" | "learnedPlaces" | "categories"> & {
+  user: Pick<MobileBootstrap["user"], "id">;
+  workspace: Pick<MobileBootstrap["workspace"], "id">;
+};
+
+export async function fetchPlacesBootstrap(): Promise<MobilePlacesData> {
+  const logoutAllowsResponse = captureBootstrapLogoutGuard();
+  const session = await readAuthenticatedSessionSnapshot();
+  if (!logoutAllowsResponse() || session.status === "changed") throw new StaleMobileSessionResponseError();
+  if (session.status !== "authenticated") throw new AuthRequiredError();
+  const { snapshot } = session;
+  // Older locally stored credentials bind an owner through the existing full bootstrap.
+  if (!snapshot.owner) return fetchBootstrap();
+  const { response, body } = await mobileJsonRequest<MobilePlacesData | null>(
+    `${DAYFRAME_API_BASE}/api/bootstrap?scope=places`,
+    { headers: { Authorization: `Bearer ${snapshot.token}` }, cache: "no-store" },
+    {
+      timeoutMilliseconds: MOBILE_OPENING_REQUEST_TIMEOUT_MS,
+      isCurrent: () => logoutAllowsResponse() && isAuthenticatedSessionSnapshotCurrent(snapshot),
+      validate: (payload, reply) => {
+        if (!reply.ok) return null;
+        const data = payload as MobilePlacesData | null;
+        if (!data || !mobileAccountOwnersEqual(snapshot.owner, {
+          userId: data.user?.id, workspaceId: data.workspace?.id
+        }) || !Array.isArray(data.places) || !Array.isArray(data.categories)) {
+          throw new InvalidMobileAcknowledgementError();
+        }
+        return data;
+      },
+      timeoutMessage: "Dayframe is taking too long to load places."
+    }
+  );
+  if (response.status === 401) throw new AuthRequiredError();
+  if (!response.ok) throw new MobileHttpResponseError(response.status, "Unable to load places");
+  if (!body) throw new InvalidMobileAcknowledgementError();
+  return body;
+}
+
 export function fetchBootstrap(options: { date?: string; signal?: AbortSignal; deadlineAt?: number } = {}): Promise<MobileBootstrap> {
   return withJsTask("bootstrap", () => fetchBootstrapNow(options));
 }

@@ -32,10 +32,10 @@ import {
   AuthRequiredError,
   createPlace,
   deletePlace,
-  fetchBootstrap,
+  fetchPlacesBootstrap,
   setPlaceArchived,
   updatePlace,
-  type MobileBootstrap,
+  type MobilePlacesData,
   type MobileLearnedPlace,
   type MobilePlace
 } from "@/lib/api";
@@ -123,7 +123,7 @@ export default function PlaceEditorScreen() {
   const { styles, theme } = useMobileTheme();
   const confirmSheet = useBlocksConfirm();
   const provider = useMemo(() => createNativePlaceSearchProvider(), []);
-  const [data, setData] = useState<MobileBootstrap | null>(null);
+  const [data, setData] = useState<MobilePlacesData | null>(null);
   const [loadedEntity, setLoadedEntity] = useState<MobilePlace | MobileLearnedPlace | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -174,7 +174,7 @@ export default function PlaceEditorScreen() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const bootstrap = await fetchBootstrap();
+      const bootstrap = await fetchPlacesBootstrap();
       setData(bootstrap);
       let existingCoordinate: { latitude: number; longitude: number } | null = null;
       if (mode === "edit") {
@@ -440,9 +440,9 @@ export default function PlaceEditorScreen() {
   /** Best effort after an accepted change: a fresh read, else this editor's own snapshot. */
   /** Returns false when the read found the session signed out (the editor goes to sign-in). */
   async function refreshGeofencesAfterChange(fallbackPlaces: MobilePlace[]) {
-    let refreshed: MobileBootstrap | null = null;
+    let refreshed: MobilePlacesData | null = null;
     try {
-      refreshed = await fetchBootstrap();
+      refreshed = await fetchPlacesBootstrap();
     } catch (error) {
       if (error instanceof AuthRequiredError) {
         // The change was accepted; the session ended after it. Save/Delete stay locked.

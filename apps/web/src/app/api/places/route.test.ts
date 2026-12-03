@@ -9,7 +9,7 @@ const session = {
 
 const mocks = vi.hoisted(() => ({
   resolveRequestSession: vi.fn(),
-  getBootstrapData: vi.fn(),
+  getPlaces: vi.fn(),
   createPlace: vi.fn(),
   createPlaceFromLearnedPlace: vi.fn(),
   updatePlace: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock("@/lib/ingest-auth", () => ({
 }));
 
 vi.mock("@/lib/queries", () => ({
-  getBootstrapData: mocks.getBootstrapData
+  getPlaces: mocks.getPlaces
 }));
 
 vi.mock("@/lib/event-service", async (importOriginal) => ({
@@ -39,9 +39,7 @@ describe("/api/places", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.resolveRequestSession.mockResolvedValue(session);
-    mocks.getBootstrapData.mockResolvedValue({
-      places: [placeRow()]
-    });
+    mocks.getPlaces.mockResolvedValue([placeRow()]);
     mocks.createPlace.mockResolvedValue(placeRow());
     mocks.createPlaceFromLearnedPlace.mockResolvedValue(placeRow());
     mocks.updatePlace.mockResolvedValue({ ...placeRow(), name: "Gym" });
@@ -55,7 +53,7 @@ describe("/api/places", () => {
     expect(response.status).toBe(200);
     expect(payload.places).toHaveLength(1);
     expect(payload.places[0].defaultActivityDescription).toBe("School drop-off/pickup");
-    expect(mocks.getBootstrapData).toHaveBeenCalledWith(session, { timeZone: null });
+    expect(mocks.getPlaces).toHaveBeenCalledWith(session);
   });
 
   it("creates a category-first current-location place without auto-start", async () => {

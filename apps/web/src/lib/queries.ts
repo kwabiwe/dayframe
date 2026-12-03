@@ -560,6 +560,21 @@ export async function getBootstrapData(
   };
 }
 
+export async function getPlacesBootstrap(session: RequestSession) {
+  const [places, categories, learnedPlaces] = await runBootstrapReads([
+    () => getPlaces(session),
+    () => getCategories(session),
+    () => getLearnedPlaces(session)
+  ] as const);
+  return {
+    user: { id: session.userId },
+    workspace: { id: session.workspaceId },
+    places,
+    categories,
+    learnedPlaces
+  };
+}
+
 export async function getNormalizationContext(
   session: RequestSession = getDevSession(),
   execute?: typeof query
@@ -780,7 +795,7 @@ export async function getTags(session: RequestSession) {
   return result.rows;
 }
 
-async function getPlaces(session: RequestSession, execute: typeof query = query) {
+export async function getPlaces(session: RequestSession, execute: typeof query = query) {
   try {
     const result = await execute<PlaceRow>(
       `select pl.id,
