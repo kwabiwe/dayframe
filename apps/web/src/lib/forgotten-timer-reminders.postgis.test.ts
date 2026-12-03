@@ -150,19 +150,35 @@ describe.runIf(process.env.DAYFRAME_RUN_FORGOTTEN_TIMER_DB_TEST === "1" && Boole
 
       const send = vi.fn(async () => ({ ok: true, status: 200, body: "", retryAfter: null, apnsId: null }));
       const prepare = vi.spyOn(reminderTransport, "prepareForgottenTimerAlert").mockReturnValue(send);
+      const schedulerSecret = randomUUID();
       vi.stubEnv("CRON_SECRET", cronSecret);
+      vi.stubEnv("DAYFRAME_FORGOTTEN_TIMER_CRON_SECRET", schedulerSecret);
       const url = "http://localhost/api/cron/forgotten-timers";
-      const run = () => runReminderSweep(new Request(url, { headers: { authorization: `Bearer ${cronSecret}` } }));
+      const run = (entryId?: string) => runReminderSweep(new Request(entryId ? `${url}?entryId=${entryId}` : url, {
+        headers: { authorization: `Bearer ${entryId ? schedulerSecret : cronSecret}` }
+      }));
       try {
         expect((await runReminderSweep(new Request(url))).status).toBe(401);
+        expect((await run("invalid")).status).toBe(400);
         expect(await (await run()).json()).toEqual({ delivered: 0, failed: 0 });
+        vi.stubEnv("VERCEL_ENV", "preview");
+        expect((await run()).status).toBe(400);
+        expect(await (await run(current)).json()).toEqual({ delivered: 0, failed: 0 });
         expect(prepare).not.toHaveBeenCalled();
 
         await pool.query("update time_entries set started_at = statement_timestamp() - interval '8 hours' where id = $1", [current]);
-        expect(await (await run()).json()).toEqual({ delivered: 1, failed: 0 });
-        expect(await (await run()).json()).toEqual({ delivered: 0, failed: 0 });
+        const due = () => pool.query(
+          "select entry_id from dayframe_sync.due_forgotten_timer_reminders where user_id = $1", [owner.userId]
+        );
+        expect((await due()).rows).toEqual([{ entry_id: current }]);
+        expect(await (await run(stopped)).json()).toEqual({ delivered: 0, failed: 0 });
+        expect(await (await run(current)).json()).toEqual({ delivered: 1, failed: 0 });
+        expect(await (await run(current)).json()).toEqual({ delivered: 0, failed: 0 });
+        expect((await due()).rows).toEqual([]);
         expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ ...device, entryId: current }));
         expect(send).toHaveBeenCalledTimes(1);
+        const timer = await pool.query("select stopped_at from time_entries where id = $1", [current]);
+        expect(timer.rows).toEqual([{ stopped_at: null }]);
       } finally {
         vi.unstubAllEnvs();
         prepare.mockRestore();
