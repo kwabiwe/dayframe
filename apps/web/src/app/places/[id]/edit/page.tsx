@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { PlaceEditorPage } from "@/components/PlaceEditorPage";
 import { PlaceEditor } from "@/components/PlaceEditor";
 import { resolvePageSession } from "@/lib/auth/server";
+import { savedPlaceVisitsOnlyEnabled } from "@/lib/location/location-rollout";
 import { getPlacesBootstrap } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export default async function EditPlacePage({
         mode="edit"
         place={place}
         places={data.places}
-        savedPlaceVisitsOnly={process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY === "1"}
+        savedPlaceVisitsOnly={savedPlaceVisitsOnlyEnabled()}
       />
     </PlaceEditorPage>
   );

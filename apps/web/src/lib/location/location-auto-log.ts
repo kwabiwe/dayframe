@@ -11,6 +11,18 @@ import type { RequestSession } from "../session";
  */
 export const LOCATION_AUTO_LOG_SOURCE = "location_auto_log";
 
+/** The two visit pipelines store opposite boundaries in occurred_at. */
+export function automaticSavedVisitOverlapSql(alias: string, start: string, stop: string) {
+  return `(${alias}.review_status = 'confirmed' and case
+    when ${alias}.source in ('geofence_specific', 'geofence_broad')
+      and ${alias}.event_type = 'geofence_exit' and ${alias}.raw_payload ->> 'serverSavedPlaceAutoLog' = 'true'
+    then ${alias}.occurred_at > ${start} and (${alias}.raw_payload ->> 'startedAt')::timestamptz < ${stop}
+    when ${alias}.source = 'location_learning' and ${alias}.event_type in ('geofence_exit', 'learned_place_visit')
+      and ${alias}.raw_payload ->> 'semanticDisposition' in ('auto_logged', 'auto_confirmed')
+    then ${alias}.occurred_at < ${stop} and (${alias}.raw_payload ->> 'stoppedAt')::timestamptz > ${start}
+    else false end)`;
+}
+
 /**
  * Raw-payload key on a stay's event when replay retired the visit it auto-logged: the event is
  * ignored meanwhile, and if the same stay returns, emission offers it again as a new visit.

@@ -18,7 +18,7 @@ import { chooseAutoLoggedMoves, logTripsAutomatically, moveEndsKnown, movesBlock
 import { reopenSupersededReviews } from "./location-review-supersession";
 import { healthCoveredMoves, retireCoveredCandidateCards } from "./health-coverage";
 import {
-  AUTO_LOG_SUPERSEDED_PAYLOAD_KEY, LOCATION_AUTO_LOG_SOURCE, type AutoLogOrphan, type AutoLogReconciliation
+  AUTO_LOG_SUPERSEDED_PAYLOAD_KEY, LOCATION_AUTO_LOG_SOURCE, automaticSavedVisitOverlapSql, type AutoLogOrphan, type AutoLogReconciliation
 } from "./location-auto-log";
 
 // Bounded row sets, including reads. All work uses the caller's owner-locked transaction.
@@ -698,9 +698,8 @@ async function chooseAutoLoggedVisits(
          when exists (
            select 1 from activity_events ae
            where ae.workspace_id = $1 and ae.user_id = $2 and ae.suggested_place_id = r.place_id
-             and ae.review_status = 'confirmed' and ae.raw_payload ->> 'semanticDisposition' = 'auto_logged'
-             and ae.client_event_id <> r.client_event_id
-             and ae.occurred_at < r.stopped_at and (ae.raw_payload ->> 'stoppedAt')::timestamptz > r.started_at) then 'logged'
+             and ae.client_event_id is distinct from r.client_event_id
+             and ${automaticSavedVisitOverlapSql("ae", "r.started_at", "r.stopped_at")}) then 'logged'
          when r.offered_here then 'offered'
          -- Offered in Review before under another segment ID (its stay was replaced): stays a card
          -- whatever became of that card (Codex r1 on #435).

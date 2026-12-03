@@ -5,14 +5,14 @@ import { isMissingRequiredColumnError } from "@/lib/db";
 import { resolveRequestSession } from "@/lib/ingest-auth";
 import { getBootstrapData, getPlacesBootstrap } from "@/lib/queries";
 import { viewerTimeZoneIfSentForRequest } from "@/lib/viewer-time-zone-server";
-import { getServerLocationRolloutMode } from "@/lib/location/location-rollout";
+import { getServerLocationRolloutMode, savedPlaceVisitsOnlyEnabled } from "@/lib/location/location-rollout";
 import { scheduleLiveActivityRetry } from "@/lib/live-activity-post-response";
 
 export async function GET(request: Request) {
   try {
     const session = await resolveRequestSession(request);
     const url = new URL(request.url);
-    const savedPlaceVisitsOnly = process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY === "1";
+    const savedPlaceVisitsOnly = savedPlaceVisitsOnlyEnabled();
     if (url.searchParams.get("scope") === "places") {
       return NextResponse.json({ ...await getPlacesBootstrap(session), savedPlaceVisitsOnly }, {
         headers: { "Cache-Control": "private, no-store" }
