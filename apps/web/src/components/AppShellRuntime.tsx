@@ -604,8 +604,9 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       }
     } catch { /* Window isolation and private browsing can disable coordination. */ }
     const pollOwner = () => {
-      const current = dataRef.current;
-      return current ? webTimerPollOwner(current.workspace.id, current.user.id) : null;
+      const workspaceId = dataRef.current?.workspace?.id;
+      const userId = dataRef.current?.user?.id;
+      return workspaceId && userId ? webTimerPollOwner(workspaceId, userId) : null;
     };
 
     const hidden = () => document.visibilityState === "hidden";
@@ -633,7 +634,8 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     };
 
     if (channel) channel.onmessage = ({ data }: MessageEvent<ScopedFingerprint>) => {
-      if (cancelled || hidden() || data?.pollOwner !== pollOwner() ||
+      const owner = pollOwner();
+      if (cancelled || hidden() || !owner || data?.pollOwner !== owner ||
         typeof data.serverNow !== "string" ||
         (data.activeEntryId !== null && typeof data.activeEntryId !== "string")) return;
       peer = { state: data, receivedAt: Date.now() };
