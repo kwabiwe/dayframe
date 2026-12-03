@@ -71,19 +71,15 @@ export async function unregisterForgottenTimerDevice(session: RequestSession, se
   );
 }
 
-export async function sendDueForgottenTimerReminders() {
+export async function sendDueForgottenTimerReminders(entryId: string | null = null) {
   const due = await query<RegisteredTimer>(
-    `select e.id as "entryId", d.workspace_id as "workspaceId", d.user_id as "userId",
-            d.session_id as "sessionId", d.token, d.environment
-     from public.time_entries e
-     join dayframe_sync.forgotten_timer_devices d
-       on d.workspace_id = e.workspace_id and d.user_id = e.user_id
-     join public.auth_sessions s on s.id = d.session_id and s.workspace_id = d.workspace_id and s.user_id = d.user_id
-     where e.stopped_at is null and e.started_at <= statement_timestamp() - interval '8 hours'
-       and s.revoked_at is null and s.expires_at > statement_timestamp()
-       and not exists (select 1 from dayframe_sync.forgotten_timer_reminders r where r.entry_id = e.id)
-     order by e.started_at, e.id
-     limit 32`
+    `select entry_id as "entryId", workspace_id as "workspaceId", user_id as "userId",
+            session_id as "sessionId", token, environment
+     from dayframe_sync.due_forgotten_timer_reminders
+     where $1::uuid is null or entry_id = $1
+     order by started_at, entry_id
+     limit 32`,
+    [entryId]
   );
 
   let delivered = 0;

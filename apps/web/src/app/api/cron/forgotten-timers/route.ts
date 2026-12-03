@@ -4,12 +4,21 @@ import { sendDueForgottenTimerReminders } from "@/lib/forgotten-timer-devices";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+  const authorization = request.headers.get("authorization");
+  const secrets = [process.env.CRON_SECRET, process.env.DAYFRAME_FORGOTTEN_TIMER_CRON_SECRET];
+  if (!secrets.some((secret) => secret && authorization === `Bearer ${secret}`)) {
     return new NextResponse(null, { status: 401 });
   }
+  const entryId = new URL(request.url).searchParams.get("entryId");
+  const staging = process.env.VERCEL_ENV === "preview" || process.env.NEXT_PUBLIC_DAYFRAME_DEPLOYMENT_ENV === "staging";
+  if (staging && entryId === null) {
+    return NextResponse.json({ error: "A test entry ID is required in Staging." }, { status: 400 });
+  }
+  if (entryId !== null && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(entryId)) {
+    return NextResponse.json({ error: "Invalid reminder entry ID." }, { status: 400 });
+  }
   try {
-    return NextResponse.json(await sendDueForgottenTimerReminders(), {
+    return NextResponse.json(await sendDueForgottenTimerReminders(entryId), {
       headers: { "Cache-Control": "private, no-store" }
     });
   } catch {
