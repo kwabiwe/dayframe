@@ -3,12 +3,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { test } from "vitest";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("./ignore-unaffected-build.mjs", import.meta.url));
 
-test("compares the entire range from the last successful deployment", () => {
+test("compares the entire range from the last successful deployment", { timeout: 15_000 }, () => {
   const cwd = mkdtempSync(join(tmpdir(), "dayframe-vercel-ignore-"));
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const commit = (path) => {
