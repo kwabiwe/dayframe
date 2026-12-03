@@ -199,15 +199,15 @@ the existing Vercel job can keep using its `CRON_SECRET`.
 Install the replacement schedule after Staging verification and owner approval
 for production. Keep the origin and dedicated bearer in each project's Vault
 as `dayframe_forgotten_timer_cron_origin` and
-`dayframe_forgotten_timer_cron_bearer`. Confirm the `net` schema is outside
-the Data API and only trusted database roles can read queued request headers.
-The hosted job calls
-`dayframe_sync.request_forgotten_timer_sweep()` every minute in production.
+`dayframe_forgotten_timer_cron_bearer`. The trigger uses a direct,
+certificate-verified HTTPS request with a 15-second timeout and keeps its
+Authorization header out of database queues. The hosted job calls
+`dayframe_sync.dispatch_due_forgotten_timer_reminders()` every minute in production.
 A deliberate Staging job passes the disposable entry UUID and points at the
 exact Preview. Remove that job and its fixture after testing.
 
-Check that an idle or under-eight-hour sweep queues no HTTP request. For a
-due timer, verify the returned `pg_net` request's response and the delivery
+Check that an idle or under-eight-hour sweep makes no HTTP request. For a
+due timer, verify the returned HTTP status and the delivery
 receipt. Verify stop-before-due and duplicate calls, and confirm the timer
 keeps recording until the person acts. Retire Vercel's minute job only after
 the replacement passes these checks. To roll back, restore the Vercel schedule

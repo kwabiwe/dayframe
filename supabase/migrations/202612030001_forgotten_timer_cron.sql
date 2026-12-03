@@ -23,22 +23,26 @@ where e.stopped_at is null
 revoke all on dayframe_sync.due_forgotten_timer_reminders from public;
 revoke all on dayframe_sync.due_forgotten_timer_reminders from anon, authenticated, service_role;
 
-create extension if not exists pg_net with schema extensions;
-
--- The async queue holds request headers until the worker consumes them.
-revoke select on net.http_request_queue from public, anon, authenticated, service_role;
+-- The hosted pg_net queue grants PUBLIC access to enqueued headers. Use a
+-- bounded direct HTTPS call so the Vault credential never enters a queue.
+create extension if not exists http with schema extensions;
 
 -- Install the job separately after checking the dispatcher and configuring this project's Vault.
 -- Passing a disposable entry ID lets a deliberate Preview test avoid sweeping other owners.
-create or replace function dayframe_sync.request_forgotten_timer_sweep(p_entry_id uuid default null)
-returns bigint
+create or replace function dayframe_sync.dispatch_due_forgotten_timer_reminders(p_entry_id uuid default null)
+returns integer
 language plpgsql
 security invoker
 set search_path = ''
+set http.curlopt_connecttimeout_ms = '2000'
+set http.curlopt_timeout_ms = '15000'
+set http.curlopt_ssl_verifypeer = '1'
+set http.curlopt_ssl_verifyhost = '2'
 as $$
 declare
   target text;
   bearer text;
+  response_status integer;
 begin
   if not exists (
     select 1 from dayframe_sync.due_forgotten_timer_reminders r
@@ -58,15 +62,22 @@ begin
     raise exception 'Forgotten-timer cron Vault configuration is invalid';
   end if;
 
-  return net.http_get(
-    url := target || '/api/cron/forgotten-timers',
-    params := case when p_entry_id is null then '{}'::jsonb
-      else jsonb_build_object('entryId', p_entry_id) end,
-    headers := jsonb_build_object('Authorization', 'Bearer ' || bearer),
-    timeout_milliseconds := 30000
-  );
+  select response.status into response_status
+  from extensions.http((
+    'GET',
+    target || '/api/cron/forgotten-timers'
+      || case when p_entry_id is null then '' else '?entryId=' || p_entry_id::text end,
+    array[extensions.http_header('Authorization', 'Bearer ' || bearer)],
+    null,
+    null
+  )::extensions.http_request) as response;
+
+  if response_status not between 200 and 299 then
+    raise exception 'Forgotten-timer dispatcher returned HTTP %', response_status;
+  end if;
+  return response_status;
 end;
 $$;
 
-revoke all on function dayframe_sync.request_forgotten_timer_sweep(uuid)
+revoke all on function dayframe_sync.dispatch_due_forgotten_timer_reminders(uuid)
   from public, anon, authenticated, service_role;
