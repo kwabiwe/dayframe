@@ -301,7 +301,7 @@ export type BootstrapData = {
   categoryUsage: CategoryUsageRank[];
   taskSuggestions: RecentActivitySuggestion[];
   /**
-   * Web-only: the bounded pool a typed Description searches (most recent distinct variants from
+   * The bounded pool a typed Description searches (most recent distinct variants from
    * the last 26 weeks). `taskSuggestions` stays the compact contextual top 6 for the empty field
    * and for older clients; optional so a cached bootstrap from before the field still reads.
    */
@@ -480,18 +480,18 @@ export async function getBootstrapData(
   ] = await runBootstrapReads([
     () => getUser(session),
     () => getWorkspaces(session),
-    () => options.mobileView ? [] : getClients(session),
+    async () => options.mobileView ? [] : getClients(session),
     () => getCategories(session),
     () => getGoalExcludedCategoryIds(session),
-    () => getProjects(session),
+    async () => options.mobileView ? [] : getProjects(session),
     () => getTags(session),
     () => getPlaces(session),
     () => getLearnedPlaces(session),
-    () => options.mobileView ? [] : getAutomationRules(session),
+    async () => options.mobileView ? [] : getAutomationRules(session),
     () => getBootstrapEntryLists(session, { ...entryScopes, archive: archiveScope }),
     () => getActiveEntry(session),
     () => getReviewItems(session),
-    () => options.mobileView ? [] : getActivityEvents(session),
+    async () => options.mobileView ? [] : getActivityEvents(session),
     () => getCategoryUsageRanks(session),
     () => getTaskSuggestionSets(session),
     () => getDashboardStats(session, dateRange, capturedNow),
@@ -562,8 +562,8 @@ export async function getBootstrapData(
       weekAdditionalOverlapSeconds: weekCoverage.additionalOverlapSeconds,
       ...(reviewOutingStays ? { reviewOutingStays } : { reviewOutingStaysOverflow: true })
     },
-    todaySeries: buildHourlySeries(dayEntries, dateRange, new Date(capturedNow), timeZone),
-    weekSeries: buildWeekSeries(weekEntries, dateRange, new Date(capturedNow), timeZone),
+    todaySeries: options.mobileView ? [] : buildHourlySeries(dayEntries, dateRange, capturedAt, timeZone),
+    weekSeries: options.mobileView ? [] : buildWeekSeries(weekEntries, dateRange, capturedAt, timeZone),
     openTrip
   };
 }
@@ -1349,7 +1349,7 @@ async function getTaskSuggestionInputs(session: RequestSession) {
     })),
     expiresAt: Date.now() + TASK_SUGGESTION_INPUT_RETENTION_MS
   };
-  if (!record || record.fingerprint !== version.fingerprint) throw new Error("Missing task suggestion inputs");
+  if (!record || record.fingerprint !== version.fingerprint) throw new Error("Unable to load activity suggestions");
   taskSuggestionInputs.delete(ownerKey);
   taskSuggestionInputs.set(ownerKey, record);
   while (taskSuggestionInputs.size > TASK_SUGGESTION_INPUT_OWNER_LIMIT) {
