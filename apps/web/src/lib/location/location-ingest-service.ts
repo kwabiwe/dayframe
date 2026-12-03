@@ -103,14 +103,14 @@ export async function ingestLocationEvidence(
     );
     observeLocationStage(options, "summary_write");
     const summary = evidenceBatchSummary(batch, rollout.effectiveMode, outsideWindow, processingAt);
-    const eventResult = await client.query<{ id: string; inserted: boolean }>(
+    const eventResult = await client.query<{ id: string }>(
       `insert into activity_events (
          workspace_id, user_id, client_event_id, source, event_type, occurred_at,
          confidence, raw_payload, review_status
        ) values ($1, $2, $3, 'location_learning', 'location_evidence_batch', $4, 'medium', $5::jsonb, 'confirmed')
        on conflict (workspace_id, user_id, client_event_id) where client_event_id is not null
-       do update set client_event_id = excluded.client_event_id
-       returning id, (xmax = 0) as inserted`,
+       do nothing
+       returning id`,
       [
         session.workspaceId,
         session.userId,
@@ -119,7 +119,7 @@ export async function ingestLocationEvidence(
         JSON.stringify(summary)
       ]
     );
-    const duplicateBatch = eventResult.rows[0]?.inserted === false;
+    const duplicateBatch = eventResult.rows.length === 0;
     const expiresAt = new Date(Date.parse(processingAt) + LOCATION_ENGINE_V2_CONFIG.rawEvidenceRetentionDays * 86_400_000).toISOString();
     // A reading may name a saved place deleted (or never in this workspace) since the phone last
     // refreshed its places. It never fails the whole batch, which the phone would otherwise retry
