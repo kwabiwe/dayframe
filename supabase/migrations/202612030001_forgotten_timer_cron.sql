@@ -34,10 +34,6 @@ returns integer
 language plpgsql
 security invoker
 set search_path = ''
-set http.curlopt_connecttimeout_ms = '2000'
-set http.curlopt_timeout_ms = '15000'
-set http.curlopt_ssl_verifypeer = '1'
-set http.curlopt_ssl_verifyhost = '2'
 as $$
 declare
   target text;
@@ -62,9 +58,21 @@ begin
     raise exception 'Forgotten-timer cron Vault configuration is invalid';
   end if;
 
+  -- Hosted pgsql-http 1.6 uses session-local curl options. Cron runs this
+  -- function on a dedicated connection with a fresh handle.
+  if not (
+    extensions.http_set_curlopt('CURLOPT_CONNECTTIMEOUT', '2')
+    and extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS', '15000')
+    and extensions.http_set_curlopt('CURLOPT_SSL_VERIFYPEER', '1')
+    and extensions.http_set_curlopt('CURLOPT_SSL_VERIFYHOST', '2')
+  ) then
+    raise exception 'Unable to configure secure reminder dispatch';
+  end if;
+
   select response.status into response_status
   from extensions.http((
-    'GET',
+    -- pgsql-http 1.6 follows redirects on GET but not HEAD.
+    'HEAD',
     target || '/api/cron/forgotten-timers'
       || case when p_entry_id is null then '' else '?entryId=' || p_entry_id::text end,
     array[extensions.http_header('Authorization', 'Bearer ' || bearer)],
@@ -75,7 +83,11 @@ begin
   if response_status not between 200 and 299 then
     raise exception 'Forgotten-timer dispatcher returned HTTP %', response_status;
   end if;
+  perform extensions.http_reset_curlopt();
   return response_status;
+exception when others then
+  perform extensions.http_reset_curlopt();
+  raise;
 end;
 $$;
 
