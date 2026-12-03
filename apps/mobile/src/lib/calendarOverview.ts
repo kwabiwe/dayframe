@@ -15,6 +15,13 @@ export function calendarOverviewDayKeys(selectedDayKey: string, count: 3 | 7) {
   ));
 }
 
+// Bootstrap has 60 days in server time. Read the visible older week on demand, allowing
+// for a day at either edge of the phone's three-day view and a zone boundary.
+export function calendarArchiveWeek(selectedDayKey: string, todayKey: string) {
+  const [week] = calendarOverviewDayKeys(selectedDayKey, 7);
+  return week && week < offsetDayKey(todayKey, -57) ? week : null;
+}
+
 function overviewBlockMinutes(
   entry: Pick<NativeCalendarPresentationEntry, "startedAtMs" | "stoppedAtMs">,
   day: { dayStartMs: number; dayEndMs: number },

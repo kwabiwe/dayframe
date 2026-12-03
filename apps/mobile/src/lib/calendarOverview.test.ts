@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { calendarOverviewBlockGeometry, calendarOverviewDayKeys } from "./calendarOverview";
+import { calendarArchiveWeek, calendarOverviewBlockGeometry, calendarOverviewDayKeys } from "./calendarOverview";
 
 describe("Calendar overview", () => {
   const minute = (hour: number, minutes = 0, day = 30) => +new Date(2026, 10, day, hour, minutes);
   const bounds = { dayStartMs: minute(0), dayEndMs: +new Date(2026, 11, 1) };
+
+  it("requests the same older week for adjacent days and leaves recent navigation local", () => {
+    expect(calendarArchiveWeek("2026-11-30", "2026-12-03")).toBeNull();
+    expect(calendarArchiveWeek("2026-10-11", "2026-12-03")).toBe("2026-10-05");
+    expect(calendarArchiveWeek("2026-10-05", "2026-12-03")).toBe("2026-10-05");
+    expect(calendarArchiveWeek("2026-10-12", "2026-12-03")).toBeNull();
+  });
 
   it("gives an entire Monday-based week across month boundaries", () => {
     expect(calendarOverviewDayKeys("2026-12-01", 7)).toEqual([

@@ -264,6 +264,35 @@ describe("durable dashboard projection", () => {
     }
   });
 
+  it("keeps both halves of an archived split and rolls back to the archived original offline", () => {
+    const original = {
+      ...entry("old-block"), startedAt: "2026-05-04T10:00:00Z", stoppedAt: "2026-05-04T11:00:00Z",
+      updatedAt: "2026-05-04T11:01:00Z", durationSeconds: 3600
+    };
+    const splitAt = "2026-05-04T10:30:00Z";
+    const command: PendingTimeEntryCommand = {
+      ...OWNER, clientCommandId: "archived-split", operation: "copy", targetEntryId: original.id,
+      copy: { action: { kind: "split", splitAt }, copyId: "archived-copy", expectedUpdatedAt: original.updatedAt, originalStoppedAt: original.stoppedAt },
+      createdAt: original.updatedAt, updatedAt: original.updatedAt, attemptCount: 0
+    };
+    const baseline = bootstrap({
+      historyEntries: [original],
+      calendarArchive: { week: "2026-05-04", timeZone: "UTC", start: "2026-05-02T00:00:00Z", end: "2026-05-13T00:00:00Z" },
+      dateRange: {
+        selectedDate: "2026-08-23", previousDate: "2026-08-22", nextDate: "2026-08-24",
+        dayStart: "2026-08-23T00:00:00Z", dayEnd: "2026-08-24T00:00:00Z",
+        weekStart: "2026-08-17T00:00:00Z", weekEnd: "2026-08-24T00:00:00Z"
+      }
+    });
+    const projected = projectDurableLocalWork(baseline, work({ timeEntryCommands: [command] }));
+    expect(projected.historyEntries).toEqual([
+      expect.objectContaining({ id: "archived-copy", durationSeconds: 1800 }),
+      expect.objectContaining({ id: original.id, stoppedAt: splitAt, durationSeconds: 1800 })
+    ]);
+    const restored = rollbackRejectedCompletedCopy(projected, null, original.id, command.copy!, false);
+    expect(restored.historyEntries).toEqual([expect.objectContaining({ id: original.id, durationSeconds: 3600 })]);
+  });
+
   it("restores server truth instead of projecting a permanently rejected edit", () => {
     const persisted = entry("persisted-edit");
     const projected = projectDurableLocalWork(bootstrap({

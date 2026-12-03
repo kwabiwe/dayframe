@@ -114,6 +114,17 @@ describe("/api/bootstrap", () => {
     });
   });
 
+  it("scopes older Calendar history to an explicitly requested mobile week and the device zone", async () => {
+    const url = "https://dayframe.test/api/bootstrap?date=2026-12-03&calendarWeek=2026-10-25&calendarTz=Europe%2FLondon";
+    await GET(new Request(url, { headers: { "x-dayframe-bootstrap-scope": "mobile" } }));
+    expect(mocks.getBootstrapData).toHaveBeenLastCalledWith(session, {
+      selectedDate: "2026-12-03", mobileView: true, timeZone: null,
+      calendarArchive: { week: "2026-10-19", timeZone: "Europe/London" }
+    });
+    await GET(new Request(url));
+    expect(mocks.getBootstrapData).toHaveBeenLastCalledWith(session, { selectedDate: "2026-12-03", timeZone: null });
+  });
+
   it("uses the web viewer's zone only when the browser sent the zone cookie (the iPhone never does)", async () => {
     await GET(new Request("https://dayframe.test/api/bootstrap?date=2026-10-12", {
       headers: { cookie: "dayframe_session=abc; dayframe_tz=Europe/London" }
