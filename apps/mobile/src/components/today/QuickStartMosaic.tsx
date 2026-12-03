@@ -43,6 +43,7 @@ export function resetMosaicDropInForTests() {
  */
 export function QuickStartMosaic({
   columns,
+  dense = false,
   focused = true,
   onOpenRunning,
   onStartActivity,
@@ -51,6 +52,7 @@ export function QuickStartMosaic({
   timerRunning,
   theme,
 }: {
+  dense?: boolean;
   columns: QuickStartColumn[];
   /** Today is in front (not another tab or a pushed screen). Each return settles the tiles at rest. */
   focused?: boolean;
@@ -147,7 +149,7 @@ export function QuickStartMosaic({
       <View
         onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))}
         ref={mosaicRef}
-        style={styles.mosaic}
+        style={[styles.mosaic, dense && styles.denseMosaic]}
         testID="today-quick-start-mosaic"
       >
         {frames.map((tile, index) => (
@@ -267,6 +269,7 @@ const styles = StyleSheet.create({
   header: { alignItems: "baseline", columnGap: 12, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
   heading: { flexShrink: 1, fontSize: 17, fontWeight: "700", letterSpacing: -0.2, minWidth: 0 },
   caption: { flexShrink: 1, fontSize: 13, fontWeight: "500", minWidth: 0 },
+  denseMosaic: { height: QUICK_START_MOSAIC.wideHeight },
   mosaic: { height: QUICK_START_MOSAIC.height, position: "relative" },
   slot: { position: "absolute" },
   dropIn: { flex: 1 },

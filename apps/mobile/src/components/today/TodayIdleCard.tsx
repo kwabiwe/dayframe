@@ -17,14 +17,16 @@ export function TodayIdleCard({
   onAddTime,
   onStartBlank,
   theme,
+  stretch = false,
 }: {
   diagnostic?: MobileAccessibilityDiagnostic;
   onAddTime: () => void;
   onStartBlank: () => void;
   theme: MobileTheme;
+  stretch?: boolean;
 }) {
   return (
-    <View style={[styles.card, { backgroundColor: theme.surface }]} testID="today-idle-card">
+    <View style={[styles.card, stretch && styles.fill, { backgroundColor: theme.surface }]} testID="today-idle-card">
       <Text {...mobileTextProps("counter")} style={[styles.eyebrow, { color: theme.textMuted }]}>
         NOTHING RECORDING
       </Text>
@@ -36,7 +38,7 @@ export function TodayIdleCard({
       >
         What are you working on?
       </Text>
-      <View style={styles.actions}>
+      <View style={[styles.actions, stretch && styles.actionsBottom]}>
         <Pressable
           accessibilityHint="Starts a block and opens it so you can add details"
           accessibilityLabel="Start a block"
@@ -77,6 +79,8 @@ export function TodayIdleCard({
 
 const styles = StyleSheet.create({
   card: { borderRadius: TODAY_CARD.radius, gap: 14, padding: TODAY_CARD.idlePadding },
+  fill: { flexGrow: 1 },
+  actionsBottom: { marginTop: "auto" },
   eyebrow: { fontSize: 11, fontWeight: "600", letterSpacing: 0.9 },
   prompt: {
     fontFamily: MOBILE_DISPLAY_FONT.bold,

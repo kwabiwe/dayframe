@@ -1,7 +1,7 @@
 import { InsetDivider } from "../InsetDivider";
-import { memo, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { DAYFRAME_BLOCKS } from "@dayframe/shared";
-import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { compactDuration, spokenDuration } from "../today/todayBlocksLayout";
 import { playHaptic } from "../../lib/haptics";
@@ -53,7 +53,9 @@ export function reportPercent(seconds: number, total: number) {
 }
 
 export const ReportDonutCard = memo(function ReportDonutCard({
+  combined = false,
   empty,
+  inlineLegend = false,
   numberWidths,
   onInteraction,
   onScrubbingChange,
@@ -64,6 +66,8 @@ export const ReportDonutCard = memo(function ReportDonutCard({
 }: {
   /** Shown instead of the rows when nothing is selected or nothing was framed. */
   empty: string | null;
+  combined?: boolean;
+  inlineLegend?: boolean;
   numberWidths: { duration: number; percent: number; fontSize: number; gap: number };
   /**
    * True while a finger is on the ring. The screen's scroll view turns scrolling off for that time:
@@ -128,10 +132,11 @@ export const ReportDonutCard = memo(function ReportDonutCard({
     const next = index < 0 ? (direction > 0 ? 0 : segments.length - 1) : index + direction;
     choose(next < 0 || next >= segments.length ? null : segments[next].key);
   };
+  const Summary = combined ? View : Fragment;
   return (
-    <>
-    <View style={[styles.card, { backgroundColor: theme.surface }]} testID="reports-donut-card">
-      <View style={styles.donutRow}>
+    <Summary {...(combined ? { style: [styles.summary, inlineLegend && styles.inlineSummary] } : {})}>
+    <View style={combined ? styles.combinedDonut : [styles.card, { backgroundColor: theme.surface }]} testID="reports-donut-card">
+      <View style={[styles.donutRow, combined && styles.centeredDonut]}>
         <View
           accessible
           accessibilityActions={[
@@ -219,9 +224,11 @@ export const ReportDonutCard = memo(function ReportDonutCard({
             </Text>
           </View>
         </View>
-        <Text {...mobileTextProps("metadata")} style={[styles.hint, { color: theme.textSecondary }]}>
-          Slide your finger around the ring to read each activity.
-        </Text>
+        {combined ? null : (
+          <Text {...mobileTextProps("metadata")} style={[styles.hint, { color: theme.textSecondary }]}>
+            Slide your finger around the ring to read each activity.
+          </Text>
+        )}
       </View>
       {empty ? (
         <Text {...mobileTextProps("metadata")} style={{ color: theme.textSecondary }}>
@@ -230,7 +237,7 @@ export const ReportDonutCard = memo(function ReportDonutCard({
       ) : null}
     </View>
       {segments.length ? (
-        <View style={[styles.rows, { backgroundColor: theme.surface }]} testID="reports-activity-rows">
+        <LegendRows combined={combined} inline={inlineLegend} theme={theme}>
           {segments.map((segment, index) => {
             const isHot = segment.key === hot;
             const percent = reportPercent(segment.seconds, total);
@@ -275,13 +282,35 @@ export const ReportDonutCard = memo(function ReportDonutCard({
               </Pressable>
             );
           })}
-        </View>
+        </LegendRows>
       ) : null}
-    </>
+    </Summary>
   );
 });
 
+function LegendRows({ children, combined, inline, theme }: {
+  children: ReactNode;
+  combined: boolean;
+  inline: boolean;
+  theme: MobileTheme;
+}) {
+  if (combined) {
+    return (
+      <ScrollView style={[styles.legendScroll, inline && styles.inlineLegend]} nestedScrollEnabled testID="reports-activity-rows">
+        {children}
+      </ScrollView>
+    );
+  }
+  return <View style={[styles.rows, { backgroundColor: theme.surface }]} testID="reports-activity-rows">{children}</View>;
+}
+
 const styles = StyleSheet.create({
+  summary: { flexGrow: 1, justifyContent: "center", gap: 12 },
+  inlineSummary: { flexDirection: "row", alignItems: "center", gap: 16 },
+  combinedDonut: { alignItems: "center", gap: 8 },
+  centeredDonut: { justifyContent: "center" },
+  legendScroll: { flexGrow: 0, maxHeight: 220 },
+  inlineLegend: { flexBasis: 0, flexGrow: 1, minWidth: 0 },
   card: { borderRadius: DAYFRAME_BLOCKS.radius.phoneCard, padding: 16, gap: 14 },
   donutRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 16 },
   donut: { width: SIZE, height: SIZE },

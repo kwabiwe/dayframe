@@ -3,6 +3,7 @@
 
 export const QUICK_START_MOSAIC = {
   height: 232,
+  wideHeight: 204,
   gap: 8,
   minTileHeight: 54,
   /** Below this a tile shows icon and name on one row and drops its duration. */
@@ -92,13 +93,13 @@ const COLUMN_TEMPLATES: Record<number, number[][]> = {
 };
 
 /** Columns and tile heights for ranked activities; every column fills the mosaic height exactly. */
-export function layoutQuickStartMosaic(ranked: readonly QuickStartActivity[]): QuickStartColumn[] {
+export function layoutQuickStartMosaic(ranked: readonly QuickStartActivity[], dense = false): QuickStartColumn[] {
   const activities = ranked.slice(0, QUICK_START_MOSAIC.maxTiles);
   if (!activities.length) return [];
   const template = COLUMN_TEMPLATES[activities.length];
   return template.map((ranks, columnIndex) => {
     const items = ranks.map((rank) => activities[rank]);
-    const heights = columnHeights(items.map((item) => item.weekSeconds));
+    const heights = columnHeights(items.map((item) => item.weekSeconds), dense ? QUICK_START_MOSAIC.wideHeight : QUICK_START_MOSAIC.height);
     return {
       flex: template.length === 3 && columnIndex === 1 ? 1.15 : template.length === 2 && columnIndex === 0 ? 1.15 : 1,
       key: items.map((item) => item.id).join("|"),
@@ -111,8 +112,8 @@ export function layoutQuickStartMosaic(ranked: readonly QuickStartActivity[]): Q
   });
 }
 
-function columnHeights(seconds: number[]) {
-  const { gap, height, minTileHeight } = QUICK_START_MOSAIC;
+function columnHeights(seconds: number[], height: number) {
+  const { gap, minTileHeight } = QUICK_START_MOSAIC;
   const available = height - gap * (seconds.length - 1);
   const weights = seconds.map((value) => Math.max(value, 1));
   const total = weights.reduce((sum, value) => sum + value, 0);

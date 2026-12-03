@@ -757,3 +757,8 @@ On the iPhone Calendar, the native pinch and scroll coordinator keeps the existi
 - Rings: the live block's breathing ring is opacity only (2.4 s cycle) and holds still under Reduce Motion and on the dimmed face. The seconds ring on Stop is a clock, so it steps once a second under Reduce Motion and hides on the dimmed face.
 - Reduce Motion: every transition becomes a 140 ms fade, the failure card does not shake, and the waiting pulse is still. Haptics and announcements are unchanged.
 - Frequency: the iPhone sends the Watch display (activity, colours, description, today's whole-minute totals) only when it changes, at most about once a minute. The display is never part of the timer revision. On the Watch face, the dot shows the assigned activity’s colour and disappears when the activity is cleared. The circle keeps the timer centred when the dot changes. Timer changes can use the active complication's Watch Connectivity transfer budget. The Watch applies the newest context across both delivery paths; an older transfer cannot replace it.
+
+
+## Adaptive dashboard layout
+
+- The window width and text scale settle the column geometry on resize. On Today, Reanimated still owns the timer, ribbon, mosaic and block row layout changes. A fixed trip line reserve keeps trip updates from moving the rows. Reports retains its existing measured range thumb, chart and donut gesture owners. Calendar's wide toolbar sends the same date or view actions to the native timeline, which keeps its scroll and zoom state. Reduce Motion keeps the existing immediate or opacity-only paths.

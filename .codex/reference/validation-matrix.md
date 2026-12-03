@@ -757,3 +757,8 @@ Archive exact base `packages/shared/src` outside the worktree and run `npx tsx s
 
 - On a signed staging iPhone build, verify no automatic Location evidence upload or server replay with Never, While Using, or Dayframe opt-out, including Sync now. Restore Always and the opt-in and verify previously queued samples sync without duplicates. Check an opt-out during a request separately from a request that already committed.
 - Compare two foreground/recovery passes within 30 seconds on staging, with no new Location upload. Expect one successful replay, then no duplicate. Confirm a new evidence upload, a due replay, and explicit Sync now still replay. Measure database response bytes separately from iPhone HTTP response bytes.
+
+
+## Wide Today, Calendar and Reports
+
+- Inspect rendered dark-mode iPad landscape at 1366 × 1024 points with a running timer and both a sparse and a busy week. Check the timer and timeline card edges, quick-start and block history headings, the single Calendar control row, and the matching Reports card edges. Exercise Day, Week and List, direct report presets, date and filter sheets, and legend scrolling. Recheck portrait and a compact iPhone window.

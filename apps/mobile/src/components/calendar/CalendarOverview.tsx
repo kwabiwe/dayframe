@@ -23,29 +23,60 @@ import { CalendarDayInspector } from "./CalendarDayInspector";
 const GUTTER_WIDTH = 54;
 type OverviewInput = Parameters<typeof buildNativeCalendarBridgeState>[0];
 
-export function CalendarViewSelector({ mode, count, onChange, theme }: {
-  mode: "day" | "overview" | "list";
+export type WideCalendarMode = "day" | "overview" | "list";
+
+type CalendarToolbarProps = {
   count: 3 | 7;
-  onChange: (mode: "day" | "overview" | "list") => void;
+  mode: WideCalendarMode;
+  onChange: (mode: WideCalendarMode) => void;
   theme: MobileTheme;
+};
+
+export function CalendarToolbar({ count, heading, mode, onChange, onNavigate, onToday, theme }: CalendarToolbarProps & {
+  heading: string;
+  onNavigate: (direction: -1 | 1) => void;
+  onToday: () => void;
 }) {
   const modes = [["day", "Day"], ["overview", count === 7 ? "Week" : "3 days"], ["list", "List"]] as const;
+  const navigation = (direction: -1 | 1) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={direction < 0 ? "Previous dates" : "Next dates"}
+      onPress={() => onNavigate(direction)} style={styles.arrow}>
+      <View style={direction < 0 ? styles.flipped : undefined}>
+        <DayframeIcon size={20} glyph={DAYFRAME_APP_ICONS.next} color={theme.textPrimary} />
+      </View>
+    </Pressable>
+  );
   return (
-    <View style={[styles.selector, { backgroundColor: theme.surfaceMuted }]}>
-      {modes.map(([value, title]) => (
-        <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: mode === value }}
-          onPress={() => onChange(value)} style={[styles.segment, mode === value && { backgroundColor: theme.surface }]}
-          testID={`calendar-view-${value}`}>
-          <Text {...mobileTextProps("control")} style={[styles.control, { color: mode === value ? theme.textPrimary : theme.textSecondary }]}>{title}</Text>
-        </Pressable>
-      ))}
+    <View style={styles.toolbar} testID="calendar-wide-toolbar">
+      <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header"
+        style={[styles.heading, { color: theme.textPrimary }]}>{heading}</Text>
+      <View style={styles.toolbarControls}>
+        <View style={[styles.selector, { backgroundColor: theme.surfaceMuted }]} testID="calendar-view-selector">
+          {modes.map(([value, title]) => (
+            <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: mode === value }}
+              onPress={() => onChange(value)} style={[styles.segment, mode === value && { backgroundColor: theme.surface }]}
+              testID={`calendar-view-${value}`}>
+              <Text {...mobileTextProps("control")} style={[styles.control, { color: mode === value ? theme.textPrimary : theme.textSecondary }]}>{title}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.navigation} testID="calendar-date-navigation">
+          {navigation(-1)}
+          <Pressable accessibilityRole="button" onPress={onToday}
+            style={[styles.segment, { backgroundColor: theme.surface }]}>
+            <Text {...mobileTextProps("control")} style={[styles.control, { color: theme.textPrimary }]}>Today</Text>
+          </Pressable>
+          {navigation(1)}
+        </View>
+      </View>
     </View>
   );
 }
 
-export function CalendarOverview({ count, input, selectedBridge, onOpen, onRefresh, onSelectDay, onToday, refreshing }: {
+export function CalendarOverview({ count, input, selectedBridge, onChangeMode, onOpen, onRefresh, onSelectDay, onToday, refreshing }: {
   count: 3 | 7;
   input: OverviewInput;
+  onChangeMode: CalendarToolbarProps["onChange"];
   selectedBridge: NativeCalendarBridgeState;
   onOpen: (entry: NativeCalendarPresentationEntry, day: NativeCalendarBridgeState) => void;
   onRefresh: () => void;
@@ -79,28 +110,19 @@ export function CalendarOverview({ count, input, selectedBridge, onOpen, onRefre
   };
   return (
     <View style={styles.overview} testID={`calendar-overview-${count}`}>
-      <View style={styles.toolbar}>
-        <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header"
-          style={[styles.heading, { color: theme.textPrimary }]}>{heading}</Text>
-        <Pressable accessibilityRole="button" onPress={() => {
+      <CalendarToolbar count={count} heading={heading} mode="overview" onChange={onChangeMode}
+        onNavigate={(direction) => {
+          setInspecting(null);
+          onSelectDay(offsetDayKey(anchorDayKey, direction * count));
+        }}
+        onToday={() => {
           const current = new Date();
           scrollView.current?.scrollTo({ y: Math.max(0, (current.getHours() - 2) * HOUR_HEIGHT), animated: !reduceMotion });
           setInspecting(null);
           onToday();
         }}
-          style={[styles.segment, { backgroundColor: theme.surface }]}>
-          <Text {...mobileTextProps("control")} style={[styles.control, { color: theme.textPrimary }]}>Today</Text>
-        </Pressable>
-        {([-1, 1] as const).map((direction) => (
-          <Pressable key={direction} accessibilityRole="button"
-            accessibilityLabel={direction < 0 ? "Previous dates" : "Next dates"}
-            onPress={() => { setInspecting(null); onSelectDay(offsetDayKey(anchorDayKey, direction * count)); }} style={styles.arrow}>
-            <View style={direction < 0 ? styles.flipped : undefined}>
-              <DayframeIcon size={20} glyph={DAYFRAME_APP_ICONS.next} color={theme.textPrimary} />
-            </View>
-          </Pressable>
-        ))}
-      </View>
+        theme={theme}
+      />
       <View style={[styles.grid, { backgroundColor: theme.surface }]}>
         <View style={[styles.dates, { borderBottomColor: theme.border }]}>
           <View style={styles.gutter} />
@@ -185,29 +207,31 @@ export function CalendarOverview({ count, input, selectedBridge, onOpen, onRefre
             </View>
           </Animated.ScrollView>
         </View>
+        {inspectionDay ? (
+          <CalendarDayInspector
+            entries={inspectionDay.model.entries}
+            onClose={() => setInspecting(null)}
+            onOpen={(entry) => onOpen(entry, inspectionDay)}
+            selectedEntry={inspected}
+            theme={theme}
+            title={formatLocaleDate(new Date(inspectionDay.model.dayStartMs), { weekday: "short", day: "numeric", month: "long" })}
+            total={`${inspectionDay.model.loggedLabel} logged`}
+          />
+        ) : null}
       </View>
-      {inspectionDay ? (
-        <CalendarDayInspector
-          entries={inspectionDay.model.entries}
-          onClose={() => setInspecting(null)}
-          onOpen={(entry) => onOpen(entry, inspectionDay)}
-          selectedEntry={inspected}
-          theme={theme}
-          title={formatLocaleDate(new Date(inspectionDay.model.dayStartMs), { weekday: "short", day: "numeric", month: "long" })}
-          total={`${inspectionDay.model.loggedLabel} logged`}
-        />
-      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   overview: { flex: 1, gap: 8, paddingHorizontal: 16, paddingBottom: 8 },
-  toolbar: { flexDirection: "row", alignItems: "center", gap: 8 },
-  heading: { flex: 1, fontFamily: MOBILE_DISPLAY_FONT.bold, fontSize: 22 },
-  selector: { flexDirection: "row", alignSelf: "flex-end", marginHorizontal: 16, marginVertical: 4, padding: 3,
+  toolbar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 8 },
+  toolbarControls: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 },
+  navigation: { flexDirection: "row", alignItems: "center", gap: 2 },
+  heading: { flexGrow: 1, flexShrink: 0, fontFamily: MOBILE_DISPLAY_FONT.bold, fontSize: 22 },
+  selector: { flexDirection: "row", padding: 3,
     borderRadius: DAYFRAME_BLOCKS.radius.pill, gap: 2 },
-  segment: { minHeight: 44, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", borderRadius: DAYFRAME_BLOCKS.radius.pill },
+  segment: { minHeight: 44, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", borderRadius: DAYFRAME_BLOCKS.radius.pill },
   control: { fontWeight: "700", fontSize: 14 },
   arrow: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   flipped: { transform: [{ rotate: "180deg" }] },

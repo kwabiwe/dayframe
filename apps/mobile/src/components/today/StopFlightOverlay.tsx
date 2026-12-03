@@ -159,6 +159,7 @@ function FlightGhost({
         onStop={noop}
         onSwitch={noop}
         reduceMotion
+        stretch
         theme={theme}
       />
     </Reanimated.View>

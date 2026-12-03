@@ -84,6 +84,36 @@ describe("Blocks Reports pieces", () => {
     expect(onMore).toHaveBeenCalledOnce();
   });
 
+  it("offers every preset and the date picker on wide screens", () => {
+    const onChoose = vi.fn();
+    const onMore = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(
+        <ReportRangeSwitch
+          choice="year"
+          expanded
+          moreAccessibilityLabel="Choose report dates, This year"
+          moreLabel="More"
+          onChoose={onChoose}
+          onMore={onMore}
+          reduceMotion
+          theme={theme}
+        />,
+      );
+    });
+    const year = tree.root.findByProps({ testID: "reports-range-year" });
+    const today = tree.root.findByProps({ testID: "reports-range-today" });
+    const dates = tree.root.findByProps({ testID: "reports-range-more" });
+    expect(year.props.accessibilityState.selected).toBe(true);
+    expect(dates.props.accessibilityState.selected).toBe(false);
+    expect(tree.root.findByProps({ testID: "reports-range-label" }).props.children).toBe("Custom dates");
+    act(() => today.props.onPress());
+    act(() => dates.props.onPress());
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith("today");
+    expect(onMore).toHaveBeenCalledOnce();
+  });
+
   it("discards stretched measurements on a layout change and springs only on selection", () => {
     const renderSwitch = (stretch: boolean, choice: "week" | "month" = "month") => (
       <ReportRangeSwitch

@@ -106,9 +106,9 @@ The contracts below describe the shipped components. The approved Dayframe Block
 
 ## Wide mobile layouts
 
-- Today uses the existing timer and quick-start cards in the left pane, with the ribbon and today's rows on the right. The same scroll view owns pull-to-refresh.
-- Calendar adds a three-day or Monday-based week grid as width and text size permit. Tapping a day or logged block opens its details over the grid. The native Day timeline keeps its pinch and scrolling state while the overview is visible. Review opens through the existing Calendar actions for the tapped day.
-- Reports pairs the trend and activity breakdown at wider widths. Focusing a day updates the breakdown while the hero keeps the full-week total. Both widths keep the same range and filters.
+- Today puts the date and goal above two aligned rows. The timer and ribbon share their top and bottom edges. The compact quick-start mosaic and the scrollable block history share a row height. The same scroll view owns pull-to-refresh.
+- Calendar adds a three-day or Monday-based week grid as width and text size permit. Wide views put the date, view selector, Today and date arrows in one toolbar that wraps when needed. Tapping a day or logged block opens its details over the grid. The native Day timeline keeps its pinch and scrolling state while the overview is visible. Review opens through the existing Calendar actions for the tapped day.
+- Reports puts the goal alongside the total and exposes the Today, Week, Month, Year, Custom dates and Filters controls at wider widths. The trend and activity breakdown share panel edges. The breakdown groups the title, donut and ranked activities in one card, with the legend beside the donut when it fits. Focusing a day updates the breakdown while the hero keeps the full-week total.
 
 ## Mobile Reports Revision 3.2
 

@@ -197,6 +197,7 @@ function createStyles(theme: MobileTheme) {
       paddingBottom: 4,
       backgroundColor: theme.background
     },
+    wideCalendarToolbar: { paddingHorizontal: 16, paddingBottom: 8 },
     nativeCalendarView: {
       flex: 1,
       backgroundColor: theme.background

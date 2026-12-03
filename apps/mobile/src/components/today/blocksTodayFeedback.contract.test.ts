@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 
 const dashboard = readFileSync(fileURLToPath(new URL("../DayframeDashboard.tsx", import.meta.url)), "utf8");
 
+const timerSurface = readFileSync(fileURLToPath(new URL("../accessibility/TodayTimerSurface.tsx", import.meta.url)), "utf8");
+
 function body(start: string) {
   const index = dashboard.indexOf(start);
   expect(index).toBeGreaterThan(-1);
@@ -49,7 +51,9 @@ describe("Today Blocks feedback", () => {
       "delete", "delete", "start", "start", "stop", "tick", "tick", "tick",
       "undoRestore", "undoRestore", "undoRestore", "undoRestore", "undoRestore"
     ]);
-    expect(dashboard).toMatch(/<CalendarViewSelector[\s\S]*?onChange=\{\(mode\) => \{\s*playHaptic\("tick"\)/);
+    expect(dashboard).toMatch(/const changeCalendarMode = \(mode: WideCalendarMode\) => \{\s*playHaptic\("tick"\)/);
+    expect(dashboard).toContain("onChange={changeCalendarMode}");
+    expect(dashboard).toContain("onChangeMode={changeCalendarMode}");
     const drag = body("async function saveCalendarDrag(");
     expect(drag).toMatch(/undoHeldTimeEntryUpdate\([^)]*\)\.then\(\(undone\) => \{\s*if \(!undone\) return;[\s\S]*?if \(!undoStillCurrent\(\)\) return;[\s\S]*?playHaptic\("undoRestore"\);/);
     expect(body("const openCalendarDay = useCallback(")).toContain('playHaptic("tick")');
@@ -65,6 +69,7 @@ describe("Today Blocks feedback", () => {
   });
 
   it("moves Today's checks chip with the card and mosaic above it (location v4 step 14)", () => {
-    expect(dashboard).toMatch(/<Reanimated\.View layout=\{localLayoutTransition\(reduceMotion\)\}>[\s\S]{0,200}<TodayChecksChip /);
+    expect(dashboard).toContain("checks={<TodayChecksChip ");
+    expect(timerSurface).toContain("<Reanimated.View layout={layout}>{checks}</Reanimated.View>");
   });
 });

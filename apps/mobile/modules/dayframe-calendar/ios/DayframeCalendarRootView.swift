@@ -13,8 +13,10 @@ struct DayframeCalendarRootView: View {
 
     VStack(spacing: 0) {
       VStack(spacing: 10) {
-        calendarHeader(presentation: presentation, theme: theme)
-          .padding(.horizontal, 18)
+        if !presentation.externalHeader {
+          calendarHeader(presentation: presentation, theme: theme)
+            .padding(.horizontal, 18)
+        }
         weekStrip(presentation: presentation, theme: theme)
           .padding(.horizontal, 12)
       }

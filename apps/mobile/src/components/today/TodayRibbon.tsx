@@ -56,6 +56,7 @@ export const TodayRibbon = memo(function TodayRibbon({
   onOpenWhereWent,
   reduceMotion = false,
   theme,
+  stretch = false,
   whereWent = null,
   whereWentQuiet = false,
 }: {
@@ -64,6 +65,7 @@ export const TodayRibbon = memo(function TodayRibbon({
   onOpenWhereWent?: () => void;
   reduceMotion?: boolean;
   theme: MobileTheme;
+  stretch?: boolean;
   /** Today's covered time per activity (null: nothing framed yet, no strip). */
   whereWent?: TodayWhereWentModel | null;
   whereWentQuiet?: boolean;
@@ -139,7 +141,7 @@ export const TodayRibbon = memo(function TodayRibbon({
   const ordered = useMemo(() => [...model.blocks].sort((a, b) => a.startMs - b.startMs), [model.blocks]);
 
   return (
-    <View style={[styles.card, { backgroundColor: theme.surface }]} testID="today-ribbon">
+    <View style={[styles.card, stretch && styles.fill, { backgroundColor: theme.surface }]} testID="today-ribbon">
       <View style={styles.head}>
         <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header" style={[styles.heading, { color: theme.textPrimary }]}>
           Today
@@ -316,6 +318,7 @@ export function TodayRibbonSection({
   onOpenWhereWent,
   reduceMotion,
   theme,
+  stretch,
   whereWent,
   whereWentQuiet,
 }: {
@@ -328,6 +331,7 @@ export function TodayRibbonSection({
   onOpenWhereWent?: () => void;
   reduceMotion?: boolean;
   theme: MobileTheme;
+  stretch?: boolean;
   whereWent?: TodayWhereWentModel | null;
   whereWentQuiet?: boolean;
 }) {
@@ -363,6 +367,7 @@ export function TodayRibbonSection({
       onOpenWhereWent={onOpenWhereWent}
       reduceMotion={reduceMotion}
       theme={theme}
+      stretch={stretch}
       whereWent={whereWent}
       whereWentQuiet={whereWentQuiet}
     />
@@ -376,6 +381,7 @@ function patternId(block: RibbonBlock) {
 const HOUR_LABEL_WIDTH = 48;
 
 const styles = StyleSheet.create({
+  fill: { flexGrow: 1 },
   card: { borderRadius: DAYFRAME_BLOCKS.radius.phoneCard, paddingBottom: 10, paddingHorizontal: CARD_PADDING, paddingTop: 14 },
   head: { alignItems: "baseline", flexDirection: "row", gap: 12, justifyContent: "space-between", marginBottom: 12 - BLEED },
   heading: { flexShrink: 1, fontSize: 17, fontWeight: "700", letterSpacing: -0.2 },

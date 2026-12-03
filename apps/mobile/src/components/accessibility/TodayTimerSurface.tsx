@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import { Animated, StyleSheet, useWindowDimensions, View } from "react-native";
 import Reanimated from "react-native-reanimated";
 import { recordMobileLayout, type MobileAccessibilityDiagnostic } from "./diagnostics";
@@ -46,6 +46,10 @@ export function TodayTimerSurface({
   reduceMotion,
   runningActivityId,
   theme,
+  timeline,
+  checks,
+  blocks,
+  wide = false,
 }: {
   /** How the "Travelling since…" time reads (the Dashboard passes the user's setting). */
   clockFormat?: ClockFormat;
@@ -73,6 +77,10 @@ export function TodayTimerSurface({
   reduceMotion: boolean;
   runningActivityId: string | null;
   theme: MobileTheme;
+  timeline?: ReactNode;
+  checks?: ReactNode;
+  blocks?: ReactNode;
+  wide?: boolean;
 }) {
   // No card entrance on first paint, hydration or a cached launch.
   const painted = useRef(false);
@@ -88,69 +96,96 @@ export function TodayTimerSurface({
   // Allow the full status to wrap once at the same capped size as its text.
   const tripHeight = Math.ceil(2 * TODAY_OPEN_TRIP_LINE_HEIGHT * Math.min(fontScale, MOBILE_TEXT_CAP.metadata));
 
-  return (
-    <View>
-      <Reanimated.View
-        layout={layout}
-        onLayout={(event) => recordMobileLayout(diagnostic, active ? "today.timer.running" : "today.timer.idle", event)}
-        testID="today-timer-slot"
-      >
+  const trip = (
+    <View style={[styles.openTripReserve, wide && styles.wideTripReserve, { height: tripHeight }]} testID="today-open-trip-reserve">
+      {openTrip ? (
         <Reanimated.View
           entering={painted.current && !reduceMotion ? cardEntering : undefined}
           exiting={cardExiting}
-          key={active ? "live" : "idle"}
-          testID={active ? "today-live-slot" : "today-idle-slot"}
+          testID="today-open-trip-slot"
         >
-          {active ? (
-            <View pointerEvents={liveHidden ? "none" : "auto"} style={liveHidden ? styles.hidden : null} testID="today-live-visibility">
-            <TodayLiveBlock
-              active={active}
-              actionsStyle={activeTimerActionsStyle}
-              detailsStyle={activeTimerDetailsStyle}
-              diagnostic={diagnostic}
-              landing={liveLanding}
-              motionPaused={motionPaused}
-              onAddTime={onAddTime}
-              onOpen={onOpenActiveTimer}
-              onStop={onStop}
-              onSwitch={onSwitch}
-              reduceMotion={reduceMotion}
-              theme={theme}
-            />
-            </View>
-          ) : (
-            <TodayIdleCard diagnostic={diagnostic} onAddTime={onAddTime} onStartBlank={onStartBlank} theme={theme} />
-          )}
+          <TodayOpenTripLine clockFormat={clockFormat} openTrip={openTrip} theme={theme} />
         </Reanimated.View>
-        <View style={[styles.openTripReserve, { height: tripHeight }]} testID="today-open-trip-reserve">
-          {openTrip ? (
-            <Reanimated.View
-              entering={painted.current && !reduceMotion ? cardEntering : undefined}
-              exiting={cardExiting}
-              testID="today-open-trip-slot"
-            >
-              <TodayOpenTripLine clockFormat={clockFormat} openTrip={openTrip} theme={theme} />
-            </Reanimated.View>
-          ) : null}
-        </View>
-      </Reanimated.View>
-      <Reanimated.View layout={layout} testID="today-quick-start-slot">
-        <QuickStartMosaic
-          columns={quickStartColumns}
-          focused={!motionPaused}
-          onOpenRunning={onOpenActiveTimer}
-          onStartActivity={onStartActivity}
-          reduceMotion={reduceMotion}
-          runningActivityId={active?.hasLiveActiveTimer ? runningActivityId : null}
-          theme={theme}
-          timerRunning={Boolean(active?.hasLiveActiveTimer)}
-        />
-      </Reanimated.View>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <View style={wide && styles.grid} testID={wide ? "today-split" : undefined}>
+      <View style={wide && styles.pair}>
+        <Reanimated.View
+          layout={layout}
+          style={wide && styles.column}
+          onLayout={(event) => recordMobileLayout(diagnostic, active ? "today.timer.running" : "today.timer.idle", event)}
+          testID="today-timer-slot"
+        >
+          <Reanimated.View
+            entering={painted.current && !reduceMotion ? cardEntering : undefined}
+            exiting={cardExiting}
+            style={wide && styles.fill}
+            key={active ? "live" : "idle"}
+            testID={active ? "today-live-slot" : "today-idle-slot"}
+          >
+            {active ? (
+              <View
+                pointerEvents={liveHidden ? "none" : "auto"}
+                style={[wide && styles.fill, liveHidden ? styles.hidden : null]}
+                testID="today-live-visibility"
+              >
+                <TodayLiveBlock
+                  active={active}
+                  actionsStyle={activeTimerActionsStyle}
+                  detailsStyle={activeTimerDetailsStyle}
+                  diagnostic={diagnostic}
+                  landing={liveLanding}
+                  motionPaused={motionPaused}
+                  onAddTime={onAddTime}
+                  onOpen={onOpenActiveTimer}
+                  onStop={onStop}
+                  onSwitch={onSwitch}
+                  reduceMotion={reduceMotion}
+                  stretch={wide}
+                  theme={theme}
+                />
+              </View>
+            ) : (
+              <TodayIdleCard diagnostic={diagnostic} onAddTime={onAddTime} onStartBlank={onStartBlank} stretch={wide} theme={theme} />
+            )}
+          </Reanimated.View>
+          {wide ? null : trip}
+        </Reanimated.View>
+        {wide ? <Reanimated.View layout={layout} style={styles.column}>{timeline}</Reanimated.View> : null}
+      </View>
+      {wide ? trip : null}
+      <View style={wide && styles.pair}>
+        <Reanimated.View layout={layout} style={wide && styles.column} testID="today-quick-start-slot">
+          <QuickStartMosaic
+            columns={quickStartColumns}
+            dense={wide}
+            focused={!motionPaused}
+            onOpenRunning={onOpenActiveTimer}
+            onStartActivity={onStartActivity}
+            reduceMotion={reduceMotion}
+            runningActivityId={active?.hasLiveActiveTimer ? runningActivityId : null}
+            theme={theme}
+            timerRunning={Boolean(active?.hasLiveActiveTimer)}
+          />
+        </Reanimated.View>
+        {wide ? <Reanimated.View layout={layout} style={styles.column}>{blocks}</Reanimated.View> : null}
+      </View>
+      {wide ? null : <Reanimated.View layout={layout} style={styles.compactTimeline}>{timeline}</Reanimated.View>}
+      <Reanimated.View layout={layout}>{checks}</Reanimated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  grid: { gap: 16 },
+  pair: { flexDirection: "row", alignItems: "stretch", gap: 16 },
+  column: { flexBasis: 0, flexGrow: 1, minWidth: 0 },
+  fill: { flexGrow: 1 },
+  compactTimeline: { marginTop: 14, marginBottom: 14 },
+  wideTripReserve: { marginTop: -16, marginBottom: -16 },
   hidden: { opacity: 0 },
   openTripReserve: { justifyContent: "center", marginTop: 4 },
 });

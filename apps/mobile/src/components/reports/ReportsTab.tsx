@@ -183,8 +183,8 @@ function ReportsTabView({
   const filterRef = useRef<View>(null);
   const calendarRef = useRef<View>(null);
   const { fontScale, width } = useWindowDimensions();
-  const stackedHeader = fontScale > 1 || width < 375;
   const split = dashboardPresentationLayout(width, fontScale).split;
+  const stackedHeader = !split && (fontScale > 1 || width < 375);
   const { reduceMotion, resolved } = useResolvedReduceMotionPreference();
   const focusedNow = useRef(nowMs);
   activeFilterPresentation.current = filterPresentation;
@@ -429,8 +429,10 @@ function ReportsTabView({
   }), [data.tags, data.places]);
   const facetChips = useMemo(() => reportFacetChips(facets, facetOptions), [facetOptions, facets]);
   const universe = filterOptions.map((option) => option.key);
+  const panelWidth = split ? (contentWidth - 16) / 2 - 28 : contentWidth;
+  const inlineLegend = split && panelWidth >= 412 * Math.min(fontScale, REPORT_TEXT_CAP.control);
   const columns = reportCompactNumericColumns(
-    split ? (contentWidth - 16) / 2 : contentWidth,
+    inlineLegend ? panelWidth - 184 : panelWidth,
     fontScale,
     segments.map((s) => compactDuration(s.durationMs / 1000)),
   );
@@ -741,6 +743,15 @@ function ReportsTabView({
       todayKey={todayKey}
     />
   ) : null;
+  const goalStreak = goalDays.length && dailyGoalMinutes ? (
+    <ReportGoalStreak
+      days={goalDays}
+      goalLabel={compactDuration(dailyGoalMinutes * 60)}
+      reduceMotion={reduceMotion}
+      week={weeklyGoal}
+      theme={theme}
+    />
+  ) : null;
   const moreLabel = "More";
   const openFilters = () => {
     setTooltipOutsidePress((value) => value + 1);
@@ -790,7 +801,7 @@ function ReportsTabView({
               Reports
             </Text>
           </Pressable>
-          <View style={s.headControls}>
+          <View style={[s.headControls, split && s.wideControls]}>
             <Pressable
               ref={filterRef}
               accessibilityRole="button"
@@ -801,7 +812,7 @@ function ReportsTabView({
               }
               onPress={openFilters}
               style={[
-                s.iconAction,
+                split ? s.filterAction : s.iconAction,
                 {
                   backgroundColor:
                     filtered ? theme.accentSoft : theme.surfaceMuted,
@@ -810,6 +821,9 @@ function ReportsTabView({
               testID="reports-filter-button"
             >
               <CalendarGlyph kind="funnel" color={theme.textPrimary} />
+              {split ? (
+                <Text {...mobileTextProps("control")} style={[s.filterLabel, { color: theme.textPrimary }]}>Filters</Text>
+              ) : null}
               {filtered ? (
                 <Text
                   maxFontSizeMultiplier={REPORT_TEXT_CAP.small}
@@ -828,6 +842,7 @@ function ReportsTabView({
             <View style={stackedHeader && s.stretchedSwitchSlot}>
               <ReportRangeSwitch
                 choice={choice}
+                expanded={split}
                 moreAccessibilityLabel={`Choose report dates, ${range.title}`}
                 moreLabel={moreLabel}
                 moreRef={calendarRef}
@@ -863,29 +878,30 @@ function ReportsTabView({
             ))}
           </View>
         ) : null}
-        {report ? (
-          <ReportHero
-            delta={delta}
-            focusLabel={split ? null : focusLabel}
-            period={reportHeroPeriod(choice, range)}
-            spokenTotal={spokenReportDuration(split ? report.selectedLoggedSeconds : heroSeconds)}
-            theme={theme}
-            total={compactDuration(split ? report.selectedLoggedSeconds : heroSeconds)}
-          />
+        {report || (split && goalStreak) ? (
+          <View style={split && s.wideSummary}>
+            {report ? (
+              <ReportHero
+                delta={delta}
+                focusLabel={split ? null : focusLabel}
+                period={reportHeroPeriod(choice, range)}
+                spokenTotal={spokenReportDuration(split ? report.selectedLoggedSeconds : heroSeconds)}
+                theme={theme}
+                total={compactDuration(split ? report.selectedLoggedSeconds : heroSeconds)}
+              />
+            ) : null}
+            {split && goalStreak ? (
+              <View style={[s.summaryGoal, { width: 320 * Math.min(fontScale, REPORT_TEXT_CAP.control) }]}>
+                {goalStreak}
+              </View>
+            ) : null}
+          </View>
         ) : null}
         {report && summary?.notLoggedSeconds ? (
           <ReportNotLogged seconds={summary.notLoggedSeconds} theme={theme} />
         ) : null}
         {!split && (choice === "week" || choice === "month") ? trend : null}
-        {goalDays.length && dailyGoalMinutes ? (
-          <ReportGoalStreak
-            days={goalDays}
-            goalLabel={compactDuration(dailyGoalMinutes * 60)}
-            reduceMotion={reduceMotion}
-            week={weeklyGoal}
-            theme={theme}
-          />
-        ) : null}
+        {split ? null : goalStreak}
         {!report && rangeFailure ? (
           // Staging feedback B1: the Blocks unavailable state (no cached report for this range).
           <BlocksEmptyState
@@ -908,7 +924,7 @@ function ReportsTabView({
         ) : (
           <View style={split ? s.splitReports : undefined} testID={split ? "reports-split" : undefined}>
             {split && trend ? (
-              <View style={[s.trend, { backgroundColor: theme.surface }]}>
+              <View style={[s.panel, { backgroundColor: theme.surface }]} testID="reports-trend-panel">
                 <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header"
                   style={[s.panelHeading, { color: theme.textPrimary }]}>{choice === "week" ? "Time by day" : "Time over this range"}</Text>
                 {trend}
@@ -917,11 +933,11 @@ function ReportsTabView({
             <Pressable
               accessible={false}
               onPress={() => setTooltipOutsidePress((value) => value + 1)}
-              style={[s.outsideDismissSurface, split && s.breakdown]}
+              style={[s.outsideDismissSurface, split && [s.panel, { backgroundColor: theme.surface }]]}
               testID="report-tooltip-outside-summary"
             >
               {split ? (
-                <View style={[s.breakdownHeader, { backgroundColor: theme.surface }]}>
+                <View style={s.breakdownHeader}>
                   <View style={s.breakdownTitle}>
                     <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header"
                       style={[s.panelHeading, { color: theme.textPrimary }]}>Activity breakdown</Text>
@@ -944,6 +960,8 @@ function ReportsTabView({
                 </Text>
               ) : null}
               <ReportDonutCard
+                combined={split}
+                inlineLegend={inlineLegend}
                 empty={
                   selection.mode === "none"
                     ? "No activities selected"
@@ -990,17 +1008,21 @@ const s = StyleSheet.create({
   titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 10 },
   stackedTitleRow: { flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch" },
   titlePress: { flexGrow: 1, flexShrink: 0 },
+  wideSummary: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 20 },
+  summaryGoal: { maxWidth: "100%" },
+  wideControls: { flexWrap: "wrap" },
+  filterAction: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    minHeight: 44, paddingHorizontal: 12, gap: 6, borderRadius: DAYFRAME_BLOCKS.radius.pill,
+  },
+  filterLabel: { fontSize: 14, fontWeight: "700" },
   headControls: { flexDirection: "row", alignItems: "center", gap: 8 },
   stretchedSwitchSlot: { flex: 1, minWidth: 0 },
   title: { fontFamily: MOBILE_DISPLAY_FONT.bold, fontSize: 30, lineHeight: 36 },
   outsideDismissSurface: { gap: 14 },
-  splitReports: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
-  trend: { flex: 1, minWidth: 0, borderRadius: DAYFRAME_BLOCKS.radius.phoneCard, padding: 14 },
-  breakdown: { flex: 1, minWidth: 0, gap: 8 },
-  breakdownHeader: {
-    flexDirection: "row", alignItems: "center", gap: 8, padding: 14,
-    borderRadius: DAYFRAME_BLOCKS.radius.phoneCard,
-  },
+  splitReports: { flexDirection: "row", alignItems: "stretch", gap: 16 },
+  panel: { flexBasis: 0, flexGrow: 1, minWidth: 0, borderRadius: DAYFRAME_BLOCKS.radius.phoneCard, padding: 14, gap: 10 },
+  breakdownHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
   breakdownTitle: { flex: 1, minWidth: 0, gap: 3 },
   panelHeading: { fontFamily: MOBILE_DISPLAY_FONT.bold, fontSize: 20 },
   clearDay: { minHeight: 44, justifyContent: "center", alignItems: "center" },

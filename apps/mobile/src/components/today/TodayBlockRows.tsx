@@ -1,6 +1,6 @@
 import { DIVIDER_INSET_PAST_BLOCK, InsetDivider } from "../InsetDivider";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Reanimated, {
   Easing,
@@ -17,6 +17,7 @@ import Reanimated, {
 import { blockColorsFor, DAYFRAME_APP_ICONS, DAYFRAME_BLOCKS } from "@dayframe/shared";
 import type { MobileTimeEntry } from "../../lib/api";
 import { BLOCKS_SPRING, POP_REQUEST_TTL_MS, type LandingRequest } from "../../lib/blocksMotion";
+import { QUICK_START_MOSAIC } from "../../lib/quickStartMosaic";
 import { rowFlightNode } from "../../lib/stopFlight";
 import { playHaptic } from "../../lib/haptics";
 import type { HistoryEntryGroup } from "../../lib/historyPresentation";
@@ -68,6 +69,7 @@ export function TodayBlockRows({
   rowLanding,
   rowPop = null,
   theme,
+  wide = false,
 }: {
   activeTimerRunning: boolean;
   activityIconFor: (categoryId: string | null | undefined) => string | null;
@@ -83,6 +85,7 @@ export function TodayBlockRows({
   /** The Stop flight's arrival: that row's block pops and the row briefly highlights. */
   rowPop?: LandingRequest | null;
   theme: MobileTheme;
+  wide?: boolean;
 }) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const clockFormat = useClockFormat();
@@ -107,10 +110,78 @@ export function TodayBlockRows({
     });
   }, []);
 
+  const rows = groups.length === 0 ? (
+    <Reanimated.View entering={entering} layout={layout} style={styles.empty}>
+      <Text {...mobileTextProps("itemTitle")} style={[styles.title, { color: theme.textPrimary }]}>No blocks yet</Text>
+      <Text {...mobileTextProps("metadata")} style={[styles.meta, { color: theme.textSecondary }]}>Start one above</Text>
+    </Reanimated.View>
+  ) : groups.map((group, index) => {
+    const grouped = group.entries.length > 1;
+    const isExpanded = grouped && expanded.has(group.key);
+    // A named A → B → A (location v3 PR 14): its name, a strip of its parts, never started again.
+    const named = Boolean(group.name);
+    return (
+      <Reanimated.View entering={entering} exiting={exiting} key={group.key} layout={layout}>
+        <TodayBlockRow
+          activeTimerRunning={activeTimerRunning}
+          blockSeconds={group.totalSeconds}
+          count={grouped ? group.entries.length : 0}
+          deletable={canDeleteGroup(group)}
+          diagnostic={diagnostic}
+          divider={index > 0}
+          durationSeconds={group.totalSeconds}
+          entry={group.representative.entry}
+          expanded={grouped ? isExpanded : undefined}
+          icon={activityIconFor(group.representative.entry.categoryId)}
+          meta={rowMeta(group, nowMs, clockFormat)}
+          parts={named ? [...group.entries].reverse().map(({ entry, overlapSeconds }) => ({ entry, seconds: overlapSeconds })) : undefined}
+          startAgain={!named}
+          title={named ? group.name : undefined}
+          // The Expand/Collapse prefix already says how many entries the group holds.
+          spokenLabel={rowSpokenLabel(group, nowMs, clockFormat, { omitCount: grouped })}
+          onDelete={() => onDeleteEntries(group.entries.map(({ entry }) => entry))}
+          onOpen={() => (grouped ? toggle(group.key) : onOpenEntry(group.representative.entry))}
+          onReplay={() => onReplayEntry(group.representative.entry)}
+          reduceMotion={reduceMotion}
+          rowLanding={rowLanding}
+          rowPop={rowPop}
+          theme={theme}
+        />
+        {isExpanded ? (
+          <Reanimated.View entering={entering} exiting={exiting} layout={layout} testID={`today-block-children-${group.key}`}>
+            {group.entries.map(({ entry, overlapSeconds }) => (
+              <Reanimated.View entering={entering} exiting={exiting} key={entry.id} layout={layout}>
+                <TodayBlockRow
+                  activeTimerRunning={activeTimerRunning}
+                  blockSeconds={overlapSeconds}
+                  child
+                  count={0}
+                  deletable={Boolean(entry.stoppedAt)}
+                  divider
+                  durationSeconds={overlapSeconds}
+                  entry={entry}
+                  icon={activityIconFor(entry.categoryId)}
+                  meta={rowTimeRange(entry, nowMs, clockFormat)}
+                  spokenLabel={rowSpokenLabel({ entries: [{ entry, overlapSeconds }], key: entry.id, representative: { entry, overlapSeconds }, totalSeconds: overlapSeconds }, nowMs, clockFormat)}
+                  onDelete={() => onDeleteEntries([entry])}
+                  onOpen={() => onOpenEntry(entry)}
+                  onReplay={() => onReplayEntry(entry)}
+                  reduceMotion={reduceMotion}
+                  rowLanding={rowLanding}
+                  rowPop={rowPop}
+                  theme={theme}
+                />
+              </Reanimated.View>
+            ))}
+          </Reanimated.View>
+        ) : null}
+      </Reanimated.View>
+    );
+  });
   return (
     <View style={styles.section} testID="today-blocks">
       <View style={styles.head}>
-        <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header" style={[styles.heading, { color: theme.textPrimary }]}>
+        <Text {...mobileTextProps("sectionHeading")} accessibilityRole="header" style={[styles.heading, wide && styles.wideHeading, { color: theme.textPrimary }]}>
           Today's blocks
         </Text>
         {groups.length ? (
@@ -124,74 +195,11 @@ export function TodayBlockRows({
         onLayout={(event) => recordMobileLayout(diagnostic, "today-blocks.card", event)}
         style={[styles.card, { backgroundColor: theme.surface }]}
       >
-        {groups.length === 0 ? (
-          <Reanimated.View entering={entering} layout={layout} style={styles.empty}>
-            <Text {...mobileTextProps("itemTitle")} style={[styles.title, { color: theme.textPrimary }]}>No blocks yet</Text>
-            <Text {...mobileTextProps("metadata")} style={[styles.meta, { color: theme.textSecondary }]}>Start one above</Text>
-          </Reanimated.View>
-        ) : groups.map((group, index) => {
-          const grouped = group.entries.length > 1;
-          const isExpanded = grouped && expanded.has(group.key);
-          // A named A → B → A (location v3 PR 14): its name, a strip of its parts, never started again.
-          const named = Boolean(group.name);
-          return (
-            <Reanimated.View entering={entering} exiting={exiting} key={group.key} layout={layout}>
-              <TodayBlockRow
-                activeTimerRunning={activeTimerRunning}
-                blockSeconds={group.totalSeconds}
-                count={grouped ? group.entries.length : 0}
-                deletable={canDeleteGroup(group)}
-                diagnostic={diagnostic}
-                divider={index > 0}
-                durationSeconds={group.totalSeconds}
-                entry={group.representative.entry}
-                expanded={grouped ? isExpanded : undefined}
-                icon={activityIconFor(group.representative.entry.categoryId)}
-                meta={rowMeta(group, nowMs, clockFormat)}
-                parts={named ? [...group.entries].reverse().map(({ entry, overlapSeconds }) => ({ entry, seconds: overlapSeconds })) : undefined}
-                startAgain={!named}
-                title={named ? group.name : undefined}
-                // The Expand/Collapse prefix already says how many entries the group holds.
-                spokenLabel={rowSpokenLabel(group, nowMs, clockFormat, { omitCount: grouped })}
-                onDelete={() => onDeleteEntries(group.entries.map(({ entry }) => entry))}
-                onOpen={() => (grouped ? toggle(group.key) : onOpenEntry(group.representative.entry))}
-                onReplay={() => onReplayEntry(group.representative.entry)}
-                reduceMotion={reduceMotion}
-                rowLanding={rowLanding}
-                rowPop={rowPop}
-                theme={theme}
-              />
-              {isExpanded ? (
-                <Reanimated.View entering={entering} exiting={exiting} layout={layout} testID={`today-block-children-${group.key}`}>
-                  {group.entries.map(({ entry, overlapSeconds }) => (
-                    <Reanimated.View entering={entering} exiting={exiting} key={entry.id} layout={layout}>
-                      <TodayBlockRow
-                        activeTimerRunning={activeTimerRunning}
-                        blockSeconds={overlapSeconds}
-                        child
-                        count={0}
-                        deletable={Boolean(entry.stoppedAt)}
-                        divider
-                        durationSeconds={overlapSeconds}
-                        entry={entry}
-                        icon={activityIconFor(entry.categoryId)}
-                        meta={rowTimeRange(entry, nowMs, clockFormat)}
-                        spokenLabel={rowSpokenLabel({ entries: [{ entry, overlapSeconds }], key: entry.id, representative: { entry, overlapSeconds }, totalSeconds: overlapSeconds }, nowMs, clockFormat)}
-                        onDelete={() => onDeleteEntries([entry])}
-                        onOpen={() => onOpenEntry(entry)}
-                        onReplay={() => onReplayEntry(entry)}
-                        reduceMotion={reduceMotion}
-                        rowLanding={rowLanding}
-                        rowPop={rowPop}
-                        theme={theme}
-                      />
-                    </Reanimated.View>
-                  ))}
-                </Reanimated.View>
-              ) : null}
-            </Reanimated.View>
-          );
-        })}
+        {wide ? (
+          <ScrollView nestedScrollEnabled style={styles.wideHistory} testID="today-wide-history">
+            {rows}
+          </ScrollView>
+        ) : rows}
       </Reanimated.View>
     </View>
   );
@@ -490,6 +498,8 @@ const styles = StyleSheet.create({
   section: { gap: 10 },
   head: { alignItems: "baseline", flexDirection: "row", gap: 12, justifyContent: "space-between" },
   heading: { flexShrink: 1, fontSize: 17, fontWeight: "600", letterSpacing: -0.2 },
+  wideHeading: { fontWeight: "700" },
+  wideHistory: { height: QUICK_START_MOSAIC.wideHeight },
   caption: { fontSize: 13 },
   card: { borderRadius: DAYFRAME_BLOCKS.radius.phoneCard, overflow: "hidden" },
   empty: { gap: 2, minHeight: 64, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 10 },

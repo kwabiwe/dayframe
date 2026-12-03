@@ -19,7 +19,7 @@ import type { MobileTheme } from "../../lib/mobileTheme";
 import { localPresenceEntering } from "../../lib/motion";
 import { MOBILE_DISPLAY_FONT, mobileTextProps } from "../../lib/mobileTypography";
 import { monthGridLeadingBlanks, reportHeroSpokenLabel, reportStackHeights } from "../../lib/reportsBlocks";
-import type { ReportRange, ReportRangeChoice } from "../../lib/reportsRanges";
+import type { ReportPreset, ReportRange, ReportRangeChoice } from "../../lib/reportsRanges";
 
 // Blocks Reports (design/blocks/ios.html, renderReports): range switch, hero total, week columns,
 // month grid and goal streak. ReportsTab owns data, ranges, sheets and the focused day.
@@ -36,8 +36,20 @@ const WEEK_COLUMN_HEIGHT = 170;
 const MONTH_STACK_HEIGHT = 24;
 
 /** Week · Month, with "More" for Today, Year and custom ranges (owner decision D9). */
+const compactPresets = [
+  { key: "week", label: "Week", accessibilityLabel: "This week" },
+  { key: "month", label: "Month", accessibilityLabel: "This month" },
+] as const;
+
+const expandedPresets = [
+  { key: "today", label: "Today", accessibilityLabel: "Today" },
+  ...compactPresets,
+  { key: "year", label: "Year", accessibilityLabel: "This year" },
+] as const;
+
 export function ReportRangeSwitch({
   choice,
+  expanded = false,
   moreAccessibilityLabel,
   moreLabel,
   moreRef,
@@ -48,30 +60,35 @@ export function ReportRangeSwitch({
   theme,
 }: {
   choice: ReportRangeChoice;
+  expanded?: boolean;
   /** The full range ("Choose report dates, 1 Oct 2026 – 5 Oct 2026") when More holds the range. */
   moreAccessibilityLabel: string;
   moreLabel: string;
   moreRef?: Ref<View>;
-  onChoose: (value: "week" | "month") => void;
+  onChoose: (value: ReportPreset) => void;
   onMore: () => void;
   reduceMotion: boolean;
   stretch?: boolean;
   theme: MobileTheme;
 }) {
-  const selected = choice === "week" ? 0 : choice === "month" ? 1 : 2;
+  const presets: readonly { key: ReportPreset; label: string; accessibilityLabel: string }[] = expanded
+    ? expandedPresets : compactPresets;
+  const presetIndex = presets.findIndex(({ key }) => key === choice);
+  const selected = presetIndex === -1 ? presets.length : presetIndex;
+  const arrangement = expanded ? "expanded" : stretch ? "stretch" : "compact";
   const [layout, setLayout] = useState({
-    stretch,
+    arrangement,
     revision: 0,
     frames: [] as Array<{ x: number; width: number } | undefined>,
   });
   // Keep the buttons mounted. Only the thumb waits for this arrangement's frames.
-  if (layout.stretch !== stretch) {
-    setLayout({ stretch, revision: layout.revision + 1, frames: [] });
+  if (layout.arrangement !== arrangement) {
+    setLayout({ arrangement, revision: layout.revision + 1, frames: [] });
   }
   const x = useSharedValue(0);
   const width = useSharedValue(0);
   const previousSelection = useRef(selected);
-  const frame = layout.stretch === stretch ? layout.frames[selected] : undefined;
+  const frame = layout.arrangement === arrangement ? layout.frames[selected] : undefined;
   useLayoutEffect(() => {
     const selectionChanged = previousSelection.current !== selected;
     previousSelection.current = selected;
@@ -100,8 +117,9 @@ export function ReportRangeSwitch({
       return { ...current, frames };
     });
   };
-  const segment = (index: number, label: string, onPress: () => void, accessibilityLabel: string, ref?: Ref<View>) => (
+  const segment = (key: string, index: number, label: string, onPress: () => void, accessibilityLabel: string, ref?: Ref<View>) => (
     <Pressable
+      key={key}
       ref={ref}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
@@ -109,13 +127,13 @@ export function ReportRangeSwitch({
       onLayout={measure(index)}
       onPress={onPress}
       style={[styles.segment, stretch && styles.stretchedSegment]}
-      testID={`reports-range-${index === 0 ? "week" : index === 1 ? "month" : "more"}`}
+      testID={`reports-range-${key}`}
     >
       <Text
         {...mobileTextProps("control")}
         ellipsizeMode="tail"
         numberOfLines={1}
-        testID={index === 2 ? "reports-range-label" : undefined}
+        testID={key === "more" ? "reports-range-label" : undefined}
         style={[styles.segmentLabel, { color: selected === index ? theme.textPrimary : theme.textSecondary }]}
       >
         {label}
@@ -129,9 +147,11 @@ export function ReportRangeSwitch({
         pointerEvents="none"
         style={[styles.thumb, { backgroundColor: theme.mode === "dark" ? theme.surfaceMuted : theme.surface }, thumb]}
       /> : null}
-      {segment(0, "Week", () => onChoose("week"), "This week")}
-      {segment(1, "Month", () => onChoose("month"), "This month")}
-      {segment(2, moreLabel, onMore, selected === 2 ? moreAccessibilityLabel : "More ranges: today, year or chosen dates", moreRef)}
+      {presets.map(({ key, label, accessibilityLabel }, index) =>
+        segment(key, index, label, () => onChoose(key), accessibilityLabel))}
+      {segment("more", presets.length, expanded ? "Custom dates" : moreLabel, onMore,
+        selected === presets.length ? moreAccessibilityLabel
+          : expanded ? "Choose custom report dates" : "More ranges: today, year or chosen dates", moreRef)}
     </View>
   );
 }
@@ -258,7 +278,7 @@ export const ReportWeekColumns = memo(function ReportWeekColumns({
   return (
     <View
       accessibilityLabel="This week in blocks"
-      style={[styles.weekCard, { backgroundColor: theme.surface }]}
+      style={[styles.weekCard, expanded && styles.expandedWeekCard, { backgroundColor: theme.surface }]}
       testID="reports-week-columns"
     >
       {days.map((day) => {
@@ -453,6 +473,7 @@ const styles = StyleSheet.create({
   delta: { overflow: "hidden", borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, fontSize: 12.5, fontWeight: "700", fontVariant: ["tabular-nums"] },
   // Columns touch (no gap) so each is a full-width, 208-point-tall target: at least 44 points wide
   // from a 375-point screen; Display Zoom at 320 points gives about 39, and nothing overflows.
+  expandedWeekCard: { flexGrow: 1, paddingHorizontal: 0 },
   weekCard: { flexDirection: "row", height: 236, borderRadius: DAYFRAME_BLOCKS.radius.phoneCard, paddingHorizontal: 8, paddingTop: 16, paddingBottom: 12 },
   weekColumn: { flex: 1, minWidth: 0, gap: 8, justifyContent: "flex-end", paddingHorizontal: 3.5 },
   weekStack: { flex: 1, flexDirection: "column-reverse", gap: 3 },

@@ -4,7 +4,7 @@ import { KeepTodayAwake, useKeepTodayAwake } from "@/lib/deviceDisplay";
 import { buildWatchDisplay, useWatchTimer, watchStopTime } from "@/lib/watchTimer";
 import { FORGOTTEN_TIMER_AGE_MS, forgottenTimerAvailable, subscribeForgottenTimerOpens } from "@/lib/forgottenTimer";
 import { ForgottenTimerCard } from "@/components/today/ForgottenTimerCard";
-import { CalendarOverview, CalendarViewSelector } from "@/components/calendar/CalendarOverview";
+import { CalendarOverview, CalendarToolbar, type WideCalendarMode } from "@/components/calendar/CalendarOverview";
 import { dashboardPresentationLayout } from "@/lib/dashboardPresentationLayout";
 import { useDashboardClockTicks, useLiveTimeInFront } from "@/lib/dashboardClock";
 import { DAYFRAME_NATIVE_TABS } from "@/lib/nativeTabs";
@@ -1942,9 +1942,9 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       historySourceEntries.filter((entry) => !isReviewNeededEntry(entry)),
       Date.now()
     );
-    return layoutQuickStartMosaic(rankQuickStartActivities(pinned, weekly));
+    return layoutQuickStartMosaic(rankQuickStartActivities(pinned, weekly), splitToday);
     // todayKey moves the seven-day window at midnight.
-  }, [historySourceEntries, sortedCategories, todayKey]);
+  }, [historySourceEntries, sortedCategories, splitToday, todayKey]);
   // The Play orb's bloom: pinned activities first, then the most used over the last seven days.
   const bloomActivityList = useMemo(() => {
     const recent = weeklySecondsByActivity(
@@ -2561,7 +2561,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const nativeRefreshColors = useMemo(() => pullRefreshColors(theme.mode), [theme.mode]);
   const nativeCalendarModel = useMemo(
     () => ({ ...nativeCalendarBridge.model, layout: calendarLayout, refreshing: false,
-      scrollToNowRequest: calendarScrollToNow, externalViewSelector: expandedCalendar, refreshBlockColors: nativeRefreshColors }),
+      scrollToNowRequest: calendarScrollToNow, externalViewSelector: expandedCalendar, externalHeader: expandedCalendar, refreshBlockColors: nativeRefreshColors }),
     [calendarLayout, calendarScrollToNow, expandedCalendar, nativeCalendarBridge.model, nativeRefreshColors],
   );
   const nativeCalendarModelRefreshing = useMemo(
@@ -4455,6 +4455,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     const renderRows = (section: (typeof todaySections)[number]) => (
       <TodayBlockRows
         activeTimerRunning={Boolean(displayedActiveEntry)}
+        wide={splitToday}
         activityIconFor={(categoryId) => (categoryId ? categoryIconById.get(categoryId) ?? null : null)}
         groups={groupHistoryDayEntries(section.entries)}
         nowMs={minuteNow}
@@ -4516,49 +4517,44 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                 />
               </View>
 
-              <View style={{ flexDirection: splitToday ? "row" : "column", gap: 14, alignItems: "stretch" }}
-                testID={splitToday ? "today-split" : undefined}>
-                <View style={[styles.contentStack, splitToday && { flex: 1, minWidth: 0 }]}>
-                <TodayGoalFrame dateLabel={formatEyebrowDay(currentDate)} theme={theme} {...todayGoalFrame} />
+              <TodayGoalFrame dateLabel={formatEyebrowDay(currentDate)} inline={splitToday} theme={theme} {...todayGoalFrame} />
 
-                {overdue && data ? <ForgottenTimerCard
-                  key={`${data.workspace.id}:${data.user.id}:${overdue.id}`}
-                  entryId={overdue.id}
-                  startedAt={overdue.startedAt}
-                  owner={timerStopOwner(data)}
-                  visible={isFocused && appIsForeground}
-                  refresh={() => { void load({ silent: true }); }}
-                  reduceMotion={reduceMotion}
-                  theme={theme}
-                  clockFormat={clockFormat}
-                /> : null}
+              {overdue && data ? <ForgottenTimerCard
+                key={`${data.workspace.id}:${data.user.id}:${overdue.id}`}
+                entryId={overdue.id}
+                startedAt={overdue.startedAt}
+                owner={timerStopOwner(data)}
+                visible={isFocused && appIsForeground}
+                refresh={() => { void load({ silent: true }); }}
+                reduceMotion={reduceMotion}
+                theme={theme}
+                clockFormat={clockFormat}
+              /> : null}
 
-                <TodayTimerSurface
-                  // While the Stop flight's ghost holds the block's place, the block is hidden; once Stop
-                  // commits the idle card comes in at once instead of waiting for the retained exit, and
-                  // the stopped block never comes back after the ghost has gone (useStopFlightExit).
-                  active={stopFlightExit.showIdle ? null : todayLivePresentation}
-                  clockFormat={clockFormat}
-                  liveHidden={stopFlightExit.liveHidden}
-                  openTrip={freshOpenTrip(data?.openTrip, minuteNow)}
-                  motionPaused={!isFocused}
-                  activeTimerActionsStyle={activeTimerActionsStyle}
-                  activeTimerDetailsStyle={activeTimerDetailsStyle}
-                  liveLanding={liveLanding}
-                  onAddTime={openManualEntry}
-                  onOpenActiveTimer={() => presentActiveEditor("existing_active_timer")}
-                  onStartActivity={(activityId) => startFromToday(activityId)}
-                  onStartBlank={() => startFromToday(null)}
-                  onStop={stopFromToday}
-                  onSwitch={openSwitchSheet}
-                  quickStartColumns={quickStartColumns}
-                  reduceMotion={reduceMotion}
-                  runningActivityId={displayedActiveEntry?.categoryId ?? null}
-                  theme={theme}
-                />
-                </View>
-                <View style={[styles.contentStack, splitToday && { flex: 1, minWidth: 0 }]}>
-                <Reanimated.View layout={localLayoutTransition(reduceMotion)}>
+              <TodayTimerSurface
+                // While the Stop flight's ghost holds the block's place, the block is hidden; once Stop
+                // commits the idle card comes in at once instead of waiting for the retained exit, and
+                // the stopped block never comes back after the ghost has gone (useStopFlightExit).
+                active={stopFlightExit.showIdle ? null : todayLivePresentation}
+                clockFormat={clockFormat}
+                liveHidden={stopFlightExit.liveHidden}
+                openTrip={freshOpenTrip(data?.openTrip, minuteNow)}
+                motionPaused={!isFocused}
+                activeTimerActionsStyle={activeTimerActionsStyle}
+                activeTimerDetailsStyle={activeTimerDetailsStyle}
+                liveLanding={liveLanding}
+                onAddTime={openManualEntry}
+                onOpenActiveTimer={() => presentActiveEditor("existing_active_timer")}
+                onStartActivity={(activityId) => startFromToday(activityId)}
+                onStartBlank={() => startFromToday(null)}
+                onStop={stopFromToday}
+                onSwitch={openSwitchSheet}
+                quickStartColumns={quickStartColumns}
+                reduceMotion={reduceMotion}
+                runningActivityId={displayedActiveEntry?.categoryId ?? null}
+                theme={theme}
+                wide={splitToday}
+                timeline={
                   <TodayRibbonSection
                     entries={todayRibbonEntries}
                     nowMs={minuteNow}
@@ -4566,19 +4562,15 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                     onOpenEntry={openTodayEntry}
                     onOpenWhereWent={openReportsToday}
                     reduceMotion={reduceMotion}
+                    stretch={splitToday}
                     theme={theme}
                     whereWent={todayWhereWent}
                     whereWentQuiet={todayWhereWentQuiet}
                   />
-                </Reanimated.View>
-                {/* Moves with the timer card and mosaic above it (Reanimated owns Today motion). */}
-                <Reanimated.View layout={localLayoutTransition(reduceMotion)}>
-                  {/* Location v4 step 14: the Review card is now one quiet chip, opening Calendar › List at the first "?". */}
-                  <TodayChecksChip count={todayCheckCount} onOpen={openTodayChecks} reduceMotion={reduceMotion} theme={theme} />
-                </Reanimated.View>
-                {splitToday ? todaySections.map((section) => <View key={section.key}>{renderRows(section)}</View>) : null}
-                </View>
-              </View>
+                }
+                checks={<TodayChecksChip count={todayCheckCount} onOpen={openTodayChecks} reduceMotion={reduceMotion} theme={theme} />}
+                blocks={splitToday ? todaySections.map((section) => <View key={section.key}>{renderRows(section)}</View>) : undefined}
+              />
             </Animated.View>
           )}
           renderItem={({ item }) => renderRows(item)}
@@ -4638,6 +4630,11 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   function renderDashboardTab(tab: DayframeDashboardTab, isFocused: boolean) {
     if (tab === "timer") return renderTodayTab(isFocused);
     if (tab === "calendar") {
+      const changeCalendarMode = (mode: WideCalendarMode) => {
+        playHaptic("tick");
+        if (mode !== "list") setCalendarGridView(mode);
+        changeCalendarLayout(mode === "list" ? "list" : "grid");
+      };
       const routeOpenEvent = (kind: NativeCalendarActionKind, actionId: string, entries = nativeCalendarBridge.actionEntries) => {
         routeNativeCalendarOpenEvent(
           { actionId, kind },
@@ -4675,17 +4672,18 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                 theme={theme}
               />
             </Animated.View>
-            {expandedCalendar ? (
-              <CalendarViewSelector
-                count={calendarColumns}
-                mode={calendarLayout === "list" ? "list" : showCalendarOverview ? "overview" : "day"}
-                onChange={(mode) => {
-                  playHaptic("tick");
-                  if (mode !== "list") setCalendarGridView(mode);
-                  changeCalendarLayout(mode === "list" ? "list" : "grid");
-                }}
-                theme={theme}
-              />
+            {expandedCalendar && !showCalendarOverview ? (
+              <View style={styles.wideCalendarToolbar}>
+                <CalendarToolbar
+                  count={calendarColumns}
+                  heading={formatLocaleDate(dateFromKey(selectedDayKey), { weekday: "short", month: "short", day: "numeric" })}
+                  mode={calendarLayout === "list" ? "list" : "day"}
+                  onChange={changeCalendarMode}
+                  onNavigate={shiftSelectedCalendarDay}
+                  onToday={pressCalendarToday}
+                  theme={theme}
+                />
+              </View>
             ) : null}
             <View
               pointerEvents={showCalendarOverview ? "none" : "auto"}
@@ -4725,6 +4723,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             {showCalendarOverview ? (
               <CalendarOverview
                 count={calendarColumns}
+                onChangeMode={changeCalendarMode}
                 input={nativeCalendarInput}
                 selectedBridge={nativeCalendarBridge}
                 refreshing={isFocused && refreshing}

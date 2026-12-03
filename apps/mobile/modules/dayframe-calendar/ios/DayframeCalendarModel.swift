@@ -209,6 +209,7 @@ struct DayframeCalendarPresentation: Equatable {
   let refreshing: Bool
   let refreshBlockColors: [String]
   let externalViewSelector: Bool
+  let externalHeader: Bool
   let scrollToNowRequest: Int
   let selectedDayKey: String
   let selectedDayTitle: String
@@ -242,6 +243,7 @@ struct DayframeCalendarPresentation: Equatable {
     refreshing = record.refreshing
     refreshBlockColors = Array((record.refreshBlockColors ?? []).prefix(6))
     externalViewSelector = record.externalViewSelector ?? false
+    externalHeader = record.externalHeader ?? false
     scrollToNowRequest = record.scrollToNowRequest ?? 0
     selectedDayKey = record.selectedDayKey
     selectedDayTitle = record.selectedDayTitle

@@ -29,6 +29,7 @@ export const TodayGoalFrame = memo(function TodayGoalFrame({
   diagnostic,
   goalHours,
   goalSeconds,
+  inline = false,
   percent,
   theme,
   totalSeconds,
@@ -39,6 +40,7 @@ export const TodayGoalFrame = memo(function TodayGoalFrame({
   goalHours: number;
   /** Framed time that fills the goal; less than the total when an activity doesn't count. */
   goalSeconds?: number;
+  inline?: boolean;
   percent: number;
   theme: MobileTheme;
   totalSeconds: number;
@@ -68,7 +70,7 @@ export const TodayGoalFrame = memo(function TodayGoalFrame({
           ? `${spokenDuration(totalSeconds)} framed, ${spokenDuration(counted)} toward your daily goal of ${spokenGoal(goalHours)}, ${percent} percent.`
           : `${spokenDuration(totalSeconds)} framed. Daily goal ${spokenGoal(goalHours)}, ${percent} percent.`}
         accessible
-        style={styles.goal}
+        style={[styles.goal, inline && styles.inlineGoal]}
       >
         <View style={styles.head}>
           <Text
@@ -88,13 +90,13 @@ export const TodayGoalFrame = memo(function TodayGoalFrame({
             {partial ? `framed · ${compactDuration(counted)} toward ` : "framed of "}
             {goalLabel(goalHours)}
           </Text>
-          <Text {...mobileTextProps("metadata")} style={[styles.percent, { color: theme.textSecondary }]}>
+          <Text {...mobileTextProps("metadata")} style={[styles.percent, inline && styles.inlinePercent, { color: theme.textSecondary }]}>
             {percent}%
           </Text>
         </View>
         <View
           onLayout={(event) => recordMobileLayout(diagnostic, "today.goal.cells", event)}
-          style={[styles.cells, cells.length > DENSE_GOAL_CELLS && styles.cellsDense]}
+          style={[styles.cells, inline && styles.inlineCells, cells.length > DENSE_GOAL_CELLS && styles.cellsDense]}
         >
           {cells.map((cell, index) => (
             <View key={index} style={[styles.cell, cells.length > DENSE_GOAL_CELLS && styles.cellDense, { backgroundColor: theme.surfaceMuted }]}>
@@ -120,6 +122,9 @@ const styles = StyleSheet.create({
   section: { gap: 6 },
   eyebrow: { fontSize: 11, fontWeight: "600", letterSpacing: 0.9 },
   goal: { gap: 10 },
+  inlineGoal: { flexDirection: "row", alignItems: "center", gap: 16 },
+  inlinePercent: { marginLeft: 8 },
+  inlineCells: { flex: 1, maxWidth: 640 },
   head: { alignItems: "baseline", columnGap: 8, flexDirection: "row", flexWrap: "wrap" },
   total: { fontFamily: MOBILE_DISPLAY_FONT.extraBold, fontSize: 30, fontVariant: ["tabular-nums"], letterSpacing: -0.9, lineHeight: 34 },
   of: { flexShrink: 1, fontSize: 14 },

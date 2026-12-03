@@ -68,6 +68,7 @@ export function TodayLiveBlock({
   onSwitch,
   reduceMotion,
   theme,
+  stretch = false,
 }: {
   active: TodayLiveBlockPresentation;
   actionsStyle?: ComponentProps<typeof Animated.View>["style"];
@@ -85,6 +86,7 @@ export function TodayLiveBlock({
   onSwitch: () => void;
   reduceMotion: boolean;
   theme: MobileTheme;
+  stretch?: boolean;
 }) {
   const colors = useMemo(() => {
     if (!active.categoryColor) return { fill: theme.surfaceRaised, text: theme.textPrimary };
@@ -99,7 +101,7 @@ export function TodayLiveBlock({
   const registerLiveNode = useMemo(() => flightNodeRef(ghost ? undefined : LIVE_FLIGHT_NODE), [ghost]);
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, stretch && styles.fill]}>
       <Reanimated.View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
@@ -115,7 +117,7 @@ export function TodayLiveBlock({
       collapsable={false}
       onLayout={swipe.onCardLayout}
       ref={registerLiveNode}
-      style={[styles.card, { backgroundColor: colors.fill }, swipe.cardStyle]}
+      style={[styles.card, stretch && styles.fill, { backgroundColor: colors.fill }, swipe.cardStyle]}
       testID={ghost ? "today-live-ghost" : "today-live-block"}
     >
       <TodayLiveRing
@@ -135,9 +137,9 @@ export function TodayLiveBlock({
         accessibilityValue={{ text: `${activityName}. ${active.title}. ${spokenDuration(elapsed.seconds)} so far.` }}
         disabled={!active.hasLiveActiveTimer}
         onPress={onOpen}
-        style={({ pressed }) => [styles.main, pressed && active.hasLiveActiveTimer ? styles.pressed : null]}
+        style={({ pressed }) => [styles.main, stretch && styles.fill, pressed && active.hasLiveActiveTimer ? styles.pressed : null]}
       >
-        <Reanimated.View style={[styles.content, landingStyle, ghostContentStyle]} testID="today-live-content">
+        <Reanimated.View style={[styles.content, stretch && styles.fill, landingStyle, ghostContentStyle]} testID="today-live-content">
           <View style={styles.topRow}>
             <View style={[styles.chip, { backgroundColor: colorWithAlpha(colors.text, 0.14) }]}>
               {active.categoryColor ? (
@@ -177,7 +179,7 @@ export function TodayLiveBlock({
           </Animated.View>
           {/* The start time wraps instead of clipping: when it is too wide to sit beside the
               actions, the reserved action space moves to its own line and the card grows. */}
-          <View style={styles.footer}>
+          <View style={[styles.footer, stretch && styles.footerBottom]}>
             <Animated.View style={[styles.details, detailsStyle]}>
               {active.startedLabel ? (
                 <Text {...mobileTextProps("metadata")} numberOfLines={2} style={[styles.meta, { color: colors.text }]}>
@@ -317,6 +319,8 @@ export function liveActionsContain(x: number, y: number, width: number, height: 
 }
 
 const styles = StyleSheet.create({
+  fill: { flexGrow: 1 },
+  footerBottom: { marginTop: "auto" },
   wrap: { position: "relative" },
   switchReveal: {
     alignItems: "center",
