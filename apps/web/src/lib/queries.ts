@@ -429,6 +429,7 @@ export async function getBootstrapData(
   session: RequestSession = getDevSession(),
   options: {
     selectedDate?: string | Date | null;
+    mobileView?: boolean;
     /**
      * The web viewer's zone (the `dayframe_tz` cookie), when the browser sent it: days, weeks and
      * series then start at that zone's midnights instead of the server's (UTC on Vercel). Callers
@@ -470,21 +471,21 @@ export async function getBootstrapData(
   ] = await runBootstrapReads([
     () => getUser(session),
     () => getWorkspaces(session),
-    () => getClients(session),
+    () => options.mobileView ? [] : getClients(session),
     () => getCategories(session),
     () => getGoalExcludedCategoryIds(session),
     () => getProjects(session),
     () => getTags(session),
     () => getPlaces(session),
     () => getLearnedPlaces(session),
-    () => getAutomationRules(session),
+    () => options.mobileView ? [] : getAutomationRules(session),
     () => getTimeEntries(session, entryScopes.recent),
     () => getTimeEntries(session, entryScopes.history),
     () => getTimeEntries(session, entryScopes.day),
     () => getTimeEntries(session, entryScopes.week),
     () => getActiveEntry(session),
     () => getReviewItems(session),
-    () => getActivityEvents(session),
+    () => options.mobileView ? [] : getActivityEvents(session),
     () => getCategoryUsageRanks(session),
     () => getTaskSuggestionSets(session),
     () => getDashboardStats(session, dateRange, capturedNow),
