@@ -12,6 +12,7 @@ import type {
 } from "@dayframe/shared";
 import { REVIEW_DECISION_PAYLOAD_KEY } from "./review-decision-signal";
 import { OPEN_TRIP_ORIGIN_LOOKBACK_MS } from "./location/open-trip-window";
+import { savedPlaceVisitsOnlyEnabled } from "./location/location-rollout";
 import { foldedOutingMemberSql, OUTING_STAYS_SQL, outingStaysFromRows } from "./review-card-count";
 import {
   analyzeTimeIntervals,
@@ -302,7 +303,7 @@ export type BootstrapData = {
   categoryUsage: CategoryUsageRank[];
   taskSuggestions: RecentActivitySuggestion[];
   /**
-   * Web-only: the bounded pool a typed Description searches (most recent distinct variants from
+   * The bounded pool a typed Description searches (most recent distinct variants from
    * the last 26 weeks). `taskSuggestions` stays the compact contextual top 6 for the empty field
    * and for older clients; optional so a cached bootstrap from before the field still reads.
    */
@@ -335,6 +336,7 @@ const OPEN_TRIP_FRESH_MS = LOCATION_ENGINE_V2_CONFIG.maxContinuityGapMs;
  * the keys it does not keep. Stale entries (no replay since the phone went quiet) are not shown.
  */
 export async function getOpenTrip(session: RequestSession, capturedNow: string): Promise<OpenTripRow | null> {
+  if (savedPlaceVisitsOnlyEnabled()) return null;
   const result = await query<{ startedAt: string; lastObservedAt: string; fromPlaceId: string | null; travelMode: string | null }>(
     `select sg.metadata->'openTrip'->>'startedAt' as "startedAt",
             sg.metadata->'openTrip'->>'lastObservedAt' as "lastObservedAt",
@@ -484,7 +486,7 @@ export async function getBootstrapData(
     async () => options.mobileView ? [] : getClients(session),
     () => getCategories(session),
     () => getGoalExcludedCategoryIds(session),
-    () => getProjects(session),
+    async () => options.mobileView ? [] : getProjects(session),
     () => getTags(session),
     () => getPlaces(session),
     () => getLearnedPlaces(session),
@@ -563,8 +565,8 @@ export async function getBootstrapData(
       weekAdditionalOverlapSeconds: weekCoverage.additionalOverlapSeconds,
       ...(reviewOutingStays ? { reviewOutingStays } : { reviewOutingStaysOverflow: true })
     },
-    todaySeries: buildHourlySeries(dayEntries, dateRange, new Date(capturedNow), timeZone),
-    weekSeries: buildWeekSeries(weekEntries, dateRange, new Date(capturedNow), timeZone),
+    todaySeries: options.mobileView ? [] : buildHourlySeries(dayEntries, dateRange, capturedAt, timeZone),
+    weekSeries: options.mobileView ? [] : buildWeekSeries(weekEntries, dateRange, capturedAt, timeZone),
     openTrip
   };
 }

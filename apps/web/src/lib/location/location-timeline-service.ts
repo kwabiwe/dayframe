@@ -11,6 +11,7 @@ import {
 import { query } from "../db";
 import { buildDashboardDateRange } from "../queries";
 import { OPEN_TRIP_ORIGIN_LOOKBACK_MS } from "./open-trip-window";
+import { savedPlaceVisitsOnlyEnabled } from "./location-rollout";
 import type { RequestSession } from "../session";
 
 /**
@@ -219,6 +220,7 @@ export async function getLocationTimeline(
  * the newer journey (Codex r1 on #564).
  */
 async function getTimelineOpenTrip(session: RequestSession, now: Date, dayStart: string, dayEnd: string): Promise<TimelineOpenTrip | null> {
+  if (savedPlaceVisitsOnlyEnabled()) return null;
   const result = await query<{ fromId: string; trip: Record<string, unknown> }>(
     `select sg.client_segment_id as "fromId", sg.metadata->'openTrip' as "trip"
        from stay_segments sg

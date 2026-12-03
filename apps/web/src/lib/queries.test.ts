@@ -140,6 +140,22 @@ describe("query normalization context", () => {
     expect(mocks.query.mock.calls[0][0]).toContain("dayframe_sync.completed_entry_revisions");
   });
 
+  it("keeps the project catalogue and chart series out of the mobile read", async () => {
+    mocks.query.mockImplementation(async (statement: string) => {
+      if (statement.includes("with versions as materialized")) return { rows: [{ fingerprint: "views", inputs: [] }] };
+      if (statement.includes("dayframe_sync.completed_entry_revisions")) return { rows: [{ completedEntryRevision: "3" }] };
+      if (statement.includes("from projects p")) return { rows: [{ id: "legacy-project" }] };
+      return { rows: [] };
+    });
+    const mobile = await getBootstrapData(session, { mobileView: true });
+    expect(mobile).toMatchObject({ projects: [], todaySeries: [], weekSeries: [], taskSuggestionCandidates: [] });
+    expect(mocks.query.mock.calls.some(([sql]) => sql.includes("from projects p"))).toBe(false);
+    const web = await getBootstrapData(session);
+    expect(web.projects).toEqual([{ id: "legacy-project" }]);
+    expect(web.todaySeries).toHaveLength(8);
+    expect(web.weekSeries).toHaveLength(7);
+  });
+
   it("reads automation rule references from workspace-joined rows", async () => {
     mocks.query.mockImplementation(async (statement: string) => {
       if (statement.includes("from projects p")) return { rows: [] };

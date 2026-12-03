@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import type { RequestSession } from "../session";
 
@@ -91,6 +91,24 @@ describeWithDatabase("location timeline on disposable PostgreSQL (location v4 st
       legs: [{ startedAt: at(1_261), stoppedAt: at(1_430), mode: "walking", confidence: "sure", distanceMeters: 900 }] });
     expect(timeline.gaps).toEqual([]);
     expect(JSON.stringify(timeline)).not.toMatch(/latitude|longitude|centre/);
+  });
+
+  it("preserves completed locations and drops the live journey in saved-place-only mode", async () => {
+    const { getLocationTimeline } = await import("./location-timeline-service");
+    const { getOpenTrip } = await import("../queries");
+    const now = new Date(at(1_435));
+    const options = { date: "2026-10-20", timeZone: "UTC", now };
+    const previous = await getLocationTimeline(session, options);
+    expect(await getOpenTrip(session, now.toISOString())).not.toBeNull();
+    vi.stubEnv("DAYFRAME_LOCATION_SAVED_PLACES_ONLY", "1");
+    try {
+      const savedOnly = await getLocationTimeline(session, options);
+      expect(savedOnly.openTrip).toBeNull();
+      expect(savedOnly.items).toEqual(previous.items);
+      expect(await getOpenTrip(session, now.toISOString())).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("shows the unobserved afternoon as a gap once the journey is no longer fresh", async () => {
