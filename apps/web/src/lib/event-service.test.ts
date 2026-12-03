@@ -1229,8 +1229,9 @@ describe("place persistence", () => {
         "Workout",
         false,
         true,
-        // A newly saved place opts in to automatic logging by default.
-        true
+        // Automatic logging is on for newly saved places.
+        true,
+        null
       ]
     );
   });
@@ -1412,7 +1413,9 @@ describe("place persistence", () => {
         false,
         false,
         true,
-        // autoLog not supplied: left alone (an older app build never turns it off).
+        // An older app sends neither Log automatically nor explicit visit consent.
+        false,
+        false,
         false,
         false
       ]

@@ -78,6 +78,7 @@ import {
   type AutomaticLoggingCategoryKind
 } from "./automatic-category-service";
 import { getServerLocationRolloutMode } from "./location/location-rollout";
+import { LOCATION_AUTO_LOG_SOURCE } from "./location/location-auto-log";
 import { placeDisplayNameSql } from "./place-display";
 import { assignPlaceRoleWith, lockLocationOwnersForArchive, placeWriteMigrationError } from "./place-role-service";
 
@@ -575,6 +576,7 @@ async function processActivityEventWithClient(
     userId: session.userId
   });
   if (isHealthEvent(parsed.type)) delete parsed.rawPayload.serverHealthSourceDecision;
+  delete parsed.rawPayload.serverSavedPlaceAutoLog;
   if (boundedClient) setSyncPhase(boundedClient, "receipt_read");
   const fastDuplicate = parsed.clientEventId
     ? await findExistingActivityEventReceipt(parsed.clientEventId, session, boundedClient?.query)
@@ -582,7 +584,10 @@ async function processActivityEventWithClient(
   if (boundedClient) setSyncPhase(boundedClient, "canonical_read");
   const context = await getNormalizationContext(session, boundedClient?.query);
   let candidate = normalizeActivityEvent(parsed, context);
-  const suppressLegacyLocationSemantics =
+  const savedPlaceVisit = parsed.type === "geofence_exit" &&
+    (parsed.source === "geofence_specific" || parsed.source === "geofence_broad") &&
+    parsed.rawPayload.evidenceKind === "saved_place_visit";
+  const suppressLegacyLocationSemantics = !savedPlaceVisit &&
     getServerLocationRolloutMode() !== "v1" && isLegacyLocationSemanticInput(parsed);
   if (suppressLegacyLocationSemantics) {
     candidate = {
@@ -672,12 +677,15 @@ async function processActivityEventWithClient(
 
     if (startsTimer) await assertTimeEntryCatalogueReferences(client, session, candidate);
 
-    if (isHealthEvent(parsed.type) || parsed.type === "commute_detected") {
+    if (isHealthEvent(parsed.type) || parsed.type === "commute_detected" || savedPlaceVisit) {
       setSyncPhase(client, "owner_lock");
       await lockUserTimerState(client, session);
     }
 
     setSyncPhase(client, "effect");
+    if (savedPlaceVisit) {
+      candidate = await resolveSavedPlaceVisit(client, session, parsed, candidate);
+    }
     const sourceDecision: HealthSourceDecision = isHealthEvent(parsed.type)
       ? await inspectHealthSourceRevision(client,session,parsed.type,parsed.rawPayload) : {kind:"none"};
     if(sourceDecision.kind!=="none") {
@@ -966,7 +974,7 @@ async function processActivityEventWithClient(
           candidate.projectId ?? null,
           candidate.categoryId ?? null,
           candidate.placeId ?? null,
-          parsed.source,
+          savedPlaceVisit ? LOCATION_AUTO_LOG_SOURCE : parsed.source,
           candidate.confidence,
           descriptionForCreatedTimeEntry(parsed, candidate),
           startedAt,
@@ -4505,6 +4513,70 @@ function descriptionForCreatedTimeEntry(
 ) {
   if (event.type === "commute_detected") return null;
   return event.description ?? candidate.description ?? candidate.title;
+}
+
+async function resolveSavedPlaceVisit(
+  client: pg.PoolClient,
+  session: RequestSession,
+  event: z.output<typeof ActivityEventInputSchema>,
+  candidate: CandidateActivity
+): Promise<CandidateActivity> {
+  const startedAt = timestampStringOrNull(event.rawPayload.startedAt);
+  const stoppedAt = timestampStringOrNull(event.rawPayload.stoppedAt);
+  const durationMs = Date.parse(stoppedAt ?? "") - Date.parse(startedAt ?? "");
+  const place = event.placeId ? (await client.query<{
+    enabled: boolean;
+    autoLog: boolean;
+    radius: number;
+  }>(
+    `select logging_enabled and coalesce(visit_capture_opt_in, auto_log) as enabled,
+            auto_log as "autoLog", radius_meters as radius
+     from places where id = $1 and workspace_id = $2 and archived_at is null
+     for share`,
+    [event.placeId, session.workspaceId]
+  )).rows[0] : undefined;
+  const safeWindow = startedAt && stoppedAt && durationMs >= 5 * 60_000 && durationMs <= 30 * 24 * 60 * 60_000 &&
+    Date.parse(stoppedAt) === event.occurredAt.getTime() && Date.parse(stoppedAt) <= Date.now() + 60_000;
+  if (!place?.enabled || !safeWindow) {
+    return {
+      action: "record_only",
+      confidence: "low",
+      reviewStatus: "confirmed",
+      title: "Saved-place visit",
+      reason: "No opted-in place with a valid visit window matched.",
+      shouldClosePrevious: false
+    };
+  }
+  if (candidate.action !== "create_review_item" || !place.autoLog || event.source !== "geofence_specific" ||
+    place.radius > 250 || durationMs > 18 * 60 * 60_000 || event.rawPayload.confirmedInside !== true) return candidate;
+
+  // Even a short overlap makes this visit review-first. A previous review decision at the
+  // place stays authoritative where delayed uploads from two devices describe the same stay.
+  const { rows } = await client.query<{ blocked: boolean }>(
+    `select exists (
+       select 1 from time_entries where workspace_id = $1 and user_id = $2
+         and review_status <> 'ignored' and started_at < $4::timestamptz
+         and coalesce(stopped_at, 'infinity'::timestamptz) > $3::timestamptz
+     ) or exists (
+       select 1 from review_items where workspace_id = $1 and user_id = $2 and suggested_place_id = $5
+         and suggested_started_at < $4::timestamptz and suggested_stopped_at > $3::timestamptz
+     ) or exists (
+       select 1 from activity_events where workspace_id = $1 and user_id = $2 and suggested_place_id = $5
+         and event_type = 'geofence_exit' and occurred_at > $3::timestamptz
+         and case when raw_payload ->> 'serverSavedPlaceAutoLog' = 'true'
+           then (raw_payload ->> 'startedAt')::timestamptz < $4::timestamptz else false end
+     ) as blocked`,
+    [session.workspaceId, session.userId, startedAt, stoppedAt, event.placeId]
+  );
+  if (rows[0].blocked) return candidate;
+  event.rawPayload.serverSavedPlaceAutoLog = true;
+  return {
+    ...candidate,
+    action: "create_time_entry",
+    reviewStatus: "confirmed",
+    confidence: "medium_high",
+    reason: "Confirmed visit at a saved place with Log automatically enabled."
+  };
 }
 
 async function hasOverlappingTimeEntry(

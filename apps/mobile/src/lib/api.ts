@@ -295,6 +295,7 @@ export type MobileBootstrap = {
   };
   workspace: { id: string; name: string };
   locationRolloutMode?: LocationRolloutMode;
+  savedPlaceVisitsOnly?: boolean;
   dateRange?: MobileDateRange;
   activeEntry: MobileTimeEntry | null;
   stats?: MobileStats;
@@ -337,6 +338,7 @@ export type MobileBootstrap = {
     autoStart?: boolean;
     loggingEnabled?: boolean;
     autoLog?: boolean;
+    visitCaptureOptIn?: boolean;
   }>;
   learnedPlaces?: Array<{
     id: string;
@@ -399,6 +401,7 @@ export type PlaceMutationInput = {
   defaultCategoryId?: string | null;
   defaultActivityDescription?: string | null;
   loggingEnabled?: boolean;
+  visitCaptureOptIn?: boolean;
   /** "Log automatically" (owner decision 14 Oct 2026); the server keeps it off while logging is off. */
   autoLog?: boolean;
 };
@@ -635,7 +638,7 @@ type ApiJsonRead<T> =
   | { ok: true; payload: T }
   | { ok: false; message: string };
 
-export type MobilePlacesData = Pick<MobileBootstrap, "places" | "learnedPlaces" | "categories"> & {
+export type MobilePlacesData = Pick<MobileBootstrap, "places" | "learnedPlaces" | "categories" | "savedPlaceVisitsOnly"> & {
   user: Pick<MobileBootstrap["user"], "id">;
   workspace: Pick<MobileBootstrap["workspace"], "id">;
 };
@@ -2869,6 +2872,7 @@ export async function createPlace(input: { name: string } & PlaceMutationInput, 
       defaultActivityDescription: input.loggingEnabled === false ? null : input.defaultActivityDescription?.trim() || null,
       autoStart: false,
       loggingEnabled: input.loggingEnabled !== false,
+      visitCaptureOptIn: input.visitCaptureOptIn,
       // Log automatically (owner decision 14 Oct 2026): only with logging on (Codex r1 on #434).
       autoLog: input.loggingEnabled !== false && input.autoLog === true,
       ...(input.learnedPlaceId ? { learnedPlaceId: input.learnedPlaceId } : {}),

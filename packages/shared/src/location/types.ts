@@ -69,6 +69,7 @@ export type SavedPlaceForMatching = {
   radiusMeters: number;
   priority?: number;
   loggingEnabled?: boolean;
+  visitCaptureOptIn?: boolean;
   correctionScore?: number;
   /**
    * Archived (PRD D19 A10): the place matches only evidence from before this moment, so replay

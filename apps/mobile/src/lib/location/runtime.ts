@@ -124,6 +124,7 @@ async function bindOwnerUnsafe(owner: MobileAccountOwner, revision: number, expl
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (!timeZone || !ownerIsCurrent(owner, revision)) return false;
   return Boolean(await configureLocationAccount({ ...owner, deviceId, timeZone,
+    savedPlaceVisitsOnly: retained?.savedPlaceVisitsOnly,
     savedPlaces: retained?.savedPlaces ?? [], acceptedLearnedPlaces: retained?.acceptedLearnedPlaces ?? [] },
     undefined, enabled, revision));
 }
@@ -273,10 +274,15 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
       admitted = capture;
       if (!capture.context || !ownerIsCurrent(owner, revision)) return;
       const geofence = await import("../geofence");
-      await configureLocationAccount({ ...capture.context,
+      const savedPlaceVisitsOnly = bootstrap.savedPlaceVisitsOnly === true;
+      if (savedPlaceVisitsOnly && !capture.context.savedPlaceVisitsOnly && capture.binding?.enabled) {
+        await stopNativeLocationIntelligence();
+        await drainNativeLocationSignalsInBatchesUnsafe();
+      }
+      await configureLocationAccount({ ...capture.context, savedPlaceVisitsOnly,
         savedPlaces: bootstrap.places.flatMap(place => place.latitude == null || place.longitude == null ? [] : [{
           id: place.id, name: place.name, role: place.role ?? null, latitude: place.latitude, longitude: place.longitude,
-          radiusMeters: place.radiusMeters, priority: place.priority, loggingEnabled: place.loggingEnabled
+          radiusMeters: place.radiusMeters, priority: place.priority, loggingEnabled: place.loggingEnabled, visitCaptureOptIn: place.visitCaptureOptIn
         }]),
         acceptedLearnedPlaces: (bootstrap.learnedPlaces ?? []).flatMap(place => place.status !== "accepted" ? [] : [{
           id: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude,
@@ -284,12 +290,14 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
         }])
       }, rolloutMode, Boolean(capture.binding?.enabled && await geofence.getLocationLearningEnabled()), revision);
       if (!ownerIsCurrent(owner, revision)) return;
+      if (savedPlaceVisitsOnly) await geofence.stopLocationLearningIfStarted();
     } finally {
       // However the account setup ended (a failure too), a consenting capture gets normal capture back here and the
       // admission guard ends; without one, inherited options are put back or guarded (card K, Codex r22–r23 on #619).
       const settled = admitted;
       await import("../geofence").then((geofence) => geofence.reconcileLearningOptionsAfterAdmission(settled)).catch(() => undefined);
     }
+    if (bootstrap.savedPlaceVisitsOnly) return;
     if (rolloutMode === "v1") {
       await stopNativeLocationIntelligence();
       await clearNativeLocationSignals();
@@ -318,7 +326,7 @@ export function syncLocationIntelligenceOnForeground(options: LocationSyncOption
         }
       }
     }
-    if (await locationSyncAllowed(capture)) await drainNativeLocationSignalsInBatches();
+    if (!capture.context?.savedPlaceVisitsOnly && await locationSyncAllowed(capture)) await drainNativeLocationSignalsInBatches();
     return syncLocationEvidence({ foregroundReplay: true, ...options });
   });
 }
@@ -334,7 +342,7 @@ export function refreshLocalJournalReplayForDiagnostics() {
 // Call only inside withLocationCaptureLifecycle; all callers are in geofence.ts.
 export async function startNativeLocationIntelligence() {
   const capture = await captureLocationOwnership();
-  if (!isLocationCaptureSnapshotCurrent(capture) || !await import("../geofence").then(g => g.getLocationLearningEnabled()) ||
+  if (capture.context?.savedPlaceVisitsOnly || !isLocationCaptureSnapshotCurrent(capture) || !await import("../geofence").then(g => g.getLocationLearningEnabled()) ||
     !isLocationCaptureSnapshotCurrent(capture) || await getLocationRolloutMode() === "v1") return null;
   const native = await import("../../../modules/dayframe-location-visits");
   if (!isLocationCaptureSnapshotCurrent(capture)) return null;

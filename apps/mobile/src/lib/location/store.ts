@@ -157,6 +157,7 @@ export type LocationAccountContext = {
   workspaceId: string;
   deviceId: string;
   timeZone: string;
+  savedPlaceVisitsOnly?: boolean;
   savedPlaces: SavedPlaceForMatching[];
   acceptedLearnedPlaces: LearnedPlaceForMatching[];
 };
@@ -1255,7 +1256,9 @@ async function synchroniseLocationEvidenceUnsafe(
   if (!replayState) {
     return interruptedLocationSyncResult(acknowledgedCount, uploadedBatchCount);
   }
-  const shouldReplay = shouldRequestLocationReplay({
+  // Upload already-queued legacy evidence for a safe receipt, but this device no longer
+  // requests continuous replay after switching to the saved-place visit journal.
+  const shouldReplay = !options.capture.context?.savedPlaceVisitsOnly && shouldRequestLocationReplay({
     force: Boolean(options.forceReplay),
     foreground: options.foregroundReplay,
     lastSuccessAt: lastSuccessfulReplay?.revision === options.capture.revision && lastSuccessfulReplay.mode === replayState.mode

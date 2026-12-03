@@ -76,7 +76,7 @@ describe("/api/bootstrap", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(await response.json()).toEqual(data);
+    expect(await response.json()).toEqual({ ...data, savedPlaceVisitsOnly: false });
     expect(mocks.getPlacesBootstrap).toHaveBeenCalledWith(session);
     expect(mocks.getBootstrapData).not.toHaveBeenCalled();
     expect(mocks.scheduleLiveActivityRetry).not.toHaveBeenCalled();

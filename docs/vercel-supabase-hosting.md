@@ -32,6 +32,7 @@ Provide these values from Supabase and Vercel when you want the hosted deploymen
 - `DAYFRAME_ALLOWED_SIGNUP_EMAILS`: comma-separated emails allowed to create accounts.
 - `DAYFRAME_SESSION_TTL_SECONDS`: optional absolute app-session TTL, 60 seconds through 365 days; defaults to 30 days and applies equally to cookie and database expiry.
 - `DAYFRAME_LOCATION_ROLLOUT_MODE`: server-authoritative `v1`, `v2_shadow`, `v2_review`, or `v2_enabled`; keep the fail-closed `v2_shadow` value unless the tracker decision/evidence explicitly approves another mode.
+- `DAYFRAME_LOCATION_SAVED_PLACES_ONLY=1`: isolated QA flag for the signed iPhone candidate. Apply `202612030002_saved_place_visit_opt_in.sql` before deploying the matching API. New clients use geofence boundaries and one owner-scoped visit event per completed stay. Existing explicit Log automatically choices qualify. Previous default-on suggestions require a place-level choice. Legacy location endpoints still accept owned queued data during the rollout. Leave the production flag off until the signed device visit and old-client compatibility checks pass.
 - `GEOAPIFY_API_KEY`: server-only Geoapify key used by the authenticated web
   place-search and Review map-tile routes. Never expose it through a
   `NEXT_PUBLIC_` variable.
