@@ -456,10 +456,7 @@ export async function getBootstrapData(
     places,
     learnedPlaces,
     automationRules,
-    entries,
-    historyEntries,
-    dayEntries,
-    weekEntries,
+    { recent: entries, history: historyEntries, day: dayEntries, week: weekEntries },
     activeEntry,
     reviewItems,
     activityEvents,
@@ -479,10 +476,7 @@ export async function getBootstrapData(
     () => getPlaces(session),
     () => getLearnedPlaces(session),
     () => options.mobileView ? [] : getAutomationRules(session),
-    () => getTimeEntries(session, entryScopes.recent),
-    () => getTimeEntries(session, entryScopes.history),
-    () => getTimeEntries(session, entryScopes.day),
-    () => getTimeEntries(session, entryScopes.week),
+    () => getBootstrapEntryLists(session, entryScopes),
     () => getActiveEntry(session),
     () => getReviewItems(session),
     () => options.mobileView ? [] : getActivityEvents(session),
@@ -1125,13 +1119,7 @@ function timeEntryQueryScope(
   };
 }
 
-export function buildTimeEntriesQuery(
-  session: RequestSession,
-  options: TimeEntryQueryOptions = {}
-) {
-  const scope = timeEntryQueryScope(session, options, true);
-  return {
-    text: `select te.id,
+const timeEntryFields = `te.id,
             p.id as "projectId",
             p.name as "projectName",
             p.color as "projectColor",
@@ -1185,15 +1173,68 @@ export function buildTimeEntriesQuery(
             greatest(
               0,
               extract(epoch from (coalesce(te.stopped_at, ${capturedNowParam}::timestamptz) - te.started_at))
-            )::int as "durationSeconds"
-     from time_entries te
+            )::int as "durationSeconds"`;
+const timeEntryJoins = `from time_entries te
      left join projects p on p.id = te.project_id and p.workspace_id = te.workspace_id
      left join clients cl on cl.id = p.client_id and cl.workspace_id = te.workspace_id
      left join categories cat on cat.id = te.category_id and cat.workspace_id = te.workspace_id
-     left join places pl on pl.id = te.place_id and pl.workspace_id = te.workspace_id
-     ${scope.text}`,
-    values: scope.values
+     left join places pl on pl.id = te.place_id and pl.workspace_id = te.workspace_id`;
+
+export function buildTimeEntriesQuery(
+  session: RequestSession,
+  options: TimeEntryQueryOptions = {}
+) {
+  const scope = timeEntryQueryScope(session, options, true);
+  return { text: `select ${timeEntryFields} ${timeEntryJoins} ${scope.text}`, values: scope.values };
+}
+
+const bootstrapEntryListBits = { recent: 1, history: 2, day: 4, week: 8 } as const;
+type BootstrapEntryList = keyof typeof bootstrapEntryListBits;
+const bootstrapEntryListNames = Object.keys(bootstrapEntryListBits) as BootstrapEntryList[];
+
+export function buildBootstrapTimeEntriesQuery(
+  session: RequestSession,
+  scopes: ReturnType<typeof bootstrapEntryScopes>
+) {
+  const values: Array<string | number> = [session.workspaceId, session.userId, scopes.recent.capturedNow];
+  const requested = bootstrapEntryListNames.map((name) => {
+    const scope = timeEntryQueryScope(session, scopes[name], true);
+    const offset = values.length - 3;
+    values.push(...scope.values.slice(3));
+    const bounds = scope.text.replace(/\$(\d+)/g, (parameter, index: string) =>
+      Number(index) <= 3 ? parameter : `$${Number(index) + offset}`
+    );
+    return `array(select te.id from time_entries te ${bounds}) as ${name}`;
+  });
+  const memberships = bootstrapEntryListNames.map((name) =>
+    `select unnest(${name}) as id, ${bootstrapEntryListBits[name]} as list_bit from requested`
+  );
+  // Scope and cap each list first. The expensive entry projection runs once per union member
+  // and the snapshot ensures overlapping lists agree even during a concurrent timer write.
+  return {
+    text: `with requested as materialized (select ${requested.join(", ")}),
+      selected as (
+        select id, bit_or(list_bit) as lists
+        from (${memberships.join(" union all ")}) membership group by id
+      )
+      select ${timeEntryFields}, selected.lists
+      ${timeEntryJoins} join selected on selected.id = te.id
+      where te.workspace_id = $1 and te.user_id = $2
+      order by te.started_at desc, te.id desc`,
+    values
   };
+}
+
+async function getBootstrapEntryLists(session: RequestSession, scopes: ReturnType<typeof bootstrapEntryScopes>) {
+  const statement = buildBootstrapTimeEntriesQuery(session, scopes);
+  const { rows } = await query<TimeEntryRow & { lists: number }>(statement.text, statement.values);
+  const lists: Record<BootstrapEntryList, TimeEntryRow[]> = { recent: [], history: [], day: [], week: [] };
+  for (const { lists: membership, ...entry } of rows) {
+    for (const name of bootstrapEntryListNames) {
+      if (membership & bootstrapEntryListBits[name]) lists[name].push(entry);
+    }
+  }
+  return lists;
 }
 
 async function getLocationGroupContext(session: RequestSession, options: TimeEntryQueryOptions) {
