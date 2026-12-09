@@ -68,7 +68,7 @@ export function PlaceEditor({
     String(entity?.radiusMeters ?? DEFAULT_WEB_PLACE_RADIUS_METERS)
   );
   const [loggingEnabled, setLoggingEnabled] = useState(
-    savedPlaceVisitsOnly ? place?.visitCaptureOptIn === true : place ? place.loggingEnabled !== false : true
+    place ? (savedPlaceVisitsOnly ? place.visitCaptureOptIn === true : place.loggingEnabled !== false) : true
   );
   const [autoLog, setAutoLog] = useState(place ? place.autoLog === true : true);
   const [defaultCategoryId, setDefaultCategoryId] = useState(place?.defaultCategoryId ?? "");

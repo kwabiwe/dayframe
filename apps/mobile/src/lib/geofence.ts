@@ -3,6 +3,7 @@ import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import {
   classifyLocationLearningEvidence,
+  CONFIRMED_SAVED_VISIT_MINIMUM_MS,
   LOCATION_ENGINE_V2_CONFIG,
   LOCATION_LEARNING_THRESHOLDS,
   LocationEvidenceSchema,
@@ -1343,7 +1344,8 @@ async function recordSavedPlaceBoundary(
   } else {
     if (active?.bindingId !== capture.binding!.id) return;
     delete journal.open[placeId];
-    if (now.getTime() - Date.parse(active.enteredAt) >= LOCATION_VISIT_DWELL_THRESHOLD_MS) {
+    const minimumDwellMs = active.confirmedInside ? CONFIRMED_SAVED_VISIT_MINIMUM_MS : LOCATION_VISIT_DWELL_THRESHOLD_MS;
+    if (now.getTime() - Date.parse(active.enteredAt) >= minimumDwellMs) {
       journal.pending[visitLocalId({ placeId, enteredAt: active.enteredAt })] = {
         ...active, placeId, exitedAt: now.toISOString()
       };

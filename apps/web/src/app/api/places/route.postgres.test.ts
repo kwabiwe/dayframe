@@ -122,9 +122,9 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(legacyEnable.place).toMatchObject({ loggingEnabled: true, visitCaptureOptIn: false });
   });
 
-  it("records one opted-in visit, preserves an overlap for review, and ignores a revoked place", async () => {
+  it("logs saved-place visits with a running timer and preserves prior decisions and opt-outs", async () => {
     const now = Date.now();
-    const visit = (endMinutesAgo: number, confirmedInside = true) => ({
+    const visit = (endMinutesAgo: number, confirmedInside = true, dwellMinutes = 20) => ({
       type: "geofence_exit",
       source: "geofence_specific",
       placeId,
@@ -132,7 +132,7 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
       clientEventId: randomUUID(),
       rawPayload: {
         evidenceKind: "saved_place_visit",
-        startedAt: new Date(now - (endMinutesAgo + 20) * 60_000).toISOString(),
+        startedAt: new Date(now - (endMinutesAgo + dwellMinutes) * 60_000).toISOString(),
         stoppedAt: new Date(now - endMinutesAgo * 60_000).toISOString(),
         confirmedInside,
         radiusMeters: 150
@@ -145,15 +145,16 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     const repeat = await processActivityEvent(first, session);
     expect(repeat).toMatchObject({ duplicate: true, timeEntryId: saved.timeEntryId });
 
-    const otherTime = visit(90);
-    await pool.query(
-      `insert into time_entries(workspace_id,user_id,source,started_at,stopped_at)
-       values($1,$2,'manual_app',$3,$4)`,
-      [workspaceId, userId, otherTime.rawPayload.startedAt, otherTime.rawPayload.stoppedAt]
+    const otherTime = visit(90, true, 3);
+    const { rows: [timer] } = await pool.query(
+      `insert into time_entries(workspace_id,user_id,source,started_at)
+       values($1,$2,'manual_app',$3) returning id`,
+      [workspaceId, userId, otherTime.rawPayload.startedAt]
     );
     const overlap = await processActivityEvent(otherTime, session);
-    expect(overlap.reviewItemId).toBeDefined();
-    expect(overlap.timeEntryId).toBeUndefined();
+    expect(overlap.reviewItemId).toBeUndefined();
+    expect(overlap.timeEntryId).toBeDefined();
+    expect((await pool.query("select stopped_at from time_entries where id = $1", [timer.id])).rows[0].stopped_at).toBeNull();
 
     const historical = visit(145);
     await pool.query(
@@ -168,9 +169,16 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(priorDecision.reviewItemId).toBeUndefined();
     expect(priorDecision.candidate.action).toBe("record_only");
 
-    const uncertain = await processActivityEvent(visit(15, false), session);
-    expect(uncertain.reviewItemId).toBeDefined();
-    expect(uncertain.timeEntryId).toBeUndefined();
+    const withBoundaries = await processActivityEvent(visit(15, false), session);
+    expect(withBoundaries.reviewItemId).toBeUndefined();
+    expect(withBoundaries.timeEntryId).toBeDefined();
+
+    const driveBy = await processActivityEvent(visit(3, true, 1), session);
+    expect(driveBy.reviewItemId).toBeUndefined();
+    expect(driveBy.timeEntryId).toBeUndefined();
+    const shortWithoutFix = await processActivityEvent(visit(8, false, 3), session);
+    expect(shortWithoutFix.reviewItemId).toBeUndefined();
+    expect(shortWithoutFix.timeEntryId).toBeUndefined();
 
     expect(await patch({ visitCaptureOptIn: false })).toBe(200);
     const revoked = await processActivityEvent(visit(120), session);

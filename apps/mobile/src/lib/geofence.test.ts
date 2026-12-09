@@ -246,6 +246,42 @@ describe("mobile geofence visit candidates", () => {
     }
   });
 
+  it.each([
+    { minutes: 1, insideFix: true, expected: 0 },
+    { minutes: 3, insideFix: false, expected: 0 },
+    { minutes: 3, insideFix: true, expected: 1 }
+  ])("queues a short visit only with corroborating inside evidence (%j)", async ({ minutes, insideFix, expected }) => {
+    captureState.savedPlaceVisitsOnly = true;
+    captureState.savedPlaces = [{ ...place, loggingEnabled: true, visitCaptureOptIn: true }];
+    vi.useFakeTimers();
+    try {
+      const start = new Date("2026-12-03T09:00:00Z");
+      vi.setSystemTime(start);
+      await startGeofences([place]);
+      if (insideFix) {
+        locationMocks.getLastKnownPositionAsync.mockResolvedValueOnce({
+          timestamp: start.getTime(),
+          coords: { latitude: place.latitude, longitude: place.longitude, accuracy: 10 }
+        });
+      }
+      const boundary = (eventType: number) => registeredGeofenceTask!({
+        data: { eventType, region: { ...region, identifier: `capture-test:${region.identifier}` } },
+        error: null,
+        executionInfo: { eventId: "synthetic-short-visit", taskName: "saved-place-test" }
+      });
+      await boundary(1);
+      vi.setSystemTime(new Date(start.getTime() + minutes * 60_000));
+      await boundary(2);
+      const queued = await readQueue();
+      expect(queued).toHaveLength(expected);
+      if (expected) expect(queued[0].rawPayload.confirmedInside).toBe(true);
+    } finally {
+      captureState.savedPlaceVisitsOnly = false;
+      captureState.savedPlaces = null;
+      vi.useRealTimers();
+    }
+  });
+
   it("rehydrates unchanged region state without repeatedly re-registering iOS geofences", async () => {
     await startGeofences([place]);
     await startGeofences([place]);

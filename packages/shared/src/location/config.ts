@@ -329,3 +329,6 @@ export const LOCATION_ENGINE_V2_CONFIG: LocationEngineConfig = {
   rawEvidenceRetentionDays: 7,
   maxEvidenceItemsPerUpload: 100
 };
+
+/** A short saved-place visit needs a first-hand, accurate inside reading. */
+export const CONFIRMED_SAVED_VISIT_MINIMUM_MS = 2 * 60_000;
