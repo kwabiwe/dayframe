@@ -43,7 +43,8 @@ import {
   type HealthImportPreferenceKey,
   type HealthImportPreferences,
   type PlaceRole,
-  TIMER_TRIP_CLASH_EVENT_TYPE
+  TIMER_TRIP_CLASH_EVENT_TYPE,
+  CONFIRMED_SAVED_VISIT_MINIMUM_MS
 } from "@dayframe/shared";
 import {
   databaseReadinessError,
@@ -4552,7 +4553,13 @@ async function resolveSavedPlaceVisit(
      for share`,
     [event.placeId, session.workspaceId]
   )).rows[0] : undefined;
-  const safeWindow = startedAt && stoppedAt && durationMs >= 5 * 60_000 && durationMs <= 30 * 24 * 60 * 60_000 &&
+  const matchedSpecificRegion = event.source === "geofence_specific" && place != null &&
+    place.radius <= 250 && event.rawPayload.radiusMeters === place.radius;
+  // A stay measured between the two iOS boundaries of a specific region can log without a GPS fix.
+  // Short stops still need an accurate reading inside to avoid turning drive-bys into blocks.
+  const minimumDwellMs = matchedSpecificRegion && event.rawPayload.confirmedInside === true
+    ? CONFIRMED_SAVED_VISIT_MINIMUM_MS : 5 * 60_000;
+  const safeWindow = startedAt && stoppedAt && durationMs >= minimumDwellMs && durationMs <= 30 * 24 * 60 * 60_000 &&
     Date.parse(stoppedAt) === event.occurredAt.getTime() && Date.parse(stoppedAt) <= Date.now() + 60_000;
   if (!place?.enabled || !safeWindow) {
     return {
@@ -4566,33 +4573,35 @@ async function resolveSavedPlaceVisit(
   }
   if (candidate.action !== "create_review_item") return candidate;
 
-  // Keep the result of a previous automatic visit even if the person moved or deleted its block.
-  // Any other time overlap puts a new visit in Review without changing the existing block.
-  const { rows } = await client.query<{ decision: "logged" | "overlap" | null }>(
-    `select case when exists (
+  // Preserve an earlier decision even if its block was edited or deleted.
+  const { rows } = await client.query<{ existingVisit: boolean }>(
+    `select (exists (
        select 1 from activity_events ae where ae.workspace_id = $1 and ae.user_id = $2 and ae.suggested_place_id = $5
          and ${automaticSavedVisitOverlapSql("ae", "$3::timestamptz", "$4::timestamptz")}
-     ) then 'logged' when exists (
-       select 1 from time_entries where workspace_id = $1 and user_id = $2
-         and review_status <> 'ignored' and started_at < $4::timestamptz
-         and coalesce(stopped_at, 'infinity'::timestamptz) > $3::timestamptz
      ) or exists (
        select 1 from review_items where workspace_id = $1 and user_id = $2 and suggested_place_id = $5
          and suggested_started_at < $4::timestamptz and suggested_stopped_at > $3::timestamptz
-     ) then 'overlap' end as decision`,
+     )) as "existingVisit"`,
     [session.workspaceId, session.userId, startedAt, stoppedAt, event.placeId]
   );
-  if (rows[0].decision === "logged") {
+  if (rows[0].existingVisit) {
     return {
       ...candidate,
       action: "record_only",
       reviewStatus: "confirmed",
-      reason: "This saved-place visit already has an automatic logging decision."
+      reason: "This saved-place visit already has a block or review item."
     };
   }
-  if (rows[0].decision === "overlap" || !place.autoLog || event.source !== "geofence_specific" ||
-    place.radius > 250 || event.rawPayload.radiusMeters !== place.radius ||
-    durationMs > 18 * 60 * 60_000 || event.rawPayload.confirmedInside !== true) return candidate;
+  if (!place.autoLog) return candidate;
+  if (!matchedSpecificRegion || durationMs > 18 * 60 * 60_000) {
+    return {
+      ...candidate,
+      action: "record_only",
+      confidence: "low",
+      reviewStatus: "confirmed",
+      reason: "The available evidence did not confirm a visit."
+    };
+  }
   event.rawPayload.serverSavedPlaceAutoLog = true;
   return {
     ...candidate,
