@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     const session = await resolveRequestSession(request);
     const body = placeCreateSchema.parse(await request.json());
     const { learnedPlaceId, role, previousPlaceName, archivePrevious, ...placeInput } = body;
-    const normalizedPlaceInput = normalizePlaceLoggingInput(placeInput);
+    const normalizedPlaceInput = normalizePlaceLoggingInput({ ...placeInput, autoLog: placeInput.autoLog ?? true });
     const newRole = role ? { role, previousPlaceName, archivePrevious } : undefined;
     const place = learnedPlaceId
       ? await createPlaceFromLearnedPlace(learnedPlaceId, normalizedPlaceInput, session, newRole)

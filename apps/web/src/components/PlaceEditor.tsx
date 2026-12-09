@@ -68,7 +68,7 @@ export function PlaceEditor({
   const [loggingEnabled, setLoggingEnabled] = useState(
     place ? place.loggingEnabled !== false : true
   );
-  const [autoLog, setAutoLog] = useState(place?.autoLog === true);
+  const [autoLog, setAutoLog] = useState(place ? place.autoLog === true : true);
   const [defaultCategoryId, setDefaultCategoryId] = useState(place?.defaultCategoryId ?? "");
   const [defaultActivityDescription, setDefaultActivityDescription] = useState(
     place?.defaultActivityDescription ?? ""

@@ -12,7 +12,7 @@ const holder = vi.hoisted(() => {
 vi.mock("@/lib/ingest-auth", () => ({ resolveRequestSession: vi.fn(async () => holder.session) }));
 
 import { pool } from "@/lib/db";
-import { PATCH } from "./route";
+import { PATCH, POST } from "./route";
 
 // Run with DAYFRAME_PLACE_PATCH_TEST_DATABASE_URL pointing at a disposable local *_test database.
 // Drives the real PATCH route → updatePlace → SQL (route.test.ts mocks updatePlace), so it guards
@@ -85,6 +85,21 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     );
     return result.rows[0];
   }
+
+  it.each([
+    [{}, true],
+    [{ autoLog: false }, false],
+    [{ loggingEnabled: false, autoLog: true }, false]
+  ])("defaults new places to automatic logging and respects opt-outs (%j)", async (input, autoLog) => {
+    const response = await POST(new Request("http://localhost/api/places", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "New saved place", ...input })
+    }));
+    expect(response.status).toBe(201);
+    const { place } = await response.json();
+    expect(place.autoLog).toBe(autoLog);
+  });
 
   it("a name-only PATCH keeps the place's logging defaults and other fields", async () => {
     expect(await patch({ name: "Place B" })).toBe(200);

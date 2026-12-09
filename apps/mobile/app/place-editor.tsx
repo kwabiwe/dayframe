@@ -140,7 +140,7 @@ export default function PlaceEditorScreen() {
   const [radiusMeters, setRadiusMeters] = useState(String(DEFAULT_PLACE_RADIUS_METERS));
   const [loggingEnabled, setLoggingEnabled] = useState(true);
   // "Log automatically" (owner decision 14 Oct 2026): only with Suggest visits here on.
-  const [autoLog, setAutoLog] = useState(false);
+  const [autoLog, setAutoLog] = useState(mode !== "edit");
   const [defaultCategoryId, setDefaultCategoryId] = useState("");
   const [defaultActivityDescription, setDefaultActivityDescription] = useState("");
   const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null);

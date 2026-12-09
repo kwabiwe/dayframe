@@ -3154,19 +3154,6 @@ async function validateReviewModeAutoLogPlaces() {
     "A visit already offered in Review was auto-logged after its stay changed ID.");
   assert.deepEqual(await cardReasons(logged[0].placeId, logged[0].startedAt), ["auto_log_offered_before"],
     "A visit kept in Review because it was offered before did not say so.");
-  // Reasons in order (Codex r2 on #450): an overlapping block comes before "offered before", and the
-  // card's reason follows the evidence back when the block goes.
-  const overlapping = await pool.query<{ id: string }>(
-    `insert into time_entries (workspace_id, user_id, source, confidence, review_status, description, started_at, stopped_at)
-     values ($1, $2, 'manual_app', 'high', 'confirmed', 'Tracked by hand', $3, $4) returning id`,
-    [WORKSPACE_ID, USER_ID, logged[0].startedAt, logged[0].stoppedAt]);
-  await ingestLocationEvidence(reviewBatch, session, PROCESSING_AT);
-  assert.deepEqual(await cardReasons(logged[0].placeId, logged[0].startedAt), ["auto_log_overlap"],
-    "An overlapping block did not come before offered-before as the card's reason.");
-  await pool.query("delete from time_entries where id = $1", [overlapping.rows[0].id]);
-  await ingestLocationEvidence(reviewBatch, session, PROCESSING_AT);
-  assert.deepEqual(await cardReasons(logged[0].placeId, logged[0].startedAt), ["auto_log_offered_before"],
-    "A card's reason did not follow its overlap away.");
   const steadyOffered = await ingestAndReplayLocationEvidence(reviewBatch, session, PROCESSING_AT);
   assert.equal(steadyOffered.replay.semanticChangeCount, 0, "An identical replay of an offered-before card reported changes.");
 
@@ -3400,33 +3387,23 @@ async function validateReviewModeAutoLogPlaces() {
     await pool.query("delete from learned_places where id = $1", [learnedId]);
   }
 
-  // A block that ran for over a week and then stopped still overlaps a visit inside it (Codex r2 on #435).
-  await clearDerivedLocationState();
-  await pool.query(
-    `insert into time_entries (workspace_id, user_id, source, confidence, review_status, description, started_at, stopped_at)
-     values ($1, $2, 'manual_app', 'high', 'confirmed', 'Left running', $3::timestamptz - interval '8 days', $4)`,
-    [WORKSPACE_ID, USER_ID, logged[0].startedAt, logged[0].stoppedAt]);
-  await ingestLocationEvidence(reviewBatch, session, PROCESSING_AT);
-  assert(!(await autoEntries()).some((entry) => entry.startedAt.toISOString() === logged[0].startedAt.toISOString()),
-    "A visit inside a block that ran for over a week was auto-logged.");
-
-  // Fallbacks to Review: tracked time overlapping the visit, or a timer running during it.
-  for (const [label, stoppedAt] of [["an overlapping block", "visit"], ["a running timer", null]] as const) {
+  // Confirmed visits coexist with manual tracking, including a timer the user left running.
+  for (const stoppedAt of [logged[0].stoppedAt, null]) {
     await clearDerivedLocationState();
-    await pool.query(
+    const { rows: [tracked] } = await pool.query<{ id: string; startedAt: Date; stoppedAt: Date | null }>(
       `insert into time_entries (workspace_id, user_id, source, confidence, review_status, description, started_at, stopped_at)
-       values ($1, $2, 'manual_app', 'high', 'confirmed', 'Existing tracked time', $3, $4)`,
-      [WORKSPACE_ID, USER_ID, logged[0].startedAt, stoppedAt === "visit" ? logged[0].stoppedAt : null]);
+       values ($1, $2, 'manual_app', 'high', 'confirmed', 'Existing tracked time', $3::timestamptz - interval '8 days', $4)
+       returning id, started_at as "startedAt", stopped_at as "stoppedAt"`,
+      [WORKSPACE_ID, USER_ID, logged[0].startedAt, stoppedAt]);
     await ingestLocationEvidence(reviewBatch, session, PROCESSING_AT);
-    const blocked = await pool.query(
-      `select 1 from review_items where workspace_id = $1 and user_id = $2 and suggested_place_id = $3
-         and suggested_started_at = $4`,
-      [WORKSPACE_ID, USER_ID, logged[0].placeId, logged[0].startedAt]);
-    assert.equal(blocked.rowCount, 1, `A visit overlapping ${label} was logged instead of going to Review.`);
-    assert(!(await autoEntries()).some((entry) => entry.startedAt.toISOString() === logged[0].startedAt.toISOString()),
-      `A visit overlapping ${label} was auto-logged.`);
-    assert.deepEqual(await cardReasons(logged[0].placeId, logged[0].startedAt), ["auto_log_overlap"],
-      `A visit overlapping ${label} did not say it overlaps a block.`);
+    const visits = (await autoEntries()).filter((entry) =>
+      entry.placeId === logged[0].placeId && entry.startedAt.getTime() === logged[0].startedAt.getTime());
+    assert.equal(visits.length, 1, "A confirmed visit overlapping manual time should log once.");
+    assert.deepEqual(await cardReasons(logged[0].placeId, logged[0].startedAt), [],
+      "An overlap sent a confirmed visit to Review.");
+    const { rows: [after] } = await pool.query(
+      'select id, started_at as "startedAt", stopped_at as "stoppedAt" from time_entries where id = $1', [tracked.id]);
+    assert.deepEqual(after, tracked, "Logging a visit changed the existing manual block.");
   }
   // With every reason recorded, an identical replay changes nothing the app shows (Codex r1 on #450).
   const steady = await ingestAndReplayLocationEvidence(reviewBatch, session, PROCESSING_AT);
@@ -3469,7 +3446,7 @@ async function main() {
     await validateFinalisationWithoutNewEvidence();
     await validateSupersededReviewReactivation();
     await validateV1Compatibility();
-    console.log("Location V2 database validation passed: ordered replay, duplicate ingest, per-reading ingest failures (deleted places, out-of-window times), coordinate-free Motion & Fitness evidence, time away from a saved place, learned names for Stays and Moves (corrections, splits, merges, bands), deleting a place with same-place journeys, Health walks winning over the Moves they cover, shadow cutover, no-new-evidence finalisation, semantic idempotency, Commute category concurrency/emission/replay/confirmation, uncertainty bounds, description semantics, isolation, trusted-place and trusted-commute automation, Moves that log themselves in Review mode (the switch, overlap and stopped-pattern fallbacks, replay moving the block), per-place Log automatically in Review mode (the stored switch guard, blocks instead of Review, overlap and running-timer fallbacks and the reason each card stores, idempotency, same-ID and changed-ID moves, removal with a vanished visit, earlier Review cards kept, ageing evidence, cutover-held and not-yet-finalised replacements and v2_enabled never removing a block, a finalised replacement taking its block beside an unfinished stay elsewhere, learned places linked to a saved place holding it, week-long blocks overlapping, interleaved entry-lock contention, edited and deleted blocks kept, including a deletion landing mid-replay), deliberate advisory/Review-row/exact-segment contention bounds, overlap fallback, terminal-decision preservation, superseded-Review reactivation, automatic-entry deletion safety, automatic-entry idempotency, atomic rollback, concurrent retry, split, merge, incompatible-merge rejection, the Recent owner-authored signal for every Review decision path and across replay retitles, and V1 compatibility.");
+    console.log("Location V2 database validation passed: ordered replay, duplicate ingest, per-reading ingest failures (deleted places, out-of-window times), coordinate-free Motion & Fitness evidence, time away from a saved place, learned names for Stays and Moves (corrections, splits, merges, bands), deleting a place with same-place journeys, Health walks winning over the Moves they cover, shadow cutover, no-new-evidence finalisation, semantic idempotency, Commute category concurrency/emission/replay/confirmation, uncertainty bounds, description semantics, isolation, trusted-place and trusted-commute automation, Moves that log themselves in Review mode (the switch, overlap and stopped-pattern fallbacks, replay moving the block), per-place Log automatically in Review mode (the stored switch guard, blocks instead of Review, coexistence with completed and running manual blocks, idempotency, same-ID and changed-ID moves, removal with a vanished visit, earlier Review cards kept, ageing evidence, cutover-held and not-yet-finalised replacements and v2_enabled never removing a block, a finalised replacement taking its block beside an unfinished stay elsewhere, learned places linked to a saved place holding it, interleaved entry-lock contention, edited and deleted blocks kept, including a deletion landing mid-replay), deliberate advisory/Review-row/exact-segment contention bounds, overlap fallback, terminal-decision preservation, superseded-Review reactivation, automatic-entry deletion safety, automatic-entry idempotency, atomic rollback, concurrent retry, split, merge, incompatible-merge rejection, the Recent owner-authored signal for every Review decision path and across replay retitles, and V1 compatibility.");
   } finally {
     if (process.env.KEEP_LOCATION_V2_DB_FIXTURE !== "1") {
       await pool.query("delete from workspaces where id = $1", [WORKSPACE_ID]).catch(() => undefined);

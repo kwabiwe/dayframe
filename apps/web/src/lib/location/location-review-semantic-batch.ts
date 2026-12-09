@@ -363,7 +363,7 @@ export async function emitReviewSemanticSegments(
   // Replay locked every block it may touch once, in entry-id order, before emission (Codex r2/r3 on
   // #435): only those are moved or removed.
   const lockedOrphans = autoLog.orphans.filter((orphan) => autoLog.locked.has(orphan.entryId));
-  const autoLogged = await chooseAutoLoggedVisits(client, session, eligible, context, existing, freshAgain, lockedOrphans);
+  const autoLogged = await chooseAutoLoggedVisits(client, session, eligible, context, existing, freshAgain);
   // Learned names (PRD D19, A8): a name the person gave this pattern is the card's name, and its
   // activity the card's activity; after two uses it also names a Log automatically block.
   const patterns = await namePatternsFor(client, session, eligible, stayIds, commuteIds, evidenceTimeZones, corrections.correctedMoves);
@@ -643,19 +643,12 @@ type SemanticCandidate = { segment: LocationSegment; segmentId: string; clientEv
 type SegmentContext = (segment: LocationSegment) => { trusted: Place | null; title: string; move: MoveName | null };
 
 /**
- * Log automatically (owner decision 14 Oct 2026): the stays this emission logs as blocks instead of
- * Review cards. Only a stay at a saved place (or a learned place linked to one) with logging and Log
- * automatically on, never offered in Review before (under any segment ID: no Review card for an
- * overlapping visit at that place), that passes the trusted-stay policy of PR #186
- * (confidence, continuity, five-minute boundaries; the same rule `v2_enabled` uses) and overlaps no
- * tracked time at all, a running timer included. Anything else stays a Review card, and `fallback`
- * says why (location v3 bug 8), checked in this order: the policy, an overlapping block, a visit
- * here logged before, offered in Review before. Stays under five minutes never get here
- * (`hasMeaningfulKnownPlaceWindow`). One bounded read per 250 stays.
+ * Log confirmed stays at saved places that have automatic logging enabled. Time tracked by a timer
+ * or another source can coexist with a visit. Keep earlier decisions and prevent duplicate visits.
  */
 async function chooseAutoLoggedVisits(
   client: pg.PoolClient, session: RequestSession, eligible: SemanticCandidate[], context: SegmentContext,
-  existing: ReadonlyMap<string, { reviewStatus: string }>, freshAgain: ReadonlySet<string>, orphans: AutoLogOrphan[]
+  existing: ReadonlyMap<string, { reviewStatus: string }>, freshAgain: ReadonlySet<string>
 ) {
   const logged = new Set<string>();
   const fallback = new Map<string, AutoLogFallbackReason | ReturnType<typeof autoLogPolicyFallback>>();
@@ -668,30 +661,21 @@ async function chooseAutoLoggedVisits(
     const prior = existing.get(clientEventId);
     if (prior && prior.reviewStatus !== "needs_review" && !freshAgain.has(clientEventId)) return false;
     const policy = assessAutomaticLocation("v2_enabled", segment);
-    if (policy.action !== "auto_confirm") {
+    // A finalised, trusted stay can still be a real visit with imprecise arrival or departure.
+    // Keep the engine's estimated times. Only accept wider bounds when they are present and valid.
+    const supportedVisitWithWiderBounds = policy.reason === "boundary_uncertainty_exceeded" &&
+      segment.continuityStatus !== "uncertain_gap";
+    if (policy.action !== "auto_confirm" && !supportedVisitWithWiderBounds) {
       fallback.set(clientEventId, autoLogPolicyFallback(policy.reason));
       return false;
     }
     return true;
   });
   if (candidates.length === 0) return { logged, fallback };
-  // A retired visit's own block is about to move or go: it never blocks its replacement.
-  const orphanIds = orphans.map((orphan) => orphan.entryId);
-  const blocked = new Map<string, { reason: "overlap" | "logged" | "offered" | null }>();
+  const blocked = new Map<string, { reason: "logged" | "offered" | null }>();
   for (const batch of chunks(candidates)) {
-    // One ordered CASE gives the first reason that holds, so each check runs at most once and only
-    // when the ones before it failed (Codex r2 on #450). A card already offered here skips the last
-    // check (it was offered, whatever that read says) but keeps the order before it, so an identical
-    // replay gives it the same reason.
-    const result = await client.query<{ clientEventId: string; reason: "overlap" | "logged" | "offered" | null }>(
+    const result = await client.query<{ clientEventId: string; reason: "logged" | "offered" | null }>(
       `select r.client_event_id as "clientEventId", case
-         -- Any block not ignored, however long (a timer left running for days and then stopped) or
-         -- still running (Codex r2 on #435); a range scan of idx_time_entries_workspace_started.
-         when exists (
-           select 1 from time_entries te
-           where te.workspace_id = $1 and te.user_id = $2 and te.review_status <> 'ignored'
-             and te.started_at < r.stopped_at and coalesce(te.stopped_at, 'infinity'::timestamptz) > r.started_at
-             and not (te.id = any($4::uuid[]))) then 'overlap'
          -- Another visit at the place already auto-logged and still a decision (its block deleted or
          -- edited; a retired one is no longer confirmed): never logged twice, even when the deletion
          -- landed while this replay ran (Codex r3 on #435).
@@ -715,14 +699,13 @@ async function chooseAutoLoggedVisits(
         client_event_id: clientEventId, place_id: context(segment).trusted?.id ?? null,
         started_at: segment.startedAt, stopped_at: segment.stoppedAt,
         offered_here: existing.has(clientEventId) && !freshAgain.has(clientEventId)
-      }))), orphanIds]);
+      })))]);
     for (const row of result.rows) blocked.set(row.clientEventId, row);
   }
   for (const { clientEventId } of candidates) {
     // Decided once: a stay already offered in Review stays there (the read says "offered").
     const found = blocked.get(clientEventId)?.reason ?? null;
-    const reason: AutoLogFallbackReason | null = found === "overlap" ? "auto_log_overlap"
-      : found === "logged" ? "auto_log_logged_before"
+    const reason: AutoLogFallbackReason | null = found === "logged" ? "auto_log_logged_before"
         : found === "offered" ? "auto_log_offered_before" : null;
     if (reason) fallback.set(clientEventId, reason);
     else logged.add(clientEventId);
