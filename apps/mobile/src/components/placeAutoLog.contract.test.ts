@@ -20,6 +20,8 @@ describe("Places editor Log automatically", () => {
     expect(editor).toContain('const [autoLog, setAutoLog] = useState(mode !== "edit");');
     expect(editor).toContain("setAutoLog(place.loggingEnabled !== false && place.autoLog === true);");
     expect((editor.match(/autoLog: loggingEnabled && autoLog,/g) ?? []).length).toBe(2);
+    expect(editor).toContain("const [loggingEnabled, setLoggingEnabled] = useState(true);");
+    expect(editor).not.toMatch(/bootstrap\.savedPlaceVisitsOnly\) setLoggingEnabled\(false\)/);
   });
 
   it("cautions a Home place but still allows it", () => {

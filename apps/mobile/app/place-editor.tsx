@@ -176,7 +176,6 @@ export default function PlaceEditorScreen() {
     try {
       const bootstrap = await fetchPlacesBootstrap();
       setData(bootstrap);
-      if (mode === "create" && bootstrap.savedPlaceVisitsOnly) setLoggingEnabled(false);
       let existingCoordinate: { latitude: number; longitude: number } | null = null;
       if (mode === "edit") {
         const place = bootstrap.places.find((candidate) => candidate.id === params.placeId);
@@ -193,7 +192,6 @@ export default function PlaceEditorScreen() {
         existingCoordinate = coordinateFromPlace(place);
         initialCoordinate.current = existingCoordinate;
       } else if (mode === "learned") {
-        if (bootstrap.savedPlaceVisitsOnly) setLoggingEnabled(false);
         const learnedPlace = (bootstrap.learnedPlaces ?? []).find(
           (candidate) => candidate.id === params.learnedPlaceId
         );
