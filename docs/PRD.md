@@ -181,6 +181,8 @@ This section describes the shipped policy. Location logs time itself in two kind
 - **Stays at saved places** whose "Log automatically" is on (D17).
 - **Moves between two known places with a clear mode** (D19), while Settings › Automatic tracking › "Log trips automatically" is on (off by default, with no automatic backfill before opt-in; "Don't log trips like this" stops one pattern).
 
+In saved-places-only mode, the iPhone monitors opted-in saved-place regions. With automatic trips on, a departure and a qualifying arrival at two distinct saved places are checked against Motion & Fitness on the phone. Only a qualifying trip's saved endpoints, window and travel mode sync. Unmatched places and uncertain trips create no Review prompts in this mode. Older automatic suggestions stay in the database for continuity, while existing entries and manual history remain available.
+
 A Move's default activity: **Commute** for a trip between Home and Work; otherwise **Errands** for a trip with a stop of 3 to 10 minutes, when the workspace has Errands (a stop of 10 minutes or more at an unknown place is a Stay of its own); otherwise **Getting around**. A trip with a stop never logs itself, so Errands is a suggestion on its "?".
 
 The location v4 kinds that would log once they pass a scoring bar (D21, steps 19 onwards, such as trips with an unknown end, B3) are not built. They are on hold: the owner paused new features for bugs and UI on 29 Oct 2026.
