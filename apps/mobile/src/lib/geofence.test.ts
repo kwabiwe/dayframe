@@ -89,14 +89,18 @@ vi.mock("./config", () => ({
 }));
 
 vi.mock("./location/runtime", () => runtimeMocks);
+vi.mock("./location/savedPlaceTrip", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./location/savedPlaceTrip")>(),
+  readSavedPlaceTripMode: vi.fn(async () => "automotive")
+}));
 // These legacy classifier fixtures intentionally isolate the capture owner;
 // real account/task/SQLite admission is exercised in ownership.sqlite.test.ts.
 const captureState = vi.hoisted(() => ({
-  current: true, savedPlaceVisitsOnly: false, savedPlaces: null as unknown[] | null
+  current: true, savedPlaceVisitsOnly: false, logTripsAutomatically: false, savedPlaces: null as unknown[] | null
 }));
 vi.mock("./location/store", () => ({
   captureLocationOwnership: async () => ({ revision: 0, binding: {id:"capture-test", enabled:true, boundAt:"2020-01-01T00:00:00Z"},
-    context: {userId:"user-geofence",workspaceId:"workspace-geofence",savedPlaceVisitsOnly:captureState.savedPlaceVisitsOnly, savedPlaces:captureState.savedPlaces ?? {some:()=>true}} }),
+    context: {userId:"user-geofence",workspaceId:"workspace-geofence",savedPlaceVisitsOnly:captureState.savedPlaceVisitsOnly, logTripsAutomatically:captureState.logTripsAutomatically, timeZone:"Europe/London", savedPlaces:captureState.savedPlaces ?? {some:()=>true}} }),
   updateLocationCaptureCatalogue: async () => true,
   getLocationRolloutMode: async () => "v1",
   hasLegacyLocationOwner: async () => true,
@@ -241,6 +245,44 @@ describe("mobile geofence visit candidates", () => {
     } finally {
       write.mockImplementation(originalWrite);
       captureState.savedPlaceVisitsOnly = false;
+      captureState.savedPlaces = null;
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([false, true])("logs a direct saved-place trip only with opt-in (%s)", async (optedIn) => {
+    captureState.savedPlaceVisitsOnly = true;
+    captureState.logTripsAutomatically = optedIn;
+    captureState.savedPlaces = [place, homePlace].map(saved => ({ ...saved, loggingEnabled: true, visitCaptureOptIn: true }));
+    vi.useFakeTimers();
+    try {
+      const boundary = async (time: string, eventType: number, source: typeof region) => {
+        vi.setSystemTime(new Date(`2026-12-03T09:${time}:00Z`));
+        await registeredGeofenceTask!({
+          data: { eventType, region: { ...source, identifier: `capture-test:${source.identifier}` } },
+          error: null, executionInfo: { eventId: "saved-trip", taskName: "saved-place-test" }
+        });
+      };
+      await boundary("00", 1, region);
+      await boundary("10", 2, region);
+      await boundary("20", 1, homeRegion);
+      const trips = async () => (await readQueue()).filter(event => event.type === "commute_detected");
+      expect(await trips()).toHaveLength(0);
+      vi.setSystemTime(new Date("2026-12-03T09:26:00Z"));
+      await refreshGeofencesForPlaces([place, homePlace]);
+      await refreshGeofencesForPlaces([place, homePlace]);
+      const queued = await trips();
+      expect(queued).toHaveLength(optedIn ? 1 : 0);
+      if (optedIn) expect(queued[0].rawPayload).toEqual({
+        evidenceKind: "saved_place_trip", fromPlaceId: place.id, toPlaceId: homePlace.id,
+        startedAt: "2026-12-03T09:10:00.000Z", stoppedAt: "2026-12-03T09:20:00.000Z",
+        travelMode: "automotive", timeZone: "Europe/London"
+      });
+      expect(locationMocks.startLocationUpdatesAsync).not.toHaveBeenCalled();
+      expect(runtimeMocks.startNativeLocationIntelligence).not.toHaveBeenCalled();
+    } finally {
+      captureState.savedPlaceVisitsOnly = false;
+      captureState.logTripsAutomatically = false;
       captureState.savedPlaces = null;
       vi.useRealTimers();
     }
