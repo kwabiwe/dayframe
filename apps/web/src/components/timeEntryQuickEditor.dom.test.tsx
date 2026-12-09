@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarEntryCompactSavePlan } from "@/lib/calendar-entry-compact-editor";
 import { dateTimeLocalInputToIso } from "@/lib/format";
 import type { TimeEntryRow } from "@/lib/queries";
-import { TimeEntryQuickEditorModal } from "./TimeEntryQuickEditor";
+import { TimeEntryQuickCreateModal, TimeEntryQuickEditorModal } from "./TimeEntryQuickEditor";
 
 type SaveHandler = (plan: CalendarEntryCompactSavePlan) => Promise<{ ok: true } | { ok: false; error: string }>;
 type DeleteHandler = () => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -56,6 +56,27 @@ describe("TimeEntryQuickEditorModal", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       payload: expect.objectContaining({ categoryId: "focus" })
+    })));
+  });
+
+  it("picks an activity from @ in a new block's description and adds it with that activity", async () => {
+    const onSave = vi.fn().mockResolvedValue({ ok: true });
+    const { capturedNow, categories, isTimerBusy, onClose, peerEntries, taskSuggestions, tags } = modalProps();
+    render(createElement(TimeEntryQuickCreateModal, {
+      capturedNow, categories, isTimerBusy, onClose, peerEntries, taskSuggestions, tags,
+      onSave,
+      source: { startedAt: "2026-08-04T09:25:00.000Z", stoppedAt: "2026-08-04T10:30:00.000Z" }
+    }));
+    const input = await screen.findByLabelText<HTMLInputElement>("Description");
+    const user = userEvent.setup();
+    await user.type(input, "Call w Gradiant @foc");
+    expect(await screen.findByRole("option", { name: "Focus" })).toBeDefined();
+    await user.keyboard("{Enter}");
+    expect(input.value).toBe("Call w Gradiant");
+    expect(onSave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Add block" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      input: expect.objectContaining({ categoryId: "focus", description: "Call w Gradiant" })
     })));
   });
 

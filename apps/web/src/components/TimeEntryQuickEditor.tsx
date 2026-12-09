@@ -789,6 +789,9 @@ export function TimeEntryQuickEditorPanel({
       ? `End time, ${finishDayOffset} days after Start`
       : "End time";
   // Blocks editor head (prototype "Edit block"): an eyebrow with the day (or Recording) and the title.
+  // The `@` Activities list works the same for a new block as for an existing one; a new
+  // block has no id yet, so its picks carry a fixed scope.
+  const mentionScope = props.mode === "entry" ? props.entry.id : "new-block";
   const editorHeading = props.mode === "entry" ? (isRunning ? "Running block" : "Edit block") : "New block";
   const editorEyebrow = isRunning ? "Recording" : formatEyebrowDate(draft.startedAtDate);
   // The chip set follows the last activity chosen, so clearing a chip chosen through "All
@@ -958,16 +961,16 @@ export function TimeEntryQuickEditorPanel({
           <label className="sr-only" htmlFor="time-entry-quick-description">Description</label>
           <div className="time-entry-quick-description-control" ref={descriptionInteractionRef}>
             <InlineTagInput
-              activities={props.mode === "entry" ? props.categories : undefined}
+              activities={props.categories}
               ariaLabel="Description"
               className="time-entry-quick-tags"
               closeSignal={controller.dismissTagPanelsSignal}
-              completionScope={props.mode === "entry" ? props.entry.id : undefined}
+              completionScope={mentionScope}
               disabled={controlsDisabled}
               inputId="time-entry-quick-description"
               inputRef={descriptionRef}
               onActivityChoose={(categoryId, description, _trigger, scope) => {
-                if (props.mode !== "entry" || scope !== props.entry.id) return;
+                if (scope !== mentionScope) return;
                 controller.updateField("categoryId", categoryId);
                 controller.updateField("description", description);
                 controller.setSuggestionsOpen(false);
