@@ -415,7 +415,7 @@ function TripLoggingSetting() {
 }
 
 /**
- * "Log trips automatically" (PRD D19, A4; on by default): a Move between two known places with a clear
+ * "Log trips automatically" (PRD D19, A4; off until the user opts in): a Move between two known places with a clear
  * way of travelling becomes a block without a Review card. The switch moves at once; once the server
  * stores it, that value shows until a bootstrap read after the write arrives: the server orders the
  * switch with the goals (`goalsRevision`), so a copy read before the save, or kept by a local timer
@@ -467,7 +467,7 @@ export function TripLoggingSwitch({ refresh, revision, stored, userId }: {
       <label className="place-suggestion-toggle df-set-trips">
         <span>
           <strong>Log trips automatically</strong>
-          <small id="df-set-trips-hint">When it’s clear how you travelled between your places.</small>
+          <small id="df-set-trips-hint">Use iPhone background location to log clear trips between known places.</small>
         </span>
         <input
           aria-describedby="df-set-trips-hint"

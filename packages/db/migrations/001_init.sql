@@ -937,8 +937,9 @@ create index if not exists idx_segment_evidence_commute_lookup
   on location_segment_evidence(commute_segment_id, role)
   where commute_segment_id is not null;
 
--- Keep the clean base fixture aligned with 015_log_trips_automatically.sql ("Log trips automatically").
-alter table users add column if not exists log_trips_automatically boolean not null default true;
+-- Keep the clean base fixture aligned with 031_trip_auto_log_opt_in.sql.
+alter table users add column if not exists log_trips_automatically boolean not null default false;
+alter table users add column if not exists trip_auto_log_opted_in_at timestamptz;
 
 -- Keep the clean base fixture aligned with 016_place_archive.sql (Archive place).
 alter table places add column if not exists archived_at timestamptz;

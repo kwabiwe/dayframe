@@ -166,6 +166,12 @@ describe("PATCH /api/profile", () => {
     // Ordered like the goals: the same revision, bumped in the same row update (Codex r4 on #462).
     expect(await response.json()).toEqual({ ok: true, logTripsAutomatically: false, settingsRevision: 8 });
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("goals_revision = goals_revision + 1"), [false, baseSession.userId]);
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining(
+      "trip_auto_log_opted_in_at = case when $1 then coalesce(trip_auto_log_opted_in_at, clock_timestamp()) end"
+    ), [false, baseSession.userId]);
+    mocks.query.mockResolvedValueOnce({ rows: [{ value: true, revision: "9" }] });
+    const on = await PATCH(jsonRequest({ logTripsAutomatically: true, expectedUserId: baseSession.userId }));
+    expect(await on.json()).toEqual({ ok: true, logTripsAutomatically: true, settingsRevision: 9 });
     const invalid = await PATCH(jsonRequest({ logTripsAutomatically: "no" }));
     expect(invalid.status).toBe(400);
   });

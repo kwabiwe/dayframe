@@ -3,7 +3,6 @@ import { PlaceRoleSchema, placeRoleLabel } from "@dayframe/shared";
 import { PlaceEditorPage } from "@/components/PlaceEditorPage";
 import { PlaceEditor } from "@/components/PlaceEditor";
 import { resolvePageSession } from "@/lib/auth/server";
-import { savedPlaceVisitsOnlyEnabled } from "@/lib/location/location-rollout";
 import { getPlacesBootstrap } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +35,7 @@ export default async function NewPlacePage({
         learnedPlace={learnedPlace}
         mode={learnedPlace ? "learned" : "create"}
         places={data.places}
-        savedPlaceVisitsOnly={savedPlaceVisitsOnlyEnabled()}
+        savedPlaceVisitsOnly={data.savedPlaceVisitsOnly}
         role={role}
       />
     </PlaceEditorPage>

@@ -1,3 +1,4 @@
+import { savedPlaceVisitsOnlyEnabled } from "./location/location-rollout";
 import type {
   AutomationRuleSummary,
   CategorySummary,
@@ -570,13 +571,15 @@ export async function getBootstrapData(
 }
 
 export async function getPlacesBootstrap(session: RequestSession) {
-  const [places, categories, learnedPlaces] = await runBootstrapReads([
+  const [places, categories, learnedPlaces, user] = await runBootstrapReads([
     () => getPlaces(session),
     () => getCategories(session),
-    () => getLearnedPlaces(session)
+    () => getLearnedPlaces(session),
+    () => savedPlaceVisitsOnlyEnabled() ? getUser(session) : Promise.resolve(null)
   ] as const);
   return {
     user: { id: session.userId },
+    savedPlaceVisitsOnly: savedPlaceVisitsOnlyEnabled(user?.logTripsAutomatically),
     workspace: { id: session.workspaceId },
     places,
     categories,
@@ -654,7 +657,7 @@ export async function getUser(session: RequestSession) {
               daily_goal_minutes as "dailyGoalMinutes",
               weekly_goal_minutes as "weeklyGoalMinutes",
               goals_revision as "goalsRevision",
-              coalesce((to_jsonb(users) -> 'log_trips_automatically')::boolean, false) as "logTripsAutomatically"
+              (to_jsonb(users) ->> 'trip_auto_log_opted_in_at') is not null as "logTripsAutomatically"
        from users
        where id = $1`,
       [session.userId]

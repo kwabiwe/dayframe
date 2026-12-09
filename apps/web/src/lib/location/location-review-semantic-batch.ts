@@ -14,7 +14,7 @@ import { ensureCommuteCategoryId, ensureTravelCategoryId, findErrandsCategoryId 
 import { locationSemanticDisposition } from "./location-semantic-policy";
 import { autoLogPolicyFallback, reviewModeSemanticReason, type AutoLogFallbackReason } from "./review-mode-reason";
 import { learnedNamesFor, namePatternsFor } from "./name-patterns";
-import { chooseAutoLoggedMoves, logTripsAutomatically, moveEndsKnown, movesBlocked, optedOutMoves, retireCoveredAutoMoves } from "./location-auto-moves";
+import { chooseAutoLoggedMoves, moveEndsKnown, movesBlocked, optedOutMoves, retireCoveredAutoMoves, tripAutoLogOptedInAt } from "./location-auto-moves";
 import { reopenSupersededReviews } from "./location-review-supersession";
 import { healthCoveredMoves, retireCoveredCandidateCards } from "./health-coverage";
 import {
@@ -284,7 +284,7 @@ export async function emitReviewSemanticSegments(
   // Log automatically: blocks of visits replay retired, which a replacement visit takes over, and the
   // window in which replay keeps auto-logged visits in step (none: their blocks never move).
   autoLog: {
-    orphans: AutoLogOrphan[]; used: Set<string>; reconciliation?: AutoLogReconciliation;
+    orphans: AutoLogOrphan[]; used: Set<string>; reconciliation?: AutoLogReconciliation; optedInAt?: Date | null;
     /** The blocks replay locked unedited, the only ones emission may move. */
     locked: ReadonlySet<string>;
   } = { orphans: [], used: new Set(), locked: new Set() },
@@ -376,7 +376,7 @@ export async function emitReviewSemanticSegments(
     freshAgain,
     optedOut: moveIds.size ? await optedOutMoves(client, session, patterns, moveIds) : new Set(),
     orphanEntryIds: lockedOrphans.map((orphan) => orphan.entryId),
-    enabled: moveIds.size > 0 && await logTripsAutomatically(client, session)
+    optedInAt: autoLog.optedInAt !== undefined ? autoLog.optedInAt : moveIds.size ? await tripAutoLogOptedInAt(client, session) : null
   });
   const rows = eligible.map(({ segment, segmentId, clientEventId }) => {
     const { trusted, title: placeTitle, move } = context(segment);
@@ -547,7 +547,8 @@ export async function emitReviewSemanticSegments(
     // stays where it was logged (Codex r1 on #462).
     const segmentOf = new Map(eligible.map((row) => [row.clientEventId, row.segment]));
     const stayById = new Map(segments.flatMap((segment) => segment.kind === "stay" ? [[segment.clientSegmentId, segment] as const] : []));
-    const moves = linked.filter((row) => !row.auto_log && row.kind === "commute" && Date.parse(row.occurred_at) >= since &&
+    const movesSince = autoLog.reconciliation.movesSinceAt ? Date.parse(autoLog.reconciliation.movesSinceAt) : Infinity;
+    const moves = linked.filter((row) => !row.auto_log && row.kind === "commute" && Date.parse(row.occurred_at) >= movesSince &&
       existing.get(row.client_event_id)?.reviewStatus === "confirmed");
     const stillClear = moves.filter((row) => {
       const segment = segmentOf.get(row.client_event_id);
@@ -558,7 +559,8 @@ export async function emitReviewSemanticSegments(
     })), lockedOrphans.map((orphan) => orphan.entryId), "overlap");
     const unfollowed = new Set(moves.filter((row) => !stillClear.includes(row) || blockedMoves.has(row.client_event_id))
       .map((row) => row.client_event_id));
-    const followed = linked.filter((row) => !row.auto_log && Date.parse(row.occurred_at) >= since && !unfollowed.has(row.client_event_id));
+    const followed = linked.filter((row) => !row.auto_log &&
+      Date.parse(row.occurred_at) >= (row.kind === "commute" ? movesSince : since) && !unfollowed.has(row.client_event_id));
     for (const batch of chunks(followed)) {
       const bounds = JSON.stringify(batch.map((row) => ({
         event_id: row.event_id, occurred_at: row.occurred_at, stopped_at: row.stopped_at

@@ -2,6 +2,7 @@ import { emitReviewSemanticSegments, type SemanticChangeCounter, segmentMoveName
 import { reconcileTimerTripClashes, timerTripClashReplayWindow } from "./timer-trip-clash-service";
 import { autoLogReconciliation, removeUnusedAutoLogOrphans } from "./location-auto-log";
 import { PRESERVE_REVIEW_TITLE_HISTORY_SQL, recordReviewTitleHistory } from "./review-title-history";
+import { tripAutoLogAllowed, tripAutoLogOptedInAt } from "./location-auto-moves";
 import { reopenSupersededReviews } from "./location-review-supersession";
 import { observeLocationStage, observeLocationTiming, type LocationObservation } from "./location-sync-diagnostics";
 import {
@@ -261,26 +262,13 @@ export async function replayRetainedLocationEvidence(
     request.rolloutMode,
     request.semanticModeAcknowledgedAt
   );
-  if (savedPlaceVisitsOnlyEnabled()) {
-    // Old clients still receive upload receipts and can read or edit their existing history.
-    // Once capture has cut over, a replay can neither emit new trips nor rederive historical visits.
-    return {
-      ok: true,
-      replayVersion: request.algorithmVersion,
-      rolloutMode: rollout.effectiveMode,
-      clientAcknowledgedMode: rollout.clientAcknowledgedMode,
-      finalisedSegmentCount: 0,
-      semanticSegmentCount: 0,
-      semanticChangeCount: 0,
-      warnings: []
-    };
-  }
   const transactionOptions = {
     ...options,
     // Only the server-effective Review replay has the bounded query path that
     // is proven not to alter the transaction-local timeout settings.
     reuseFullCapTimeoutPair: rollout.effectiveMode === "v2_review"
   };
+  let skippedCompactReplay = false;
   const result: LocationReplayResponse = await withSyncTransaction("location_evidence", async ({ client, phase, remainingMs }) => {
     phase("owner_lock");
     const replayObservation = { ...options, remainingOperationMs: remainingMs };
@@ -291,11 +279,26 @@ export async function replayRetainedLocationEvidence(
     );
     observeLocationTiming(replayObservation, "owner_lock", "completed");
     phase("effect");
+    const compactCapture = savedPlaceVisitsOnlyEnabled();
+    const optedInAt = compactCapture || rollout.emitV2ReviewItems
+      ? await tripAutoLogOptedInAt(client, session)
+      : null;
+    if (compactCapture && !optedInAt) {
+      // A compact-capture account can keep all its old receipts and history without rederiving it.
+      skippedCompactReplay = true;
+      return {
+        ok: true, replayVersion: request.algorithmVersion, rolloutMode: rollout.effectiveMode,
+        clientAcknowledgedMode: rollout.clientAcknowledgedMode,
+        finalisedSegmentCount: 0, semanticSegmentCount: 0, semanticChangeCount: 0, warnings: []
+      };
+    }
     const semanticReplay = await replayAndEmitLocationSemantics(client, session, {
       deviceId: request.deviceId,
       algorithmVersion: request.algorithmVersion,
       processingAt,
       rollout,
+      optedInAt,
+      evidenceSinceAt: compactCapture ? optedInAt?.toISOString() : undefined,
       onLocationStage: options.onLocationStage,
       onLocationTiming: options.onLocationTiming,
       onLocationCount: options.onLocationCount,
@@ -315,7 +318,7 @@ export async function replayRetainedLocationEvidence(
   // Health walks win (PRD D19), from the cards themselves: a workout that arrived after its Move's card
   // retires it, even once the Move's evidence has aged out. After the replay committed, page by page,
   // so the sweep can never cost the replay its work (Codex r5 on #457).
-  if (rollout.effectiveMode === "v2_review" && rollout.emitV2ReviewItems && rollout.semanticCutoverAt) {
+  if (!skippedCompactReplay && rollout.effectiveMode === "v2_review" && rollout.emitV2ReviewItems && rollout.semanticCutoverAt) {
     const retired = await reconcileHealthCoveredMoveCardsNow(session,
       { deadlineAt: options.deadlineAt, signal: options.signal, now: processingAt, databasePool: options.databasePool });
     if (retired) result.semanticChangeCount = (result.semanticChangeCount ?? 0) + retired;
@@ -331,6 +334,8 @@ async function replayAndEmitLocationSemantics(
     algorithmVersion: string;
     processingAt: string;
     rollout: ReturnType<typeof decideLocationRollout>;
+    optedInAt: Date | null;
+    evidenceSinceAt?: string;
     onLocationStage?: LocationObservation["onLocationStage"];
     onLocationTiming?: LocationObservation["onLocationTiming"];
     onLocationCount?: LocationObservation["onLocationCount"];
@@ -341,14 +346,18 @@ async function replayAndEmitLocationSemantics(
   const semanticChanges: SemanticChangeCounter = { count: 0 };
   // Log automatically: a retired auto-logged visit's block moves to its replacement or is removed,
   // which only Review emission does; any other replay leaves auto-logged stays as they are.
-  const emitsReview = options.rollout.effectiveMode === "v2_review" &&
-    options.rollout.emitV2ReviewItems && Boolean(options.rollout.semanticCutoverAt);
+  const acknowledgement = options.rollout.semanticCutoverAt;
+  const cutoverAt = acknowledgement && options.evidenceSinceAt &&
+    Date.parse(options.evidenceSinceAt) > Date.parse(acknowledgement)
+    ? options.evidenceSinceAt
+    : acknowledgement;
+  const reconciliation = options.rollout.effectiveMode === "v2_review" && options.rollout.emitV2ReviewItems && cutoverAt
+    ? autoLogReconciliation(options.processingAt, cutoverAt, options.optedInAt)
+    : undefined;
   const replay = await replayLocationEvidence(client, session, {
     ...options,
     semanticChanges,
-    autoLogReconciliation: emitsReview
-      ? autoLogReconciliation(options.processingAt, options.rollout.semanticCutoverAt!)
-      : undefined,
+    autoLogReconciliation: reconciliation,
     // This is deliberately derived from the server decision, never from the
     // requested rollout mode or a request-visible profile field.
     persistenceProfile: options.rollout.effectiveMode === "v2_review"
@@ -359,16 +368,17 @@ async function replayAndEmitLocationSemantics(
   observeLocationTiming(options, "semantic_review_persistence", "started");
   const finalisedSegments = replay.segments.filter((segment) => segment.status === "finalised");
   let semanticSegmentCount = 0;
-  if (options.rollout.emitV2ReviewItems && options.rollout.semanticCutoverAt) {
+  if (options.rollout.emitV2ReviewItems && cutoverAt) {
     const eligible = finalisedSegments.filter((item) =>
-      segmentStartedAfterSemanticCutover(item.startedAt, options.rollout.semanticCutoverAt!)
+      segmentStartedAfterSemanticCutover(item.startedAt, cutoverAt)
     );
     if (options.rollout.effectiveMode === "v2_review") {
       const autoLog = {
         orphans: replay.autoLogOrphans,
         used: new Set<string>(),
         locked: replay.autoLogLocked,
-        reconciliation: autoLogReconciliation(options.processingAt, options.rollout.semanticCutoverAt!)
+        reconciliation,
+        optedInAt: options.optedInAt
       };
       semanticSegmentCount = await emitReviewSemanticSegments(
         client, session, eligible, replay.stayIds, replay.commuteIds, semanticChanges, autoLog, replay.evidenceTimeZones
@@ -376,12 +386,12 @@ async function replayAndEmitLocationSemantics(
       semanticChanges.count += await removeUnusedAutoLogOrphans(
         client, session, autoLog.orphans, autoLog.used, autoLog.locked);
       // A timer left running into a trip asks on its block (design §7): trips appear and change here.
-      const clashWindow = timerTripClashReplayWindow(options.processingAt, options.rollout.semanticCutoverAt!);
+      const clashWindow = timerTripClashReplayWindow(options.processingAt, cutoverAt);
       if (clashWindow) semanticChanges.count += await reconcileTimerTripClashes(client, session, clashWindow, options.processingAt);
     } else {
       for (const segment of eligible) {
         const emitted = await emitSemanticSegment(
-          client, session, options.rollout.effectiveMode, segment, replay.stayIds, replay.commuteIds
+          client, session, options.rollout.effectiveMode, segment, replay.stayIds, replay.commuteIds, options.optedInAt
         );
         // Automatic modes may create or change entries: every emitted segment counts as a change.
         if (emitted) {
@@ -502,7 +512,8 @@ async function emitSemanticSegment(
   rolloutMode: LocationRolloutMode,
   segment: LocationSegment,
   stayIds: Map<string, string>,
-  commuteIds: Map<string, string>
+  commuteIds: Map<string, string>,
+  optedInAt: Date | null
 ) {
   if (segment.kind === "stay" && (segment.placeMatchKind === "saved" || segment.placeMatchKind === "learned") &&
       !hasMeaningfulKnownPlaceWindow(segment.startedAt, segment.stoppedAt)) return false;
@@ -548,9 +559,11 @@ async function emitSemanticSegment(
     existingReviewStatus = "needs_review";
   }
   let disposition = locationSemanticDisposition(rolloutMode, segment);
-  if (disposition.action === "auto_confirm" && !trustedPlace) {
+  if (disposition.action === "auto_confirm") {
     if (segment.kind === "stay") {
-      disposition = { ...disposition, action: "review", confidenceTier: "none", reason: "untrusted_place" };
+      if (!trustedPlace) disposition = { ...disposition, action: "review", confidenceTier: "none", reason: "untrusted_place" };
+    } else if (!tripAutoLogAllowed(segment.startedAt, optedInAt)) {
+      disposition = { ...disposition, action: "review", confidenceTier: "none", reason: "log_trips_off" };
     } else if (!await savedCommuteEndpointsExist(client, session, segment)) {
       disposition = { ...disposition, action: "review", confidenceTier: "none", reason: "untrusted_commute_endpoints" };
     }

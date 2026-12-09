@@ -1106,6 +1106,7 @@ export default function SettingsScreen() {
       const snapshotData = readSettingsSnapshot()?.data ?? null;
       if (snapshotData) updateSettingsSnapshot({ data: withValue(snapshotData) });
       setDataAndCache(withValue);
+      void load({ silent: true });
     } catch (error) {
       if (!(error instanceof AuthRequiredError)) {
         Alert.alert(
@@ -1121,7 +1122,7 @@ export default function SettingsScreen() {
   }
   const savedPlaceVisitsOnly = data?.savedPlaceVisitsOnly === true;
   const locationSuggestionsLabel = savedPlaceVisitsOnly ? "Suggest saved-place visits" : "Suggest visits and commutes";
-  const shownLogTrips = savedPlaceVisitsOnly ? undefined : shownTripSwitch(shownUser, tripsSaved);
+  const shownLogTrips = shownTripSwitch(shownUser, tripsSaved);
 
   // Settings › Your day: shown at once, saved to the account a moment after the last tap.
   const [goalDraft, setGoalDraft] = useState<TimeGoals | null>(null);
@@ -2413,7 +2414,7 @@ export default function SettingsScreen() {
                           value={tripsDraft ?? shownLogTrips}
                         />
                       }
-                      subtitle="Trips between your places, when it's clear how you travelled"
+                      subtitle="Use background location to log clear trips between known places"
                       testID="settings-log-trips"
                       theme={theme}
                       title="Log trips automatically"

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CommuteSegment, LocationSegment, StaySegment } from "@dayframe/shared";
-import { chooseAutoLoggedMoves, logTripsAutomatically, moveEndsKnown, optedOutMoves } from "./location-auto-moves";
+import { chooseAutoLoggedMoves, moveEndsKnown, optedOutMoves, tripAutoLogOptedInAt } from "./location-auto-moves";
 
 const session = { workspaceId: "00000000-0000-4000-8000-000000000010", userId: "00000000-0000-4000-8000-000000000001" } as never;
 const instant = (minutes: number) => new Date(Date.parse("2026-10-14T07:00:00Z") + minutes * 60_000).toISOString();
@@ -18,7 +18,7 @@ const move = (id: string, patch: Partial<CommuteSegment> = {}): CommuteSegment =
 });
 const context = (patch: Partial<Parameters<typeof chooseAutoLoggedMoves>[3]> = {}) => ({
   stays: new Map<string, LocationSegment>(), prior: new Set<string>(), freshAgain: new Set<string>(), optedOut: new Set<string>(),
-  orphanEntryIds: [] as string[], enabled: true, ...patch
+  orphanEntryIds: [] as string[], optedInAt: new Date(instant(0)), ...patch
 });
 
 describe("chooseAutoLoggedMoves (PRD D19, A3/A4)", () => {
@@ -52,9 +52,18 @@ describe("chooseAutoLoggedMoves (PRD D19, A3/A4)", () => {
 
   it("keeps every clear Move in Review with the switch off, reading nothing", async () => {
     const query = vi.fn();
-    const result = await chooseAutoLoggedMoves({ query } as never, session, [{ clientEventId: "clear", segment: move("clear") }], context({ enabled: false }));
+    const result = await chooseAutoLoggedMoves({ query } as never, session, [{ clientEventId: "clear", segment: move("clear") }], context({ optedInAt: null }));
     expect(result.logged.size).toBe(0);
     expect(result.fallback.get("clear")).toBe("log_trips_off");
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("does not turn trips captured before consent into automatically logged blocks", async () => {
+    const query = vi.fn();
+    const result = await chooseAutoLoggedMoves({ query } as never, session,
+      [{ clientEventId: "past", segment: move("past") }], context({ optedInAt: new Date(instant(1)) }));
+    expect(result.logged.size).toBe(0);
+    expect(result.fallback.get("past")).toBe("log_trips_off");
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -70,7 +79,7 @@ describe("chooseAutoLoggedMoves (PRD D19, A3/A4)", () => {
 
   it("reads the switch as off where the column is not there yet", async () => {
     const query = vi.fn(async () => ({ rows: [{ value: null }] }));
-    expect(await logTripsAutomatically({ query } as never, session)).toBe(false);
+    expect(await tripAutoLogOptedInAt({ query } as never, session)).toBeNull();
     expect((query.mock.calls[0] as unknown[])[0]).toContain("to_jsonb(u)");
   });
 

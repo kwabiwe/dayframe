@@ -868,7 +868,7 @@ describe("category persistence", () => {
     }
   );
 
-  it("auto-logs clean saved-place commutes as category-only time", async () => {
+  it.each([null, new Date("2026-07-06T08:01:00Z"), new Date("2026-07-06T08:00:00Z")])("honours the trip opt-in timestamp for legacy saved-place commutes (%s)", async (optedInAt) => {
     mocks.getNormalizationContext.mockResolvedValueOnce({
       projects: [],
       categories: [{ id: commuteCategoryId(), name: "Commute", color: "sky", isPinned: true }],
@@ -899,6 +899,7 @@ describe("category persistence", () => {
     const client = {
       query: vi.fn(async (statement: string, values?: unknown[]) => {
         void values;
+        if (statement.includes("trip_auto_log_opted_in_at")) return { rows: [{ value: optedInAt }] };
         if (statement.includes("from time_entries")) return { rows: [] };
         if (statement.includes("insert into activity_events")) return { rows: [{ id: "event-commute" }] };
         return { rows: [] };
@@ -924,6 +925,12 @@ describe("category persistence", () => {
       },
       session
     );
+
+    if (optedInAt?.toISOString() !== "2026-07-06T08:00:00.000Z") {
+      expect(result.candidate).toMatchObject({ action: "create_review_item", reviewStatus: "needs_review" });
+      expect(client.query.mock.calls.some(([statement]) => statement.includes("insert into time_entries"))).toBe(false);
+      return;
+    }
 
     expect(result.candidate).toMatchObject({
       action: "create_time_entry",

@@ -16,9 +16,8 @@ export async function GET(request: Request) {
   try {
     const session = await resolveRequestSession(request);
     const url = new URL(request.url);
-    const savedPlaceVisitsOnly = savedPlaceVisitsOnlyEnabled();
     if (url.searchParams.get("scope") === "places") {
-      return NextResponse.json({ ...await getPlacesBootstrap(session), savedPlaceVisitsOnly }, {
+      return NextResponse.json(await getPlacesBootstrap(session), {
         headers: PRIVATE_BOOTSTRAP_HEADERS
       });
     }
@@ -38,7 +37,7 @@ export async function GET(request: Request) {
     scheduleLiveActivityRetry(session);
     return NextResponse.json({
       ...data,
-      savedPlaceVisitsOnly,
+      savedPlaceVisitsOnly: savedPlaceVisitsOnlyEnabled(data.user.logTripsAutomatically),
       serverBuild: serverBuildMetadata(),
       locationRolloutMode: getServerLocationRolloutMode()
     }, { headers: PRIVATE_BOOTSTRAP_HEADERS });

@@ -36,11 +36,21 @@ export const AUTO_LOG_SUPERSEDED_PAYLOAD_KEY = "autoLogSuperseded";
  * evidence (Codex r1 on #435). Any other replay, or older stay, keeps an auto-logged visit as a
  * decision, as before Log automatically.
  */
-export type AutoLogReconciliation = { sinceAt: string; semanticCutoverAt: string };
+export type AutoLogReconciliation = {
+  sinceAt: string;
+  semanticCutoverAt: string;
+  /** Earlier trips remain history when the user opts out or opts in again. */
+  movesSinceAt: string | null;
+};
 
-export function autoLogReconciliation(processingAt: string, semanticCutoverAt: string): AutoLogReconciliation {
+export function autoLogReconciliation(processingAt: string, semanticCutoverAt: string, tripOptedInAt: Date | null): AutoLogReconciliation {
   const retained = Date.parse(processingAt) - (LOCATION_ENGINE_V2_CONFIG.rawEvidenceRetentionDays - 1) * 86_400_000;
-  return { sinceAt: new Date(Math.max(retained, Date.parse(semanticCutoverAt))).toISOString(), semanticCutoverAt };
+  const since = Math.max(retained, Date.parse(semanticCutoverAt));
+  return {
+    sinceAt: new Date(since).toISOString(),
+    semanticCutoverAt,
+    movesSinceAt: tripOptedInAt && new Date(Math.max(since, tripOptedInAt.getTime())).toISOString()
+  };
 }
 
 type Interval = { startedAt: string; stoppedAt?: string | null };
@@ -119,10 +129,15 @@ function awaitsHeldReplacement(block: Interval, placeId: string | null, timing: 
  * edited, so the segment is still replay's to move or remove, unlike a Review decision. Without a
  * reconciliation it never holds.
  */
-export function autoLoggedUneditedSql(alias: string, reconciliation: AutoLogReconciliation | null | undefined) {
-  if (!reconciliation) return "false";
+export function autoLoggedUneditedSql(
+  alias: string,
+  reconciliation: AutoLogReconciliation | null | undefined,
+  table: "stay_segments" | "commute_segments" = "stay_segments"
+) {
+  const sinceAt = table === "commute_segments" ? reconciliation?.movesSinceAt : reconciliation?.sinceAt;
+  if (!sinceAt) return "false";
   // An ISO instant this module made from Date: safe as a literal.
-  const since = new Date(reconciliation.sinceAt).toISOString();
+  const since = new Date(sinceAt).toISOString();
   return `(${alias}.started_at >= '${since}'::timestamptz and exists (select 1 from time_entries auto_entry
     where auto_entry.workspace_id = ${alias}.workspace_id and auto_entry.user_id = ${alias}.user_id
       and auto_entry.created_from_event_id = ${alias}.created_from_event_id
@@ -157,18 +172,18 @@ export async function lockAutoLoggedBlocks(
   options: { deviceId: string; algorithmVersion: string; reconciliation: AutoLogReconciliation }
 ): Promise<Set<string>> {
   // Visits' blocks and, since Moves log themselves (PRD D19), Moves' blocks.
-  const segmentOf = (table: "stay_segments" | "commute_segments") => `exists (select 1 from ${table} sg
+  const segmentOf = (table: "stay_segments" | "commute_segments", sinceParam: "$5" | "$6") => `exists (select 1 from ${table} sg
        where sg.workspace_id = te.workspace_id and sg.user_id = te.user_id and sg.created_from_event_id = te.created_from_event_id
-         and sg.device_id = $3 and sg.algorithm_version = $4 and sg.status <> 'superseded' and sg.started_at >= $5::timestamptz)`;
+         and sg.device_id = $3 and sg.algorithm_version = $4 and sg.status <> 'superseded' and sg.started_at >= ${sinceParam}::timestamptz)`;
   const rows = (await client.query<{ id: string }>(
     `select te.id
      from time_entries te
      where te.workspace_id = $1 and te.user_id = $2
        and te.source = '${LOCATION_AUTO_LOG_SOURCE}' and te.user_edited_at is null
-       and (${segmentOf("stay_segments")} or ${segmentOf("commute_segments")})
+       and (${segmentOf("stay_segments", "$5")} or ${segmentOf("commute_segments", "$6")})
      order by te.id
      for update of te`,
-    [session.workspaceId, session.userId, options.deviceId, options.algorithmVersion, options.reconciliation.sinceAt]
+    [session.workspaceId, session.userId, options.deviceId, options.algorithmVersion, options.reconciliation.sinceAt, options.reconciliation.movesSinceAt]
   )).rows;
   return new Set(rows.map((row) => row.id));
 }
@@ -208,7 +223,7 @@ export async function retireAutoLoggedMissingStays(
      where sg.workspace_id = $1 and sg.user_id = $2 and sg.device_id = $3 and sg.algorithm_version = $4
        and sg.continuity_status <> 'manual' and sg.status <> 'superseded'
        and not (sg.client_segment_id = any($5::text[]))
-       and ${autoLoggedUneditedSql("sg", options.reconciliation)}
+       and ${autoLoggedUneditedSql("sg", options.reconciliation, table)}
        and ${table === "stay_segments" ? retained("lse.stay_segment_id = sg.id")
          : `(${retained("lse.commute_segment_id = sg.id")} or (${retained("lse.stay_segment_id = sg.from_stay_segment_id")}
            and ${retained("lse.stay_segment_id = sg.to_stay_segment_id")}))`}

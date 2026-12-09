@@ -123,8 +123,12 @@ export async function PATCH(request: Request) {
       // The same server order as the goals (goals_revision orders every Settings value on the user
       // row), so a client can tell a bootstrap read before this write from one read after it.
       const updated = await query<{ value: boolean; revision: string | number }>(
-        `update users set log_trips_automatically = $1, goals_revision = goals_revision + 1 where id = $2
-         returning log_trips_automatically as value, goals_revision as revision`,
+        `update users
+         set log_trips_automatically = $1,
+             trip_auto_log_opted_in_at = case when $1 then coalesce(trip_auto_log_opted_in_at, clock_timestamp()) end,
+             goals_revision = goals_revision + 1
+         where id = $2
+         returning (trip_auto_log_opted_in_at is not null) as value, goals_revision as revision`,
         [body.logTripsAutomatically, session.userId]
       );
       const row = updated.rows[0];

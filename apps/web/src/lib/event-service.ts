@@ -78,6 +78,7 @@ import {
   healthCategorySpecForEventType,
   type AutomaticLoggingCategoryKind
 } from "./automatic-category-service";
+import { tripAutoLogAllowed, tripAutoLogOptedInAt } from "./location/location-auto-moves";
 import { getServerLocationRolloutMode, savedPlaceVisitsOnlyEnabled } from "./location/location-rollout";
 import { automaticSavedVisitOverlapSql, LOCATION_AUTO_LOG_SOURCE } from "./location/location-auto-log";
 import { placeDisplayNameSql } from "./place-display";
@@ -769,13 +770,16 @@ async function processActivityEventWithClient(
     }
 
     if (candidate.action === "create_time_entry" && parsed.type === "commute_detected") {
-      const conflict = await hasOverlappingTimeEntry(client, parsed, session);
-      if (conflict) {
+      const allowed = tripAutoLogAllowed(suggestedStartedAtForEvent(parsed), await tripAutoLogOptedInAt(client, session));
+      const conflict = allowed && await hasOverlappingTimeEntry(client, parsed, session);
+      if (!allowed || conflict) {
         candidate = {
           ...candidate,
           action: "create_review_item",
           reviewStatus: "needs_review",
-          reason: "Automatic logging paused because this commute overlaps existing time. You can still confirm it from Review."
+          reason: conflict
+            ? "Automatic logging paused because this commute overlaps existing time. You can still confirm it from Review."
+            : "Automatic trip logging was off for this trip."
         };
       }
     }

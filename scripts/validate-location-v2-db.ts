@@ -1224,6 +1224,13 @@ async function validateEnabledTrustedCommuteAutomation() {
     "v2_enabled",
     fixture.evidence[0].occurredAt
   );
+  await pool.query("update users set trip_auto_log_opted_in_at = null where id = $1", [USER_ID]);
+  await ingestLocationEvidence(enabledBatch, session, PROCESSING_AT);
+  const withoutConsent = await pool.query(`select review_status as status, raw_payload ->> 'semanticReason' as reason
+    from activity_events where workspace_id = $1 and user_id = $2 and event_type = 'commute_detected'`, [WORKSPACE_ID, USER_ID]);
+  assert.deepEqual(withoutConsent.rows, [{ status: "needs_review", reason: "log_trips_off" }]);
+  await clearDerivedLocationState();
+  await pool.query("update users set trip_auto_log_opted_in_at = $2 where id = $1", [USER_ID, fixture.evidence[0].occurredAt]);
   await ingestLocationEvidence(enabledBatch, session, PROCESSING_AT);
 
   const automaticCommutes = await pool.query<{
@@ -2794,8 +2801,11 @@ async function validateReviewModeAutoMoves() {
   // Real (not simulated) fixes, so the speed rule gives the drive its mode (PRD D19, A2).
   const base = trustedCommuteFixture("auto-move");
   const fixture = { ...base, evidence: base.evidence.map((item) => ({ ...item, isSimulated: false })) };
-  const ingest = () => ingestLocationEvidence(batch("db-auto-moves", fixture.evidence, "v2_review", fixture.evidence[0].occurredAt), session, PROCESSING_AT);
-  const setSwitch = (on: boolean) => pool.query("update users set log_trips_automatically = $2 where id = $1", [USER_ID, on]);
+  const ingest = () => ingestAndReplayLocationEvidence(batch("db-auto-moves", fixture.evidence, "v2_review", fixture.evidence[0].occurredAt), session, PROCESSING_AT);
+  const setSwitch = (on: boolean, optedInAt = fixture.evidence[0].occurredAt) => pool.query(
+    "update users set log_trips_automatically = $2, trip_auto_log_opted_in_at = $3 where id = $1",
+    [USER_ID, on, on ? optedInAt : null]
+  );
   const moveBlocks = async () => (await pool.query<{ id: string; eventId: string; categoryId: string | null; reason: string | null; status: string }>(
     `select te.id, te.created_from_event_id as "eventId", te.category_id as "categoryId",
             ae.raw_payload ->> 'semanticReason' as reason, ae.review_status as status
@@ -2808,9 +2818,9 @@ async function validateReviewModeAutoMoves() {
      where ri.workspace_id = $1 and ri.user_id = $2 and ri.status = 'open' and ae.event_type = 'commute_detected'`,
     [WORKSPACE_ID, USER_ID])).rows;
   try {
-    // Off: a card that says the switch is off.
+    // A legacy true may have come from the old default and is not proof of consent.
     await clearDerivedLocationState();
-    await setSwitch(false);
+    await pool.query("update users set log_trips_automatically = true, trip_auto_log_opted_in_at = null where id = $1", [USER_ID]);
     await ingest();
     assert.equal((await moveBlocks()).length, 0, "A Move logged itself with Log trips automatically off.");
     const offCards = await moveCards();
@@ -2827,7 +2837,32 @@ async function validateReviewModeAutoMoves() {
     assert.deepEqual((await moveCards()).map((card) => card.reason), ["auto_log_offered_before"],
       "The re-identified Move's card did not say it was offered before.");
 
-    // On (the default): one block, no card; its event is confirmed and says why.
+    // Consent never backfills retained evidence for a trip that predated the switch.
+    await clearDerivedLocationState();
+    await setSwitch(true, PROCESSING_AT);
+    await ingest();
+    assert.equal((await moveBlocks()).length, 0, "An earlier Move logged itself after opt-in.");
+    assert.deepEqual((await moveCards()).map((card) => card.reason), ["log_trips_off"]);
+
+    // A compact-capture account skips old evidence even after opt-in.
+    const originalCaptureMode = process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY;
+    try {
+      process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY = "1";
+      await clearDerivedLocationState();
+      await setSwitch(false);
+      assert.equal((await ingest()).replay.semanticSegmentCount, 0, "Compact replay emitted trips with the switch off.");
+      await setSwitch(true, PROCESSING_AT);
+      assert.equal((await ingest()).replay.finalisedSegmentCount, 0, "Compact replay derived locations from evidence before opt-in.");
+      assert.equal((await moveCards()).length, 0, "Compact replay offered a trip from before opt-in.");
+      await setSwitch(true);
+      assert((await ingest()).replay.semanticSegmentCount > 0, "Compact replay skipped evidence after opt-in.");
+      assert.equal((await moveBlocks()).length, 1, "Compact replay did not log an eligible trip after opt-in.");
+    } finally {
+      if (originalCaptureMode === undefined) delete process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY;
+      else process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY = originalCaptureMode;
+    }
+
+    // On: one block, no card; its event is confirmed and says why.
     await clearDerivedLocationState();
     await setSwitch(true);
     await ingest();
@@ -2835,7 +2870,8 @@ async function validateReviewModeAutoMoves() {
     assert.equal(blocks.length, 1, "A clear Move between two saved places did not log itself.");
     assert.deepEqual({ reason: blocks[0].reason, status: blocks[0].status }, { reason: "move_auto_log", status: "confirmed" },
       "The automatic Move's event does not say it logged itself.");
-    assert(blocks[0].categoryId, "The automatic Move's block has no activity.");
+    const activity = await pool.query("select name from categories where id = $1", [blocks[0].categoryId]);
+    assert.deepEqual(activity.rows, [{ name: "Getting around" }], "The automatic Move did not use Getting around.");
     assert.equal((await moveCards()).length, 0, "A Move that logged itself still has a Review card.");
 
     // Replay keeps exactly that block, and moves it with the Move when its ID changes.
@@ -2963,12 +2999,22 @@ async function validateReviewModeAutoMoves() {
     await pool.query("delete from health_workouts where id = $1", [replayed]);
     await replayWalk();
     assert.equal((await moveBlocks()).length, 1, "The walk did not log itself again after the replayed case.");
+    const beforeOptOut = (await moveBlocks()).map((block) => block.id);
+    await setSwitch(false);
+    // Late evidence can re-identify a trip. The prior block must remain a decision after opt-out.
+    await pool.query(`update commute_segments set client_segment_id = client_segment_id || '-before-opt-out'
+      where workspace_id = $1 and user_id = $2 and status <> 'superseded'`, [WORKSPACE_ID, USER_ID]);
+    await pool.query(`update activity_events set client_event_id = client_event_id || '-before-opt-out'
+      where workspace_id = $1 and user_id = $2 and event_type = 'commute_detected'`, [WORKSPACE_ID, USER_ID]);
+    await replayWalk();
+    assert.deepEqual((await moveBlocks()).map((block) => block.id), beforeOptOut, "Opt-out removed an already logged trip after re-identification.");
+    assert.equal((await moveCards()).length, 0, "Opt-out offered an already logged trip again.");
     console.info("Automatic Moves validated");
   } finally {
     await clearDerivedLocationState();
     await pool.query("delete from location_name_patterns where workspace_id = $1", [WORKSPACE_ID]);
     await pool.query("delete from health_workouts where workspace_id = $1 and external_sample_id like 'db-auto-walk%'", [WORKSPACE_ID]);
-    await setSwitch(true);
+    await setSwitch(false);
   }
 }
 

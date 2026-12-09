@@ -35,6 +35,7 @@ describe("/api/bootstrap", () => {
     process.env.DAYFRAME_LOCATION_ROLLOUT_MODE = "v2_shadow";
     mocks.resolveRequestSession.mockResolvedValue(session);
     mocks.getBootstrapData.mockResolvedValue({
+      user: { id: session.userId },
       tags: [
         { id: "50000000-0000-4000-8000-000000000001", name: "Planning", normalizedName: "planning", usageCount: 1 }
       ],
@@ -68,7 +69,8 @@ describe("/api/bootstrap", () => {
       workspace: { id: session.workspaceId },
       places: [],
       categories: [],
-      learnedPlaces: []
+      learnedPlaces: [],
+      savedPlaceVisitsOnly: false
     };
     mocks.getPlacesBootstrap.mockResolvedValue(data);
 
@@ -76,10 +78,21 @@ describe("/api/bootstrap", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({ ...data, savedPlaceVisitsOnly: false });
+    expect(await response.json()).toEqual(data);
     expect(mocks.getPlacesBootstrap).toHaveBeenCalledWith(session);
     expect(mocks.getBootstrapData).not.toHaveBeenCalled();
     expect(mocks.scheduleLiveActivityRetry).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("keeps compact capture only without trip opt-in (%s)", async (logTripsAutomatically) => {
+    vi.stubEnv("DAYFRAME_LOCATION_SAVED_PLACES_ONLY", "1");
+    mocks.getBootstrapData.mockResolvedValueOnce({ user: { id: session.userId, logTripsAutomatically } });
+    try {
+      const response = await GET(new Request("https://dayframe.test/api/bootstrap"));
+      expect(await response.json()).toMatchObject({ savedPlaceVisitsOnly: !logTripsAutomatically });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("includes place default activity descriptions in bootstrap places", async () => {

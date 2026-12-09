@@ -71,14 +71,18 @@ export async function movesBlocked(
   return blocked;
 }
 
-/**
- * The person's "Log trips automatically" (on by default). Read through `to_jsonb` so a database
- * without the column yet (the migration runs before this server deploys) reads as off, never fails.
- */
-export async function logTripsAutomatically(client: Pick<pg.PoolClient, "query">, session: RequestSession) {
-  const result = await client.query<{ value: boolean | null }>(
-    `select (to_jsonb(u) -> 'log_trips_automatically')::boolean as value from users u where u.id = $1`, [session.userId]);
-  return result.rows[0]?.value === true;
+/** Lock the setting through emission so an opt-out and a new automatic entry have a defined order. */
+export async function tripAutoLogOptedInAt(client: Pick<pg.PoolClient, "query">, session: RequestSession) {
+  const result = await client.query<{ value: Date | null }>(
+    `select (to_jsonb(u) ->> 'trip_auto_log_opted_in_at')::timestamptz as value
+     from users u where u.id = $1 for share`,
+    [session.userId]);
+  return result.rows[0]?.value ?? null;
+}
+
+export function tripAutoLogAllowed(startedAt: string | Date, optedInAt: Date | null) {
+  const startedAtMs = typeof startedAt === "string" ? Date.parse(startedAt) : startedAt.getTime();
+  return optedInAt !== null && startedAtMs >= optedInAt.getTime();
 }
 
 /** Whether both ends of a Move are known places: saved, or accepted learned (`stays` by client ID). */
@@ -113,7 +117,7 @@ export async function chooseAutoLoggedMoves(
     freshAgain: ReadonlySet<string>;
     optedOut: ReadonlySet<string>;
     orphanEntryIds: readonly string[];
-    enabled: boolean;
+    optedInAt: Date | null;
   }
 ) {
   const logged = new Set<string>();
@@ -130,7 +134,7 @@ export async function chooseAutoLoggedMoves(
       fallback.set(clientEventId, "auto_log_offered_before");
       continue;
     }
-    if (!context.enabled) {
+    if (!tripAutoLogAllowed(segment.startedAt, context.optedInAt)) {
       fallback.set(clientEventId, "log_trips_off");
       continue;
     }
