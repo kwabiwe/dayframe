@@ -322,18 +322,20 @@ async function registerRemoteUpdates(
     if (!registration?.token || !registration.environment) continue;
     if (!(await isVerifiedSurvivor(activityId, activeEntryId))) return false;
     if (!isCurrentCanonicalRequest(activeEntryId, generation)) return false;
-    if (registeredRemoteTokens.get(activityId) === registration.token) return true;
-
-    const didRegister = await registerLiveActivity({
-      token: registration.token,
-      activityId,
-      activeEntryId,
-      environment: registration.environment
-    }).then(() => true).catch(() => false);
-    if (!isCurrentCanonicalRequest(activeEntryId, generation)) return false;
-    if (!didRegister) continue;
-    if (!(await isVerifiedSurvivor(activityId, activeEntryId))) return false;
-    if (!isCurrentCanonicalRequest(activeEntryId, generation)) return false;
+    // A token the server already has needs no new registration, but Stop is still enabled again:
+    // an in-place update of the same run (a new title or activity) can hide it.
+    if (registeredRemoteTokens.get(activityId) !== registration.token) {
+      const didRegister = await registerLiveActivity({
+        token: registration.token,
+        activityId,
+        activeEntryId,
+        environment: registration.environment
+      }).then(() => true).catch(() => false);
+      if (!isCurrentCanonicalRequest(activeEntryId, generation)) return false;
+      if (!didRegister) continue;
+      if (!(await isVerifiedSurvivor(activityId, activeEntryId))) return false;
+      if (!isCurrentCanonicalRequest(activeEntryId, generation)) return false;
+    }
 
     const didEnable = await nativeLiveActivity?.enableStop?.(
       activityId,

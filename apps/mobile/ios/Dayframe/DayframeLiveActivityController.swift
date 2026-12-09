@@ -53,7 +53,10 @@ enum DayframeLiveActivityController {
       // The logical run already owns an Activity. Update it in place. Sibling
       // cleanup belongs to the generation-fenced JS reconciler; a native start
       // cannot know whether an observed sibling is stale or concurrently new.
-      await existing.update(ActivityContent(state: state, staleDate: nil))
+      // Same run: keep the Stop it already earned, so a new title or activity never hides it.
+      var updated = state
+      updated.canStop = existing.content.state.canStop
+      await existing.update(ActivityContent(state: updated, staleDate: nil))
       return StartResult(activityId: existing.id)
     }
 

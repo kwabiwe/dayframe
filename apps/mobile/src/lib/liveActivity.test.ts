@@ -156,6 +156,19 @@ describe("Live Activity sync", () => {
     expect(mocks.enableStop).toHaveBeenCalledWith("activity-canonical-2", entry.id);
   });
 
+  it("enables Stop again after the running block's details change in place", async () => {
+    const entry = canonicalEntry();
+    const { syncLiveActivityForEntry } = await loadModule();
+    await syncLiveActivityForEntry(entry);
+    await vi.waitFor(() => expect(mocks.enableStop).toHaveBeenCalledTimes(1));
+
+    await syncLiveActivityForEntry({ ...entry, description: "BAU", categoryName: "Work" });
+
+    await vi.waitFor(() => expect(mocks.enableStop).toHaveBeenCalledTimes(2));
+    expect(mocks.enableStop).toHaveBeenLastCalledWith(activities[0]?.activityId, entry.id);
+    expect(mocks.registerLiveActivity).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps only the second part visible through a held running split and its receipt", async () => {
     const { syncLiveActivityForEntry } = await loadModule();
     const first = canonicalEntry();
