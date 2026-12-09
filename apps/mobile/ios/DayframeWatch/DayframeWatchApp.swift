@@ -779,6 +779,9 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     queuedStop = value
     if let value, let data = try? JSONEncoder().encode(value) {
       UserDefaults.standard.set(data, forKey: Self.queuedStopKey)
+      // The face shows the block stopped, as the app does: the complication's file otherwise keeps
+      // "running" until the iPhone answers, which can be hours (owner, Dec 2026: 33 h on the face).
+      updateComplication(.idle(today: complicationDay))
     } else {
       UserDefaults.standard.removeObject(forKey: Self.queuedStopKey)
     }
@@ -970,7 +973,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     // The iPhone has stopped or replaced that block itself since: its state stands.
     if let queuedStop, entry != queuedStop.entryId { setQueuedStop(nil) }
     display = Self.parseDisplay(context["display"])
-    if let entry, let start {
+    if let entry, let start, queuedStop?.entryId != entry {
       // Display and timer updates can arrive separately. Keep the heading and colour scoped
       // to the running block.
       let displayEntry = (context["display"] as? [String: Any])?["entryId"] as? String
@@ -979,6 +982,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
       updateComplication(.running(startedAt: start, title: title.map { String($0.prefix(80)) },
                                    today: complicationDay, activityFill: runningDisplay?.activityFill))
     } else {
+      // Idle, or the block a queued Stop has stopped: a late iPhone state never restarts its count.
       updateComplication(.idle(today: complicationDay))
     }
     settlePending()
