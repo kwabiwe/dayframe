@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // Per-place "Log automatically" (owner decision 14 Oct 2026): a switch in the Places editor's Visits
-// group, choosable only with Suggest visits here on, off by default, with a caution for Home.
+// group, choosable only with Suggest visits here on, on for new places, with a caution for Home.
 const editor = readFileSync(fileURLToPath(new URL("../../app/place-editor.tsx", import.meta.url)), "utf8");
 
 describe("Places editor Log automatically", () => {
@@ -16,8 +16,8 @@ describe("Places editor Log automatically", () => {
     expect(editor).toMatch(/if \(!enabled\) \{\s*setAutoLog\(false\);/);
   });
 
-  it("starts off, loads the saved value and saves it only with logging on", () => {
-    expect(editor).toContain("const [autoLog, setAutoLog] = useState(false);");
+  it("defaults new places on, preserves the saved value and saves it only with logging on", () => {
+    expect(editor).toContain('const [autoLog, setAutoLog] = useState(mode !== "edit");');
     expect(editor).toContain("setAutoLog(place.loggingEnabled !== false && place.autoLog === true);");
     expect((editor.match(/autoLog: loggingEnabled && autoLog,/g) ?? []).length).toBe(2);
   });

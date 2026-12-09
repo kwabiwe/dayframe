@@ -2220,7 +2220,7 @@ async function insertPlaceRecord(
         normalizeOptionalText(input.defaultActivityDescription),
         Boolean(input.autoStart),
         input.loggingEnabled !== false,
-        input.loggingEnabled !== false && Boolean(input.autoLog)
+        input.loggingEnabled !== false && input.autoLog !== false
       ]
     );
 
@@ -4383,7 +4383,7 @@ export async function createEntity(
             normalizeOptionalText(input.defaultActivityDescription),
             Boolean(input.autoStart),
             input.loggingEnabled !== false,
-            input.loggingEnabled !== false && Boolean(input.autoLog)
+            input.loggingEnabled !== false && input.autoLog !== false
           ]
         );
       } catch (error) {

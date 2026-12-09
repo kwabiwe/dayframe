@@ -1052,7 +1052,7 @@ async function savePlaceAndConfirm(
   const suggestVisits = action.suggestVisits ?? true;
   const created = await insertPlaceWith(client, {
     name: action.name, latitude: action.latitude, longitude: action.longitude, radiusMeters: action.radiusMeters, priority: 5,
-    defaultCategoryId, loggingEnabled: suggestVisits, autoLog: suggestVisits && (action.autoLog ?? false)
+    defaultCategoryId, loggingEnabled: suggestVisits, autoLog: suggestVisits && action.autoLog !== false
   }, session);
   const place = { rows: [{ id: created.id }] };
   await rememberPickedVenue(client, item, action.applePlaceId, session);

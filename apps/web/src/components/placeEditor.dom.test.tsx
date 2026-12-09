@@ -61,7 +61,12 @@ describe("Place editor in Blocks (UIA-308)", () => {
     expect(new Set(sizes.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).name))).toEqual(new Set(["df-pe-radius"]));
   });
 
-  it("offers Log automatically only with Suggest visits on, off by default, cautioning Home (owner decision 14 Oct 2026)", () => {
+  it("defaults to automatic logging in the new place editor", () => {
+    render(<PlaceEditor categories={categories} mode="create" places={[]} />);
+    expect((screen.getByRole("switch", { name: "Log automatically" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("offers Log automatically while suggestions are enabled and preserves existing preferences", () => {
     render(<PlaceEditor categories={categories} mode="edit" place={place()} places={[place()]} />);
     const autoLog = screen.getByRole("switch", { name: "Log automatically" }) as HTMLInputElement;
     expect(autoLog.checked).toBe(false);

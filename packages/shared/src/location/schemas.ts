@@ -280,7 +280,7 @@ export const SavePlaceLocationReviewSchema = z.object({
   /** "Suggest visits here" (the place's logging switch). */
   suggestVisits: z.boolean().default(true),
   /** "Log automatically" (D17); only with suggestions on. */
-  autoLog: z.boolean().default(false)
+  autoLog: z.boolean().default(true)
 }).strict();
 export const SplitLocationReviewSchema = z.object({
   action: z.enum(["split", "split_and_confirm"]), splitAt: z.string().datetime({ offset: true }),
