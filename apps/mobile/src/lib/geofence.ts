@@ -535,7 +535,7 @@ export async function clearLocationCaptureCaches(ownerKey?: string, explicitLogo
     if (explicitLogout) await AsyncStorage.removeItem(key);
     else {
       const journal = parseJson<SavedPlaceVisitJournal | null>(await AsyncStorage.getItem(key), null);
-      if (journal && (Object.keys(journal.open).length > 0 || journal.departure)) {
+      if (journal && (Object.keys(journal.open ?? {}).length > 0 || journal.departure)) {
         delete journal.departure;
         await AsyncStorage.setItem(key, JSON.stringify({ ...journal, open: {} }));
       }
@@ -1378,6 +1378,16 @@ async function readSavedPlaceVisitJournal(capture: LocationCaptureSnapshot) {
   });
 }
 
+/** Only sensor drafts are cleared. Accepted durable events and saved-place visits stay queued. */
+export async function clearSavedPlaceTripCapture(capture: LocationCaptureSnapshot) {
+  if (!isLocationCaptureSnapshotCurrent(capture)) return;
+  const journal = await readSavedPlaceVisitJournal(capture);
+  delete journal.departure;
+  delete journal.pendingTrips;
+  for (const visit of Object.values(journal.open ?? {})) delete visit.arrivingTrip;
+  await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
+}
+
 /** Keep exact boundaries and IDs until the owner's durable queue has taken them. */
 async function drainSavedPlaceVisits(capture: LocationCaptureSnapshot, drafts?: SavedPlaceVisitJournal) {
   const journal = drafts ?? await readSavedPlaceVisitJournal(capture);
@@ -1437,7 +1447,8 @@ async function drainSavedPlaceTrips(capture: LocationCaptureSnapshot, journal: S
     try {
       const startedAt = Date.parse(trip.startedAt);
       const stoppedAt = Date.parse(trip.stoppedAt);
-      const mode = stoppedAt - startedAt >= 60_000 && stoppedAt - startedAt <= MAX_SAVED_PLACE_TRIP_MS && now - stoppedAt <= 7 * 86_400_000
+      const mode = trip.bindingId === capture.binding?.id && stoppedAt - startedAt >= 60_000 &&
+        stoppedAt - startedAt <= MAX_SAVED_PLACE_TRIP_MS && now - stoppedAt <= 7 * 86_400_000
         ? await readSavedPlaceTripMode(startedAt, stoppedAt) : null;
       if (!isLocationCaptureSnapshotCurrent(capture)) break;
       if (mode) {
@@ -1454,8 +1465,11 @@ async function drainSavedPlaceTrips(capture: LocationCaptureSnapshot, journal: S
       delete journal.pendingTrips![localId];
       await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
     } catch {
-      // Preserve the same event ID and boundaries if the native history read or durable write fails.
-      continue;
+      if (!isLocationCaptureSnapshotCurrent(capture)) break;
+      // Retry the same draft after later arrivals so one failed native read cannot block the rest.
+      delete journal.pendingTrips![localId];
+      journal.pendingTrips![localId] = trip;
+      await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture).catch(() => undefined);
     }
   }
 }

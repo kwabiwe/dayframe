@@ -1,3 +1,4 @@
+import { rememberedSavedTripSwitch, shownTripSwitch } from "../tripSwitch";
 import * as SecureStore from "expo-secure-store";
 import {
   LOCATION_ENGINE_V2_CONFIG,
@@ -280,12 +281,15 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
       const geofence = await import("../geofence");
       const savedPlaceVisitsOnly = bootstrap.savedPlaceVisitsOnly === true;
       const captureModeChanged = Boolean(capture.context.savedPlaceVisitsOnly) !== savedPlaceVisitsOnly;
+      const logTripsAutomatically = savedPlaceVisitsOnly && shownTripSwitch(bootstrap.user, rememberedSavedTripSwitch()) === true;
+      const tripPreferenceChanged = Boolean(capture.context.logTripsAutomatically) !== logTripsAutomatically;
+      if (tripPreferenceChanged && logTripsAutomatically) await geofence.clearSavedPlaceTripCapture(capture);
       if (savedPlaceVisitsOnly && captureModeChanged && capture.binding?.enabled) {
         await stopNativeLocationIntelligence();
         await clearNativeLocationSignals();
       }
       await configureLocationAccount({ ...capture.context, savedPlaceVisitsOnly,
-        logTripsAutomatically: savedPlaceVisitsOnly && bootstrap.user.logTripsAutomatically === true,
+        logTripsAutomatically,
         savedPlaces: bootstrap.places.flatMap(place => place.latitude == null || place.longitude == null ? [] : [{
           id: place.id, name: place.name, role: place.role ?? null, latitude: place.latitude, longitude: place.longitude,
           radiusMeters: place.radiusMeters, priority: place.priority, loggingEnabled: place.loggingEnabled, visitCaptureOptIn: place.visitCaptureOptIn
@@ -296,8 +300,11 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
         }])
       }, rolloutMode, Boolean(capture.binding?.enabled && await geofence.getLocationLearningEnabled()), revision, captureModeChanged);
       if (!ownerIsCurrent(owner, revision)) return;
-      if (captureModeChanged) admitted = await captureLocationOwnership();
+      if (captureModeChanged || tripPreferenceChanged) admitted = await captureLocationOwnership();
       if (savedPlaceVisitsOnly) await geofence.stopLocationLearningIfStarted();
+      if (tripPreferenceChanged && !logTripsAutomatically && admitted) {
+        await geofence.clearSavedPlaceTripCapture(admitted);
+      }
     } finally {
       // However the account setup ended (a failure too), a consenting capture gets normal capture back here and the
       // admission guard ends; without one, inherited options are put back or guarded (card K, Codex r22–r23 on #619).

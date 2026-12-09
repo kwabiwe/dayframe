@@ -701,7 +701,9 @@ async function processActivityEventWithClient(
       const decision = await resolveSavedPlaceTrip(client, session, trip, parsed.occurredAt, parsed.clientEventId);
       candidate = decision.candidate;
       compactTripDescription = decision.description ?? null;
-      parsed.rawPayload = { ...trip, ...decision.metadata };
+      parsed.rawPayload = candidate.action === "create_time_entry"
+        ? { ...trip, ...decision.metadata }
+        : { evidenceKind: "saved_place_trip" };
     }
     const sourceDecision: HealthSourceDecision = isHealthEvent(parsed.type)
       ? await inspectHealthSourceRevision(client,session,parsed.type,parsed.rawPayload) : {kind:"none"};

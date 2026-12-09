@@ -1106,6 +1106,10 @@ export default function SettingsScreen() {
       const snapshotData = readSettingsSnapshot()?.data ?? null;
       if (snapshotData) updateSettingsSnapshot({ data: withValue(snapshotData) });
       setDataAndCache(withValue);
+      const configuredData = withValue(snapshotData ?? data);
+      if (configuredData?.savedPlaceVisitsOnly) {
+        await configureLocationIntelligence(configuredData).catch(recordLocationStoreError);
+      }
       void load({ silent: true });
     } catch (error) {
       if (!(error instanceof AuthRequiredError)) {
