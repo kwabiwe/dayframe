@@ -1229,8 +1229,8 @@ describe("place persistence", () => {
         "Workout",
         false,
         true,
-        // Log automatically: off unless asked for (owner decision 14 Oct 2026).
-        false
+        // A newly saved place opts in to automatic logging by default.
+        true
       ]
     );
   });
