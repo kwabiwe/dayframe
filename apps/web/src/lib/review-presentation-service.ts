@@ -19,7 +19,7 @@ import type pg from "pg";
 import { withSyncTransaction, type SyncTransactionOptions } from "./sync-transaction";
 import { canonicalJson, isoOrNull, reviewProposalHash } from "./review-proposal-hash";
 import type { RequestSession } from "./session";
-import { foldedOutingMemberSql, OUTING_STAYS_SQL, outingStaysFromRows } from "./review-card-count";
+import { visibleOpenReviewSql, foldedOutingMemberSql, OUTING_STAYS_SQL, outingStaysFromRows } from "./review-card-count";
 import { placeDisplayNameSql } from "./place-display";
 
 const COLLECTION_LIMIT = 5_000;
@@ -270,6 +270,7 @@ async function loadCounts(
        select ri.id, ri.event_id, ri.suggested_started_at, ri.suggested_stopped_at, ri.created_at
        from review_items ri
        where ri.workspace_id = $1 and ri.user_id = $2 and ri.status = 'open'
+         ${visibleOpenReviewSql()}
      ), counted_reviews as (
        -- Cards for clients that ask (an outing once, PRD D19, PR 12c); every open suggestion otherwise.
        select ri.id, ri.suggested_started_at, ri.suggested_stopped_at, ri.created_at
@@ -277,6 +278,7 @@ async function loadCounts(
        ${features.outingCount ? `left join activity_events ae
          on ae.id = ri.event_id and ae.workspace_id = ri.workspace_id and ae.user_id = ri.user_id` : ""}
        where ri.workspace_id = $1 and ri.user_id = $2 and ri.status = 'open'
+         ${visibleOpenReviewSql()}
          ${features.outingCount ? `and not ${foldedOutingMemberSql("ri", "ae")}` : ""}
      ), unlinked_legacy as (
        select te.id, te.started_at, te.stopped_at, te.created_at
@@ -314,6 +316,7 @@ async function loadCounts(
   );
   const row = result.rows[0] ?? { globalCount: 0, todayCount: 0, openReviewItemIds: [] };
   if (!features.outingCount) return row;
+  if (visibleOpenReviewSql()) return { ...row, outingStays: {} };
   const stays = await client.query<{ member: string; stay: string }>(OUTING_STAYS_SQL, [session.workspaceId, session.userId]);
   return { ...row, outingStays: outingStaysFromRows(stays.rows) };
 }
@@ -389,6 +392,7 @@ async function loadReviewRows(client: pg.PoolClient, session: RequestSession, in
          )
      ) links on true
      where ri.workspace_id = $1 and ri.user_id = $2 and ri.status = 'open'
+         ${visibleOpenReviewSql()}
      ${windowClause}
      order by coalesce(ri.suggested_started_at, ri.created_at) desc, ri.id desc
      limit ${SQL_COLLECTION_LIMIT}`,

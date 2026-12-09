@@ -2844,20 +2844,44 @@ async function validateReviewModeAutoMoves() {
     assert.equal((await moveBlocks()).length, 0, "An earlier Move logged itself after opt-in.");
     assert.deepEqual((await moveCards()).map((card) => card.reason), ["log_trips_off"]);
 
-    // A compact-capture account skips old evidence even after opt-in.
+    // Saved-place capture never replays or retains raw location evidence, even with trips opted in.
     const originalCaptureMode = process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY;
     try {
       process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY = "1";
+      assert.equal((await getBootstrapData(session)).reviewItems.some((item) => item.eventType === "commute_detected"), false);
       await clearDerivedLocationState();
-      await setSwitch(false);
-      assert.equal((await ingest()).replay.semanticSegmentCount, 0, "Compact replay emitted trips with the switch off.");
-      await setSwitch(true, PROCESSING_AT);
-      assert.equal((await ingest()).replay.finalisedSegmentCount, 0, "Compact replay derived locations from evidence before opt-in.");
-      assert.equal((await moveCards()).length, 0, "Compact replay offered a trip from before opt-in.");
       await setSwitch(true);
-      assert((await ingest()).replay.semanticSegmentCount > 0, "Compact replay skipped evidence after opt-in.");
-      assert.equal((await moveBlocks()).length, 1, "Compact replay did not log an eligible trip after opt-in.");
+      const compact = await ingest();
+      assert.equal(compact.ingest.acknowledgedEvidenceIds.length, fixture.evidence.length);
+      assert.equal(compact.replay.finalisedSegmentCount, 0);
+      assert.equal((await pool.query("select 1 from location_evidence where workspace_id = $1 and user_id = $2",
+        [WORKSPACE_ID, USER_ID])).rowCount, 0);
+      const startedAt = new Date(Date.now() - 20 * 60_000);
+      const stoppedAt = new Date(Date.now() - 10 * 60_000);
+      const fromPlaceId = fixture.commute.fromPlaceId!;
+      const toPlaceId = fixture.commute.toPlaceId!;
+      await pool.query(`update places set visit_capture_opt_in = true where workspace_id = $1 and id = any($2::uuid[])`,
+        [WORKSPACE_ID, [fromPlaceId, toPlaceId]]);
+      const event = {
+        type: "commute_detected", source: "location_learning", occurredAt: startedAt,
+        rawPayload: { evidenceKind: "saved_place_trip", fromPlaceId, toPlaceId,
+          startedAt: startedAt.toISOString(), stoppedAt: stoppedAt.toISOString(), travelMode: "automotive", timeZone: "Europe/London" }
+      };
+      await setSwitch(false);
+      const off = await processActivityEvent({ ...event, clientEventId: "compact-trip-off" }, session);
+      assert.equal(off.candidate.action, "record_only");
+      // The same window, now from a new fixture and an already-opted-in account.
+      await pool.query("delete from activity_events where workspace_id = $1 and client_event_id = $2", [WORKSPACE_ID, "compact-trip-off"]);
+      await setSwitch(true);
+      const logged = await processActivityEvent({ ...event, clientEventId: "compact-trip-on" }, session);
+      assert(logged.timeEntryId, "Saved-place trip did not produce an entry.");
+      assert.equal(logged.candidate.title, "Getting around");
+      const retry = await processActivityEvent({ ...event, clientEventId: "compact-trip-on" }, session);
+      assert.equal(retry.timeEntryId, logged.timeEntryId);
+      assert.equal((await moveBlocks()).length, 1);
+      assert.equal((await moveCards()).length, 0);
     } finally {
+      await pool.query("update places set visit_capture_opt_in = null where workspace_id = $1", [WORKSPACE_ID]);
       if (originalCaptureMode === undefined) delete process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY;
       else process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY = originalCaptureMode;
     }

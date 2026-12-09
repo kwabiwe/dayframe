@@ -12,8 +12,8 @@ export function getServerLocationRolloutMode(
   return parsed.success ? parsed.data : DEFAULT_LOCATION_ROLLOUT_MODE;
 }
 
-export function savedPlaceVisitsOnlyEnabled(logTripsAutomatically = false) {
-  return process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY === "1" && !logTripsAutomatically;
+export function savedPlaceVisitsOnlyEnabled() {
+  return process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY === "1";
 }
 
 export type LocationRolloutDecision = {

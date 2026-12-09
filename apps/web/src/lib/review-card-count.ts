@@ -6,6 +6,15 @@
  * count: bootstrap carries both, and the other replies give cards only to clients that ask.
  */
 import { REVIEW_COUNT_CARDS, REVIEW_COUNT_REQUEST_HEADER } from "@dayframe/shared";
+import { savedPlaceVisitsOnlyEnabled } from "./location/location-rollout";
+
+/** Saved-place capture stops presenting old automatic suggestions without changing their decisions. */
+export function visibleOpenReviewSql() {
+  return savedPlaceVisitsOnlyEnabled()
+    ? `and ri.type not in ('unknown_stay_suggestion', 'learned_place_visit_suggestion', 'commute_detected_suggestion')
+       and (ri.type <> 'geofence_exit_suggestion' or ri.suggested_place_id is not null)`
+    : "";
+}
 
 /** Whether this request asks for the count of cards (`REVIEW_COUNT_REQUEST_HEADER: cards`). */
 export function wantsReviewCardCount(request: Request) {

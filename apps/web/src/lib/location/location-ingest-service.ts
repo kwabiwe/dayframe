@@ -80,6 +80,14 @@ export async function ingestLocationEvidence(
     batch.semanticModeAcknowledgedAt
   );
   validateSemanticAcknowledgementTime(batch.semanticModeAcknowledgedAt, processingAt);
+  if (savedPlaceVisitsOnlyEnabled()) {
+    // Acknowledge older clients' queued batches without keeping their route coordinates.
+    return {
+      ok: true, duplicateBatch: false, acknowledgedEvidenceIds: batch.evidence.map((item) => item.clientEvidenceId),
+      segmentIds: [], replayVersion: batch.algorithmVersion, rolloutMode: rollout.effectiveMode,
+      clientAcknowledgedMode: rollout.clientAcknowledgedMode, warnings: []
+    };
+  }
   // A reading outside the replay window is rejected on its own, kept without coordinates like any
   // other rejected reading, and still acknowledged; it never fails the readings beside it (stability
   // audit 22 Oct 2026, location-2).
@@ -262,13 +270,19 @@ export async function replayRetainedLocationEvidence(
     request.rolloutMode,
     request.semanticModeAcknowledgedAt
   );
+  if (savedPlaceVisitsOnlyEnabled()) {
+    return {
+      ok: true, replayVersion: request.algorithmVersion, rolloutMode: rollout.effectiveMode,
+      clientAcknowledgedMode: rollout.clientAcknowledgedMode,
+      finalisedSegmentCount: 0, semanticSegmentCount: 0, semanticChangeCount: 0, warnings: []
+    };
+  }
   const transactionOptions = {
     ...options,
     // Only the server-effective Review replay has the bounded query path that
     // is proven not to alter the transaction-local timeout settings.
     reuseFullCapTimeoutPair: rollout.effectiveMode === "v2_review"
   };
-  let skippedCompactReplay = false;
   const result: LocationReplayResponse = await withSyncTransaction("location_evidence", async ({ client, phase, remainingMs }) => {
     phase("owner_lock");
     const replayObservation = { ...options, remainingOperationMs: remainingMs };
@@ -279,26 +293,13 @@ export async function replayRetainedLocationEvidence(
     );
     observeLocationTiming(replayObservation, "owner_lock", "completed");
     phase("effect");
-    const compactCapture = savedPlaceVisitsOnlyEnabled();
-    const optedInAt = compactCapture || rollout.emitV2ReviewItems
-      ? await tripAutoLogOptedInAt(client, session)
-      : null;
-    if (compactCapture && !optedInAt) {
-      // A compact-capture account can keep all its old receipts and history without rederiving it.
-      skippedCompactReplay = true;
-      return {
-        ok: true, replayVersion: request.algorithmVersion, rolloutMode: rollout.effectiveMode,
-        clientAcknowledgedMode: rollout.clientAcknowledgedMode,
-        finalisedSegmentCount: 0, semanticSegmentCount: 0, semanticChangeCount: 0, warnings: []
-      };
-    }
+    const optedInAt = rollout.emitV2ReviewItems ? await tripAutoLogOptedInAt(client, session) : null;
     const semanticReplay = await replayAndEmitLocationSemantics(client, session, {
       deviceId: request.deviceId,
       algorithmVersion: request.algorithmVersion,
       processingAt,
       rollout,
       optedInAt,
-      evidenceSinceAt: compactCapture ? optedInAt?.toISOString() : undefined,
       onLocationStage: options.onLocationStage,
       onLocationTiming: options.onLocationTiming,
       onLocationCount: options.onLocationCount,
@@ -318,7 +319,7 @@ export async function replayRetainedLocationEvidence(
   // Health walks win (PRD D19), from the cards themselves: a workout that arrived after its Move's card
   // retires it, even once the Move's evidence has aged out. After the replay committed, page by page,
   // so the sweep can never cost the replay its work (Codex r5 on #457).
-  if (!skippedCompactReplay && rollout.effectiveMode === "v2_review" && rollout.emitV2ReviewItems && rollout.semanticCutoverAt) {
+  if (rollout.effectiveMode === "v2_review" && rollout.emitV2ReviewItems && rollout.semanticCutoverAt) {
     const retired = await reconcileHealthCoveredMoveCardsNow(session,
       { deadlineAt: options.deadlineAt, signal: options.signal, now: processingAt, databasePool: options.databasePool });
     if (retired) result.semanticChangeCount = (result.semanticChangeCount ?? 0) + retired;
@@ -335,7 +336,6 @@ async function replayAndEmitLocationSemantics(
     processingAt: string;
     rollout: ReturnType<typeof decideLocationRollout>;
     optedInAt: Date | null;
-    evidenceSinceAt?: string;
     onLocationStage?: LocationObservation["onLocationStage"];
     onLocationTiming?: LocationObservation["onLocationTiming"];
     onLocationCount?: LocationObservation["onLocationCount"];
@@ -346,11 +346,7 @@ async function replayAndEmitLocationSemantics(
   const semanticChanges: SemanticChangeCounter = { count: 0 };
   // Log automatically: a retired auto-logged visit's block moves to its replacement or is removed,
   // which only Review emission does; any other replay leaves auto-logged stays as they are.
-  const acknowledgement = options.rollout.semanticCutoverAt;
-  const cutoverAt = acknowledgement && options.evidenceSinceAt &&
-    Date.parse(options.evidenceSinceAt) > Date.parse(acknowledgement)
-    ? options.evidenceSinceAt
-    : acknowledgement;
+  const cutoverAt = options.rollout.semanticCutoverAt;
   const reconciliation = options.rollout.effectiveMode === "v2_review" && options.rollout.emitV2ReviewItems && cutoverAt
     ? autoLogReconciliation(options.processingAt, cutoverAt, options.optedInAt)
     : undefined;

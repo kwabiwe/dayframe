@@ -14,6 +14,7 @@ import {
   type PlaceRole
 } from "@dayframe/shared";
 import { enqueueEvent } from "./api";
+import { MAX_PENDING_TRIPS_PER_PASS, MAX_SAVED_PLACE_TRIP_MS, readSavedPlaceTripMode } from "./location/savedPlaceTrip";
 import { registerLocationAdmissionGuard } from "./location/admissionGuard";
 import { createSerialMutationQueue } from "./location/mutationQueue";
 import { ACCURACY_BURST_DURATION_MS, ACCURACY_BURST_FORCE_STOP_MS, accuracyBurstArm, accuracyBurstDecision, accuracyBurstDue, accuracyBurstTrigger, endAccuracyBurst, recordAccuracyRestoreFailure, startAccuracyBurst, startAccuracyBurstTrial,
@@ -183,15 +184,20 @@ const GEOFENCE_REGISTRATION_KEY = "dayframe.location.geofenceRegistration.v1";
 const GEOFENCE_SELECTION_AT_KEY = "dayframe.location.geofenceSelectionAt.v1";
 const OPEN_VISITS_KEY = "dayframe.location.openVisits.v1";
 const SAVED_PLACE_VISITS_KEY = "dayframe.location.savedPlaceVisits.v1";
+type SavedPlaceTripDeparture = { bindingId: string; fromPlaceId: string; startedAt: string };
+type SavedPlaceTrip = SavedPlaceTripDeparture & { toPlaceId: string; stoppedAt: string };
 type SavedPlaceVisitDraft = {
   bindingId: string;
   enteredAt: string;
   radiusMeters: number;
   confirmedInside: boolean;
+  arrivingTrip?: SavedPlaceTrip;
 };
 type SavedPlaceVisitJournal = {
   open: Record<string, SavedPlaceVisitDraft>;
   pending: Record<string, SavedPlaceVisitDraft & { placeId: string; exitedAt: string }>;
+  departure?: SavedPlaceTripDeparture;
+  pendingTrips?: Record<string, SavedPlaceTrip>;
 };
 const SEEN_VISIT_IDS_KEY = "dayframe.location.seenVisits.v1";
 const LOCATION_DIAGNOSTICS_KEY = "dayframe.location.diagnostics.v1";
@@ -529,8 +535,9 @@ export async function clearLocationCaptureCaches(ownerKey?: string, explicitLogo
     if (explicitLogout) await AsyncStorage.removeItem(key);
     else {
       const journal = parseJson<SavedPlaceVisitJournal | null>(await AsyncStorage.getItem(key), null);
-      if (journal?.open && Object.keys(journal.open).length > 0) {
-        await AsyncStorage.setItem(key, JSON.stringify({ open: {}, pending: journal.pending }));
+      if (journal && (Object.keys(journal.open).length > 0 || journal.departure)) {
+        delete journal.departure;
+        await AsyncStorage.setItem(key, JSON.stringify({ ...journal, open: {} }));
       }
     }
   }
@@ -1338,17 +1345,27 @@ async function recordSavedPlaceBoundary(
     if (evidence.outcome === "rejected_far_from_region") return;
     const confirmedInside = evidence.outcome === "accepted" && (evidence.sampleAgeSeconds ?? Infinity) <= 60 &&
       (evidence.distanceMeters ?? Infinity) + (evidence.accuracyMeters ?? Infinity) <= place.radiusMeters;
+    const departure = journal.departure;
+    delete journal.departure;
+    const canJoin = capture.context!.logTripsAutomatically === true && departure?.bindingId === capture.binding!.id &&
+      departure.fromPlaceId !== placeId && !Object.keys(journal.open).length &&
+      now.getTime() - Date.parse(departure.startedAt) <= MAX_SAVED_PLACE_TRIP_MS;
     journal.open[placeId] = {
-      bindingId: capture.binding!.id, enteredAt: now.toISOString(), radiusMeters: place.radiusMeters, confirmedInside
+      bindingId: capture.binding!.id, enteredAt: now.toISOString(), radiusMeters: place.radiusMeters, confirmedInside,
+      ...(canJoin && { arrivingTrip: { ...departure, toPlaceId: placeId, stoppedAt: now.toISOString() } })
     };
   } else {
     if (active?.bindingId !== capture.binding!.id) return;
     delete journal.open[placeId];
-    const minimumDwellMs = active.confirmedInside ? CONFIRMED_SAVED_VISIT_MINIMUM_MS : LOCATION_VISIT_DWELL_THRESHOLD_MS;
-    if (now.getTime() - Date.parse(active.enteredAt) >= minimumDwellMs) {
-      journal.pending[visitLocalId({ placeId, enteredAt: active.enteredAt })] = {
-        ...active, placeId, exitedAt: now.toISOString()
-      };
+    if (savedPlaceVisitDwellMet(active, now.getTime())) {
+      const { arrivingTrip, ...visit } = active;
+      journal.pending[visitLocalId({ placeId, enteredAt: visit.enteredAt })] = { ...visit, placeId, exitedAt: now.toISOString() };
+      if (capture.context!.logTripsAutomatically) {
+        if (arrivingTrip) rememberTripArrival(journal, arrivingTrip);
+        if (!Object.keys(journal.open).length) {
+          journal.departure = { bindingId: active.bindingId, fromPlaceId: placeId, startedAt: now.toISOString() };
+        }
+      }
     }
   }
   await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
@@ -1364,6 +1381,7 @@ async function readSavedPlaceVisitJournal(capture: LocationCaptureSnapshot) {
 /** Keep exact boundaries and IDs until the owner's durable queue has taken them. */
 async function drainSavedPlaceVisits(capture: LocationCaptureSnapshot, drafts?: SavedPlaceVisitJournal) {
   const journal = drafts ?? await readSavedPlaceVisitJournal(capture);
+  if (capture.context?.logTripsAutomatically) await drainSavedPlaceTrips(capture, journal);
   for (const [localId, visit] of Object.entries(journal.pending)) {
     if (!isLocationCaptureSnapshotCurrent(capture)) break;
     try {
@@ -1390,6 +1408,55 @@ async function drainSavedPlaceVisits(capture: LocationCaptureSnapshot, drafts?: 
     }
     delete journal.pending[localId];
     await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
+  }
+}
+
+function savedPlaceVisitDwellMet(visit: SavedPlaceVisitDraft, until: number) {
+  const minimumDwellMs = visit.confirmedInside ? CONFIRMED_SAVED_VISIT_MINIMUM_MS : LOCATION_VISIT_DWELL_THRESHOLD_MS;
+  return until - Date.parse(visit.enteredAt) >= minimumDwellMs;
+}
+
+function rememberTripArrival(journal: SavedPlaceVisitJournal, trip: SavedPlaceTrip) {
+  const departureMs = Date.parse(trip.startedAt);
+  const localId = `saved-trip-${trip.fromPlaceId}-${trip.toPlaceId}-${departureMs}`;
+  (journal.pendingTrips ??= {})[localId] = trip;
+}
+
+async function drainSavedPlaceTrips(capture: LocationCaptureSnapshot, journal: SavedPlaceVisitJournal) {
+  const now = Date.now();
+  for (const visit of Object.values(journal.open)) {
+    if (!visit.arrivingTrip || visit.bindingId !== capture.binding?.id || !savedPlaceVisitDwellMet(visit, now)) continue;
+    rememberTripArrival(journal, visit.arrivingTrip);
+    delete visit.arrivingTrip;
+  }
+  const pending = Object.entries(journal.pendingTrips ?? {}).slice(0, MAX_PENDING_TRIPS_PER_PASS);
+  if (!pending.length || !isLocationCaptureSnapshotCurrent(capture)) return;
+  await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
+  for (const [localId, trip] of pending) {
+    if (!isLocationCaptureSnapshotCurrent(capture)) break;
+    try {
+      const startedAt = Date.parse(trip.startedAt);
+      const stoppedAt = Date.parse(trip.stoppedAt);
+      const mode = stoppedAt - startedAt >= 60_000 && stoppedAt - startedAt <= MAX_SAVED_PLACE_TRIP_MS && now - stoppedAt <= 7 * 86_400_000
+        ? await readSavedPlaceTripMode(startedAt, stoppedAt) : null;
+      if (!isLocationCaptureSnapshotCurrent(capture)) break;
+      if (mode) {
+        await enqueueEvent({
+          owner: capture.context!, localId, source: "location_learning", type: "commute_detected",
+          occurredAt: new Date(trip.startedAt),
+          rawPayload: {
+            evidenceKind: "saved_place_trip", fromPlaceId: trip.fromPlaceId, toPlaceId: trip.toPlaceId,
+            startedAt: trip.startedAt, stoppedAt: trip.stoppedAt, travelMode: mode,
+            timeZone: capture.context!.timeZone
+          }
+        });
+      }
+      delete journal.pendingTrips![localId];
+      await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
+    } catch {
+      // Preserve the same event ID and boundaries if the native history read or durable write fails.
+      continue;
+    }
   }
 }
 

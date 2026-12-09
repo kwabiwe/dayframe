@@ -2414,7 +2414,7 @@ export default function SettingsScreen() {
                           value={tripsDraft ?? shownLogTrips}
                         />
                       }
-                      subtitle="Use background location to log clear trips between known places"
+                      subtitle={savedPlaceVisitsOnly ? "Log trips between saved places using Motion & Fitness" : "Use background location to log clear trips between known places"}
                       testID="settings-log-trips"
                       theme={theme}
                       title="Log trips automatically"

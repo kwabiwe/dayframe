@@ -84,12 +84,12 @@ describe("/api/bootstrap", () => {
     expect(mocks.scheduleLiveActivityRetry).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("keeps compact capture only without trip opt-in (%s)", async (logTripsAutomatically) => {
+  it.each([false, true])("keeps saved-place capture active with either trip preference (%s)", async (logTripsAutomatically) => {
     vi.stubEnv("DAYFRAME_LOCATION_SAVED_PLACES_ONLY", "1");
     mocks.getBootstrapData.mockResolvedValueOnce({ user: { id: session.userId, logTripsAutomatically } });
     try {
       const response = await GET(new Request("https://dayframe.test/api/bootstrap"));
-      expect(await response.json()).toMatchObject({ savedPlaceVisitsOnly: !logTripsAutomatically });
+      expect(await response.json()).toMatchObject({ savedPlaceVisitsOnly: true });
     } finally {
       vi.unstubAllEnvs();
     }

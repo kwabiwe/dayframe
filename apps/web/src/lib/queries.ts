@@ -13,7 +13,7 @@ import type {
 } from "@dayframe/shared";
 import { REVIEW_DECISION_PAYLOAD_KEY } from "./review-decision-signal";
 import { OPEN_TRIP_ORIGIN_LOOKBACK_MS } from "./location/open-trip-window";
-import { foldedOutingMemberSql, OUTING_STAYS_SQL, outingStaysFromRows } from "./review-card-count";
+import { visibleOpenReviewSql, foldedOutingMemberSql, OUTING_STAYS_SQL, outingStaysFromRows } from "./review-card-count";
 import {
   analyzeTimeIntervals,
   buildCategoryUsageRanks,
@@ -336,6 +336,7 @@ const OPEN_TRIP_FRESH_MS = LOCATION_ENGINE_V2_CONFIG.maxContinuityGapMs;
  * the keys it does not keep. Stale entries (no replay since the phone went quiet) are not shown.
  */
 export async function getOpenTrip(session: RequestSession, capturedNow: string): Promise<OpenTripRow | null> {
+  if (savedPlaceVisitsOnlyEnabled()) return null;
   const result = await query<{ startedAt: string; lastObservedAt: string; fromPlaceId: string | null; travelMode: string | null }>(
     `select sg.metadata->'openTrip'->>'startedAt' as "startedAt",
             sg.metadata->'openTrip'->>'lastObservedAt' as "lastObservedAt",
@@ -571,15 +572,14 @@ export async function getBootstrapData(
 }
 
 export async function getPlacesBootstrap(session: RequestSession) {
-  const [places, categories, learnedPlaces, user] = await runBootstrapReads([
+  const [places, categories, learnedPlaces] = await runBootstrapReads([
     () => getPlaces(session),
     () => getCategories(session),
-    () => getLearnedPlaces(session),
-    () => savedPlaceVisitsOnlyEnabled() ? getUser(session) : Promise.resolve(null)
+    () => getLearnedPlaces(session)
   ] as const);
   return {
     user: { id: session.userId },
-    savedPlaceVisitsOnly: savedPlaceVisitsOnlyEnabled(user?.logTripsAutomatically),
+    savedPlaceVisitsOnly: savedPlaceVisitsOnlyEnabled(),
     workspace: { id: session.workspaceId },
     places,
     categories,
@@ -1618,6 +1618,7 @@ async function getReviewItems(session: RequestSession) {
      where ri.workspace_id = $1
        and ri.user_id = $2
        and ri.status = 'open'
+       ${visibleOpenReviewSql()}
      order by ri.created_at desc
      limit 100`,
     [session.workspaceId, session.userId]
@@ -1660,6 +1661,7 @@ async function getActivityEvents(session: RequestSession) {
 }
 
 async function getReviewOutingStays(session: RequestSession) {
+  if (savedPlaceVisitsOnlyEnabled()) return {};
   const result = await query<{ member: string; stay: string }>(OUTING_STAYS_SQL, [session.workspaceId, session.userId]);
   return outingStaysFromRows(result.rows);
 }
@@ -1695,12 +1697,13 @@ async function getDashboardStats(
           where started_at < $5::timestamptz
             and coalesce(stopped_at, $7::timestamptz) > $4::timestamptz
         ), 0)::int as "weekSeconds",
-        (select count(*)::int from review_items where workspace_id = $1 and user_id = $6 and status = 'open') as "reviewCount",
+        (select count(*)::int from review_items ri where workspace_id = $1 and user_id = $6 and status = 'open' ${visibleOpenReviewSql()}) as "reviewCount",
         -- One count per outing (PRD D19, PR 12c): the cards Review shows; older iPhones read reviewCount.
         (select count(*)::int
          from review_items ri
          left join activity_events ae on ae.id = ri.event_id and ae.workspace_id = ri.workspace_id and ae.user_id = ri.user_id
          where ri.workspace_id = $1 and ri.user_id = $6 and ri.status = 'open'
+           ${visibleOpenReviewSql()}
            and not ${foldedOutingMemberSql("ri", "ae")}) as "reviewCardCount",
         -- Things to check (location v4 step 14): the same cards, counted as the List shows them — a suggestion
         -- with times, overlapping the window (Codex r1 on #572): from midnight seven days before this
@@ -1709,6 +1712,7 @@ async function getDashboardStats(
          from review_items ri
          left join activity_events ae on ae.id = ri.event_id and ae.workspace_id = ri.workspace_id and ae.user_id = ri.user_id
          where ri.workspace_id = $1 and ri.user_id = $6 and ri.status = 'open'
+           ${visibleOpenReviewSql()}
            and ri.suggested_started_at is not null
            and ri.suggested_started_at < $7::timestamptz
            and coalesce(ri.suggested_stopped_at, ri.suggested_started_at) > $8::timestamptz
@@ -1717,6 +1721,7 @@ async function getDashboardStats(
          from review_items ri
          left join activity_events ae on ae.id = ri.event_id and ae.workspace_id = ri.workspace_id and ae.user_id = ri.user_id
          where ri.workspace_id = $1 and ri.user_id = $6 and ri.status = 'open'
+           ${visibleOpenReviewSql()}
            and ri.suggested_started_at is not null
            and ri.suggested_started_at < $3::timestamptz
            and coalesce(ri.suggested_stopped_at, ri.suggested_started_at) > $2::timestamptz

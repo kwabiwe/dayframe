@@ -128,6 +128,7 @@ async function bindOwnerUnsafe(owner: MobileAccountOwner, revision: number, expl
   if (!timeZone || !ownerIsCurrent(owner, revision)) return false;
   return Boolean(await configureLocationAccount({ ...owner, deviceId, timeZone,
     savedPlaceVisitsOnly: retained?.savedPlaceVisitsOnly,
+    logTripsAutomatically: retained?.logTripsAutomatically,
     savedPlaces: retained?.savedPlaces ?? [], acceptedLearnedPlaces: retained?.acceptedLearnedPlaces ?? [] },
     undefined, enabled, revision));
 }
@@ -281,9 +282,10 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
       const captureModeChanged = Boolean(capture.context.savedPlaceVisitsOnly) !== savedPlaceVisitsOnly;
       if (savedPlaceVisitsOnly && captureModeChanged && capture.binding?.enabled) {
         await stopNativeLocationIntelligence();
-        await drainNativeLocationSignalsInBatchesUnsafe();
+        await clearNativeLocationSignals();
       }
       await configureLocationAccount({ ...capture.context, savedPlaceVisitsOnly,
+        logTripsAutomatically: savedPlaceVisitsOnly && bootstrap.user.logTripsAutomatically === true,
         savedPlaces: bootstrap.places.flatMap(place => place.latitude == null || place.longitude == null ? [] : [{
           id: place.id, name: place.name, role: place.role ?? null, latitude: place.latitude, longitude: place.longitude,
           radiusMeters: place.radiusMeters, priority: place.priority, loggingEnabled: place.loggingEnabled, visitCaptureOptIn: place.visitCaptureOptIn

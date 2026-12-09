@@ -1,5 +1,5 @@
 import { pool } from "./db";
-import { foldedOutingMemberSql } from "./review-card-count";
+import { visibleOpenReviewSql, foldedOutingMemberSql } from "./review-card-count";
 import type { RequestSession } from "./session";
 
 const REVIEW_COUNT_TIMEOUT_MS = 500;
@@ -29,6 +29,7 @@ export async function openReviewCountFor(
          ${options.cards ? `left join activity_events ae
            on ae.id = ri.event_id and ae.workspace_id = ri.workspace_id and ae.user_id = ri.user_id` : ""}
         where ri.workspace_id = $1 and ri.user_id = $2 and ri.status = 'open'
+          ${visibleOpenReviewSql()}
           ${options.cards ? `and not ${foldedOutingMemberSql("ri", "ae")}` : ""}`,
       [session.workspaceId, session.userId]
     );

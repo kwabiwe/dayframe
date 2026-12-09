@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     scheduleLiveActivityRetry(session);
     return NextResponse.json({
       ...data,
-      savedPlaceVisitsOnly: savedPlaceVisitsOnlyEnabled(data.user.logTripsAutomatically),
+      savedPlaceVisitsOnly: savedPlaceVisitsOnlyEnabled(),
       serverBuild: serverBuildMetadata(),
       locationRolloutMode: getServerLocationRolloutMode()
     }, { headers: PRIVATE_BOOTSTRAP_HEADERS });

@@ -78,6 +78,7 @@ import {
   healthCategorySpecForEventType,
   type AutomaticLoggingCategoryKind
 } from "./automatic-category-service";
+import { resolveSavedPlaceTrip, savedPlaceTripPayload } from "./location/saved-place-trip";
 import { tripAutoLogAllowed, tripAutoLogOptedInAt } from "./location/location-auto-moves";
 import { getServerLocationRolloutMode, savedPlaceVisitsOnlyEnabled } from "./location/location-rollout";
 import { automaticSavedVisitOverlapSql, LOCATION_AUTO_LOG_SOURCE } from "./location/location-auto-log";
@@ -590,9 +591,12 @@ async function processActivityEventWithClient(
     (parsed.source === "geofence_specific" || parsed.source === "geofence_broad") &&
     parsed.rawPayload.evidenceKind === "saved_place_visit";
   const savedPlaceOnly = savedPlaceVisitsOnlyEnabled();
-  const suppressLegacyLocationSemantics = !savedPlaceVisit &&
+  const compactTrip = savedPlaceOnly && parsed.type === "commute_detected" && parsed.source === "location_learning" &&
+    parsed.rawPayload.evidenceKind === "saved_place_trip";
+  const suppressLegacyLocationSemantics = !savedPlaceVisit && !compactTrip &&
     (savedPlaceOnly || getServerLocationRolloutMode() !== "v1") && isLegacyLocationSemanticInput(parsed);
   if (suppressLegacyLocationSemantics) {
+    if (savedPlaceOnly) parsed.rawPayload = {};
     candidate = {
       ...candidate,
       action: "record_only",
@@ -691,6 +695,14 @@ async function processActivityEventWithClient(
     if (savedPlaceVisit) {
       candidate = await resolveSavedPlaceVisit(client, session, parsed, candidate);
     }
+    let compactTripDescription: string | null = null;
+    if (compactTrip) {
+      const trip = savedPlaceTripPayload(parsed.rawPayload);
+      const decision = await resolveSavedPlaceTrip(client, session, trip, parsed.occurredAt, parsed.clientEventId);
+      candidate = decision.candidate;
+      compactTripDescription = decision.description ?? null;
+      parsed.rawPayload = { ...trip, ...decision.metadata };
+    }
     const sourceDecision: HealthSourceDecision = isHealthEvent(parsed.type)
       ? await inspectHealthSourceRevision(client,session,parsed.type,parsed.rawPayload) : {kind:"none"};
     if(sourceDecision.kind!=="none") {
@@ -712,7 +724,7 @@ async function processActivityEventWithClient(
       };
     }
 
-    if (!suppressLegacyLocationSemantics && parsed.type === "commute_detected" && !candidate.categoryId) {
+    if (!suppressLegacyLocationSemantics && !compactTrip && parsed.type === "commute_detected" && !candidate.categoryId) {
       candidate = {
         ...candidate,
         categoryId: await ensureCommuteCategoryId(client, session)
@@ -769,7 +781,7 @@ async function processActivityEventWithClient(
       }
     }
 
-    if (candidate.action === "create_time_entry" && parsed.type === "commute_detected") {
+    if (candidate.action === "create_time_entry" && parsed.type === "commute_detected" && !compactTrip) {
       const allowed = tripAutoLogAllowed(suggestedStartedAtForEvent(parsed), await tripAutoLogOptedInAt(client, session));
       const conflict = allowed && await hasOverlappingTimeEntry(client, parsed, session);
       if (!allowed || conflict) {
@@ -994,9 +1006,9 @@ async function processActivityEventWithClient(
           candidate.projectId ?? null,
           candidate.categoryId ?? null,
           candidate.placeId ?? null,
-          savedPlaceVisit ? LOCATION_AUTO_LOG_SOURCE : parsed.source,
+          savedPlaceVisit || compactTrip ? LOCATION_AUTO_LOG_SOURCE : parsed.source,
           candidate.confidence,
-          descriptionForCreatedTimeEntry(parsed, candidate),
+          compactTrip ? compactTripDescription : descriptionForCreatedTimeEntry(parsed, candidate),
           startedAt,
           stoppedAt,
           eventId

@@ -158,6 +158,7 @@ export type LocationAccountContext = {
   deviceId: string;
   timeZone: string;
   savedPlaceVisitsOnly?: boolean;
+  logTripsAutomatically?: boolean;
   savedPlaces: SavedPlaceForMatching[];
   acceptedLearnedPlaces: LearnedPlaceForMatching[];
 };

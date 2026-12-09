@@ -99,8 +99,6 @@ type LocationReplayOptions = {
   deviceId: string;
   algorithmVersion: string;
   processingAt: string;
-  /** Compact capture only replays evidence from the latest trip opt-in. */
-  evidenceSinceAt?: string;
   persistenceProfile?: LocationReplayPersistenceProfile;
   /** Counts open Review items this replay retires, for the reply's `semanticChangeCount`. */
   semanticChanges?: { count: number };
@@ -147,15 +145,13 @@ export async function replayLocationEvidence(
      from location_evidence
      where workspace_id = $1 and user_id = $2 and device_id = $3
        and algorithm_version = $4 and accepted = true and expires_at > $5::timestamptz
-       ${options.evidenceSinceAt ? "and occurred_at >= $6::timestamptz" : ""}
      order by occurred_at, evidence_type, client_evidence_id`,
     [
       session.workspaceId,
       session.userId,
       options.deviceId,
       options.algorithmVersion,
-      options.processingAt,
-      ...(options.evidenceSinceAt ? [options.evidenceSinceAt] : [])
+      options.processingAt
     ]
   );
   // Readings ingest stored as rejected for being too broad (positions dropped) still show the phone was
@@ -170,11 +166,9 @@ export async function replayLocationEvidence(
        and algorithm_version = $4 and accepted = false and rejection_reason = 'accuracy_too_broad'
        and evidence_type in ('standard_location', 'significant_change') and is_simulated is not true
        and expires_at > $5::timestamptz
-       ${options.evidenceSinceAt ? "and occurred_at >= $7::timestamptz" : ""}
      order by occurred_at`,
     [session.workspaceId, session.userId, options.deviceId, options.algorithmVersion, options.processingAt,
-      LOCATION_ENGINE_V2_CONFIG.tripUnseenObservedAccuracyMeters,
-      ...(options.evidenceSinceAt ? [options.evidenceSinceAt] : [])]
+      LOCATION_ENGINE_V2_CONFIG.tripUnseenObservedAccuracyMeters]
   );
   observeLocationTiming(options, "evidence_read", "completed");
   observeLocationCount(options, "evidenceRows", evidenceResult.rows.length);
@@ -678,7 +672,7 @@ export function withinEngineEligibility(rebuilt: CommuteSegment, engine: Commute
 async function supersedeMissingSegments(
   client: pg.PoolClient,
   session: RequestSession,
-  options: Pick<LocationReplayOptions, "deviceId" | "algorithmVersion" | "processingAt" | "evidenceSinceAt" | "persistenceProfile" | "semanticChanges" | "autoLogReconciliation">,
+  options: Pick<LocationReplayOptions, "deviceId" | "algorithmVersion" | "processingAt" | "persistenceProfile" | "semanticChanges" | "autoLogReconciliation">,
   stayClientIds: string[],
   commuteClientIds: string[],
   autoLogLocked: ReadonlySet<string>,
@@ -702,13 +696,11 @@ async function supersedeMissingSegments(
        and continuity_status <> 'manual'
        and status in ('candidate', 'open', 'closed', 'finalised')
        and not (client_segment_id = any($5::text[]))
-       ${options.evidenceSinceAt ? "and started_at >= $6::timestamptz" : ""}
        and (created_from_event_id is null or exists (
          select 1 from review_items ri
          where ri.workspace_id = $1 and ri.user_id = $2 and ri.location_segment_id = stay_segments.id
            and ri.status = 'ignored' and ri.ignored_scope = '${SUPERSEDED_REVIEW_SCOPE}'))`,
-    [session.workspaceId, session.userId, options.deviceId, options.algorithmVersion, stayClientIds,
-      ...(options.evidenceSinceAt ? [options.evidenceSinceAt] : [])]
+    [session.workspaceId, session.userId, options.deviceId, options.algorithmVersion, stayClientIds]
   );
   await client.query(
     `update commute_segments set status = 'superseded', updated_at = now()
@@ -716,13 +708,11 @@ async function supersedeMissingSegments(
        and continuity_status <> 'manual'
        and status in ('candidate', 'open', 'closed', 'finalised')
        and not (client_segment_id = any($5::text[]))
-       ${options.evidenceSinceAt ? "and started_at >= $6::timestamptz" : ""}
        and (created_from_event_id is null or exists (
          select 1 from review_items ri
          where ri.workspace_id = $1 and ri.user_id = $2 and ri.location_segment_id = commute_segments.id
            and ri.status = 'ignored' and ri.ignored_scope = '${SUPERSEDED_REVIEW_SCOPE}'))`,
-    [session.workspaceId, session.userId, options.deviceId, options.algorithmVersion, commuteClientIds,
-      ...(options.evidenceSinceAt ? [options.evidenceSinceAt] : [])]
+    [session.workspaceId, session.userId, options.deviceId, options.algorithmVersion, commuteClientIds]
   );
   return autoLog;
 }
@@ -730,7 +720,7 @@ async function supersedeMissingSegments(
 async function retireOpenReviewsForMissingSegments(
   client: pg.PoolClient,
   session: RequestSession,
-  options: Pick<LocationReplayOptions, "deviceId" | "algorithmVersion" | "processingAt" | "evidenceSinceAt" | "persistenceProfile" | "semanticChanges">,
+  options: Pick<LocationReplayOptions, "deviceId" | "algorithmVersion" | "processingAt" | "persistenceProfile" | "semanticChanges">,
   stayClientIds: string[],
   commuteClientIds: string[]
 ) {
@@ -784,7 +774,6 @@ async function retireOpenReviewsForMissingSegments(
      where ri.workspace_id = $1 and ri.user_id = $2 and ri.status = 'open'
        and coalesce(st.continuity_status, cs.continuity_status) <> 'manual'
        and coalesce(st.started_at, cs.started_at) >= $7::timestamptz - ($8::int * interval '1 day')
-       ${options.evidenceSinceAt ? "and coalesce(st.started_at, cs.started_at) >= $9::timestamptz" : ""}
        and coalesce(st.device_id, cs.device_id) = $3
        and coalesce(st.algorithm_version, cs.algorithm_version) = $4
        and (
@@ -802,8 +791,7 @@ async function retireOpenReviewsForMissingSegments(
       stayClientIds,
       commuteClientIds,
       options.processingAt,
-      LOCATION_ENGINE_V2_CONFIG.rawEvidenceRetentionDays,
-      ...(options.evidenceSinceAt ? [options.evidenceSinceAt] : [])
+      LOCATION_ENGINE_V2_CONFIG.rawEvidenceRetentionDays
     ]
   );
   if (stale.rows.length === 0) return;
