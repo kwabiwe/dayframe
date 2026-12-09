@@ -910,6 +910,9 @@ $$;
 -- Per-place "Log automatically": off by default, never backfilled.
 alter table places add column if not exists auto_log boolean not null default false;
 
+-- Keep the clean base fixture aligned with 030_saved_place_visit_opt_in.sql.
+alter table places add column if not exists visit_capture_opt_in boolean;
+
 -- Keep the clean base fixture aligned with 014_location_name_patterns.sql (learned names).
 create table if not exists location_name_patterns (
   id uuid primary key default gen_random_uuid(),
