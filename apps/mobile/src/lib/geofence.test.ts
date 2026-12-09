@@ -274,7 +274,7 @@ describe("mobile geofence visit candidates", () => {
       await boundary(2);
       const queued = await readQueue();
       expect(queued).toHaveLength(expected);
-      if (expected) expect(queued[0].rawPayload.confirmedInside).toBe(true);
+      if (expected) expect(queued[0]?.rawPayload.confirmedInside).toBe(true);
     } finally {
       captureState.savedPlaceVisitsOnly = false;
       captureState.savedPlaces = null;
