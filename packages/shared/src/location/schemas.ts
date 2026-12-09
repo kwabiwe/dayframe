@@ -279,8 +279,8 @@ export const SavePlaceLocationReviewSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
   /** "Suggest visits here" (the place's logging switch). */
   suggestVisits: z.boolean().default(true),
-  /** "Log automatically" (D17); only with suggestions on. */
-  autoLog: z.boolean().default(true)
+  /** Keep the legacy fallback for retries of saved Review requests, whose parsed bodies are hashed. */
+  autoLog: z.boolean().default(false)
 }).strict();
 export const SplitLocationReviewSchema = z.object({
   action: z.enum(["split", "split_and_confirm"]), splitAt: z.string().datetime({ offset: true }),
