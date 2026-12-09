@@ -56,9 +56,12 @@ describe("Location replay timeout configuration routing", () => {
     expect(replayOptions.persistenceProfile).toBe(expected ? "review_scalability_v1" : undefined);
   });
 
-  it("does not read or rederive legacy evidence after saved-place cutover", async () => {
+  it("reads only consent and skips legacy replay for compact accounts without trip opt-in", async () => {
     vi.stubEnv("DAYFRAME_LOCATION_ROLLOUT_MODE", "v2_review");
     vi.stubEnv("DAYFRAME_LOCATION_SAVED_PLACES_ONLY", "1");
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    withSyncTransaction.mockImplementation(async (_operation: string, work: (transaction: unknown) => Promise<unknown>) =>
+      work({ client: { query }, phase: vi.fn(), remainingMs: () => 7_000 }));
 
     const result = await replayRetainedLocationEvidence(
       requestFor("v2_review"),
@@ -67,7 +70,9 @@ describe("Location replay timeout configuration routing", () => {
     );
 
     expect(result).toMatchObject({ ok: true, rolloutMode: "v2_review", semanticChangeCount: 0 });
-    expect(withSyncTransaction).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenNthCalledWith(1, expect.stringContaining("pg_advisory_xact_lock"), ["workspace", "user"]);
+    expect(query).toHaveBeenNthCalledWith(2, expect.stringContaining("trip_auto_log_opted_in_at"), ["user"]);
     expect(replayLocationEvidence).not.toHaveBeenCalled();
   });
 
