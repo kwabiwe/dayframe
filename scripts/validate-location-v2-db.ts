@@ -2880,6 +2880,39 @@ async function validateReviewModeAutoMoves() {
       assert.equal(retry.timeEntryId, logged.timeEntryId);
       assert.equal((await moveBlocks()).length, 1);
       assert.equal((await moveCards()).length, 0);
+
+      // Turning off visits at Home still permits Home as a trip endpoint.
+      const previousHome = (await pool.query<{ role: string | null; loggingEnabled: boolean; autoLog: boolean }>(
+        'select role, logging_enabled as "loggingEnabled", auto_log as "autoLog" from places where workspace_id = $1 and id = $2',
+        [WORKSPACE_ID, fromPlaceId]
+      )).rows[0];
+      try {
+        await clearDerivedLocationState();
+        await pool.query(`update places set role = 'home', logging_enabled = false, visit_capture_opt_in = false, auto_log = false
+          where workspace_id = $1 and id = $2`, [WORKSPACE_ID, fromPlaceId]);
+        const leftHome = await processActivityEvent({ ...event, clientEventId: "compact-trip-left-home" }, session);
+        assert(leftHome.timeEntryId, "Home with visits off did not qualify as an origin.");
+        const returnStart = new Date(stoppedAt.getTime() + 60_000);
+        const returnEnd = new Date(returnStart.getTime() + 5 * 60_000);
+        const reachedHome = await processActivityEvent({
+          ...event, clientEventId: "compact-trip-reached-home", occurredAt: returnStart,
+          rawPayload: { ...event.rawPayload, fromPlaceId: toPlaceId, toPlaceId: fromPlaceId,
+            startedAt: returnStart.toISOString(), stoppedAt: returnEnd.toISOString() }
+        }, session);
+        assert(reachedHome.timeEntryId, "Home with visits off did not qualify as a destination.");
+        const homeVisit = await processActivityEvent({
+          type: "geofence_exit", source: "geofence_specific", placeId: fromPlaceId,
+          clientEventId: "compact-trip-no-home-stay", occurredAt: stoppedAt,
+          rawPayload: { evidenceKind: "saved_place_visit", startedAt: startedAt.toISOString(),
+            stoppedAt: stoppedAt.toISOString(), radiusMeters: 100 }
+        }, session);
+        assert.equal(homeVisit.candidate.action, "record_only", "Home trip permission also allowed Home visit logging.");
+        assert.equal((await moveBlocks()).length, 2);
+        assert.equal((await moveCards()).length, 0);
+      } finally {
+        await pool.query("update places set role = $3, logging_enabled = $4, auto_log = $5 where workspace_id = $1 and id = $2",
+          [WORKSPACE_ID, fromPlaceId, previousHome.role, previousHome.loggingEnabled, previousHome.autoLog]);
+      }
     } finally {
       await pool.query("update places set visit_capture_opt_in = null where workspace_id = $1", [WORKSPACE_ID]);
       if (originalCaptureMode === undefined) delete process.env.DAYFRAME_LOCATION_SAVED_PLACES_ONLY;

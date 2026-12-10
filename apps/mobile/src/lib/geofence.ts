@@ -11,7 +11,8 @@ import {
   readableLocationNameFromParts,
   type LocationEvidence,
   type LocationLearningEvidence,
-  type PlaceRole
+  type PlaceRole,
+  type SavedPlaceForMatching
 } from "@dayframe/shared";
 import { enqueueEvent } from "./api";
 import { MAX_PENDING_TRIPS_PER_PASS, MAX_SAVED_PLACE_TRIP_MS, readSavedPlaceTripMode } from "./location/savedPlaceTrip";
@@ -191,6 +192,7 @@ type SavedPlaceVisitDraft = {
   enteredAt: string;
   radiusMeters: number;
   confirmedInside: boolean;
+  tripOnly?: boolean;
   arrivingTrip?: SavedPlaceTrip;
 };
 type SavedPlaceVisitJournal = {
@@ -703,11 +705,20 @@ export function __resetGeofenceRepickClockForTests() {
   lastRepickAt = Number.NEGATIVE_INFINITY;
 }
 
+function savedPlaceVisitsEnabled(place: SavedPlaceForMatching) {
+  return place.visitCaptureOptIn === true && place.loggingEnabled === true;
+}
+
+function monitorSavedPlace(place: SavedPlaceForMatching, context: NonNullable<LocationCaptureSnapshot["context"]>) {
+  return !context.savedPlaceVisitsOnly || savedPlaceVisitsEnabled(place) ||
+    (context.logTripsAutomatically === true && place.role === "home" && place.radiusMeters <= 250);
+}
+
 async function startGeofencesUnsafe(places: GeofencePlaceInput[], capture: LocationCaptureSnapshot) {
   if (!isLocationCaptureSnapshotCurrent(capture) || !await getLocationLearningEnabled() || !isLocationCaptureSnapshotCurrent(capture)) return 0;
   const monitorablePlaces = places
     .filter((place) => capture.context!.savedPlaces.some(saved => saved.id === place.id &&
-      (!capture.context!.savedPlaceVisitsOnly || saved.visitCaptureOptIn === true && saved.loggingEnabled === true)) &&
+      monitorSavedPlace(saved, capture.context!)) &&
       typeof place.latitude === "number" && typeof place.longitude === "number");
   // Every place that may be watched, so a transition of whichever are watched now finds its place.
   await writeMonitoredPlaces(monitorablePlaces.map(monitoredPlaceFromInput));
@@ -869,7 +880,7 @@ async function repickNearestGeofencesUnsafe(captured: LocationCaptureSnapshot, t
   // The owner's current catalogue (the same one evidence admission checks), not a caller's list.
   const monitorablePlaces = capture.context!.savedPlaces
     .filter((place) => typeof place.latitude === "number" && typeof place.longitude === "number" &&
-      (!capture.context!.savedPlaceVisitsOnly || place.visitCaptureOptIn === true && place.loggingEnabled === true));
+      monitorSavedPlace(place, capture.context!));
   // With 20 or fewer places every one is already watched: nothing to pick.
   if (monitorablePlaces.length <= IOS_GEOFENCE_LIMIT) return 0;
   if (!await getLocationLearningEnabled() || !isLocationCaptureSnapshotCurrent(capture)) return 0;
@@ -1332,8 +1343,10 @@ async function recordSavedPlaceBoundary(
 ) {
   const placeId = region.identifier?.split(":").at(-1);
   if (!placeId || region.identifier !== `${capture.binding!.id}:${placeId}`) return;
-  const place = capture.context!.savedPlaces.find(saved => saved.id === placeId);
-  if (!place?.visitCaptureOptIn || !place.loggingEnabled) return;
+  const context = capture.context!;
+  const place = context.savedPlaces.find(saved => saved.id === placeId);
+  if (!place || !monitorSavedPlace(place, context)) return;
+  const visitsEnabled = savedPlaceVisitsEnabled(place);
 
   const journal = await readSavedPlaceVisitJournal(capture);
   if (!isLocationCaptureSnapshotCurrent(capture)) return;
@@ -1347,11 +1360,12 @@ async function recordSavedPlaceBoundary(
       (evidence.distanceMeters ?? Infinity) + (evidence.accuracyMeters ?? Infinity) <= place.radiusMeters;
     const departure = journal.departure;
     delete journal.departure;
-    const canJoin = capture.context!.logTripsAutomatically === true && departure?.bindingId === capture.binding!.id &&
+    const canJoin = context.logTripsAutomatically === true && departure?.bindingId === capture.binding!.id &&
       departure.fromPlaceId !== placeId && !Object.keys(journal.open).length &&
       now.getTime() - Date.parse(departure.startedAt) <= MAX_SAVED_PLACE_TRIP_MS;
     journal.open[placeId] = {
       bindingId: capture.binding!.id, enteredAt: now.toISOString(), radiusMeters: place.radiusMeters, confirmedInside,
+      ...(!visitsEnabled && { tripOnly: true }),
       ...(canJoin && { arrivingTrip: { ...departure, toPlaceId: placeId, stoppedAt: now.toISOString() } })
     };
   } else {
@@ -1359,8 +1373,10 @@ async function recordSavedPlaceBoundary(
     delete journal.open[placeId];
     if (savedPlaceVisitDwellMet(active, now.getTime())) {
       const { arrivingTrip, ...visit } = active;
-      journal.pending[visitLocalId({ placeId, enteredAt: visit.enteredAt })] = { ...visit, placeId, exitedAt: now.toISOString() };
-      if (capture.context!.logTripsAutomatically) {
+      if (visitsEnabled && !visit.tripOnly) {
+        journal.pending[visitLocalId({ placeId, enteredAt: visit.enteredAt })] = { ...visit, placeId, exitedAt: now.toISOString() };
+      }
+      if (context.logTripsAutomatically) {
         if (arrivingTrip) rememberTripArrival(journal, arrivingTrip);
         if (!Object.keys(journal.open).length) {
           journal.departure = { bindingId: active.bindingId, fromPlaceId: placeId, startedAt: now.toISOString() };
@@ -1384,7 +1400,10 @@ export async function clearSavedPlaceTripCapture(capture: LocationCaptureSnapsho
   const journal = await readSavedPlaceVisitJournal(capture);
   delete journal.departure;
   delete journal.pendingTrips;
-  for (const visit of Object.values(journal.open ?? {})) delete visit.arrivingTrip;
+  for (const [placeId, visit] of Object.entries(journal.open ?? {})) {
+    if (visit.tripOnly) delete journal.open[placeId];
+    else delete visit.arrivingTrip;
+  }
   await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
 }
 

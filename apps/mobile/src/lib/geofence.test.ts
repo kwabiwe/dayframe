@@ -250,10 +250,14 @@ describe("mobile geofence visit candidates", () => {
     }
   });
 
-  it.each([false, true])("logs a direct saved-place trip only with opt-in (%s)", async (optedIn) => {
+  it.each([false, true])("uses Home for both trip directions with visits off and trip opt-in %s", async (optedIn) => {
     captureState.savedPlaceVisitsOnly = true;
     captureState.logTripsAutomatically = optedIn;
-    captureState.savedPlaces = [place, homePlace].map(saved => ({ ...saved, loggingEnabled: true, visitCaptureOptIn: true }));
+    const homeWithVisitsOff = { ...homePlace, role: "home" as const, loggingEnabled: false, visitCaptureOptIn: false };
+    captureState.savedPlaces = [
+      { ...place, loggingEnabled: true, visitCaptureOptIn: true },
+      homeWithVisitsOff
+    ];
     vi.useFakeTimers();
     try {
       const boundary = async (time: string, eventType: number, source: typeof region) => {
@@ -263,21 +267,33 @@ describe("mobile geofence visit candidates", () => {
           error: null, executionInfo: { eventId: "saved-trip", taskName: "saved-place-test" }
         });
       };
-      await boundary("00", 1, region);
-      await boundary("10", 2, region);
-      await boundary("20", 1, homeRegion);
+      await startGeofences([place, homeWithVisitsOff]);
+      const watched = vi.mocked(locationMocks.startGeofencingAsync).mock.lastCall as unknown as [string, { identifier: string }[]];
+      expect(watched[1].some(value => value.identifier === `capture-test:${homePlace.id}`)).toBe(optedIn);
+      await boundary("00", 1, homeRegion);
+      await boundary("10", 2, homeRegion);
+      await boundary("20", 1, region);
       const trips = async () => (await readQueue()).filter(event => event.type === "commute_detected");
       expect(await trips()).toHaveLength(0);
       vi.setSystemTime(new Date("2026-12-03T09:26:00Z"));
-      await refreshGeofencesForPlaces([place, homePlace]);
-      await refreshGeofencesForPlaces([place, homePlace]);
+      await refreshGeofencesForPlaces([place, homeWithVisitsOff]);
+      await refreshGeofencesForPlaces([place, homeWithVisitsOff]);
+      expect(await trips()).toHaveLength(optedIn ? 1 : 0);
+      await boundary("35", 2, region);
+      await boundary("45", 1, homeRegion);
+      vi.setSystemTime(new Date("2026-12-03T09:51:00Z"));
+      await refreshGeofencesForPlaces([place, homeWithVisitsOff]);
       const queued = await trips();
-      expect(queued).toHaveLength(optedIn ? 1 : 0);
-      if (optedIn) expect(queued[0].rawPayload).toEqual({
-        evidenceKind: "saved_place_trip", fromPlaceId: place.id, toPlaceId: homePlace.id,
+      expect(queued.map(event => event.rawPayload)).toEqual(optedIn ? [{
+        evidenceKind: "saved_place_trip", fromPlaceId: homePlace.id, toPlaceId: place.id,
         startedAt: "2026-12-03T09:10:00.000Z", stoppedAt: "2026-12-03T09:20:00.000Z",
         travelMode: "automotive", timeZone: "Europe/London"
-      });
+      }, {
+        evidenceKind: "saved_place_trip", fromPlaceId: place.id, toPlaceId: homePlace.id,
+        startedAt: "2026-12-03T09:35:00.000Z", stoppedAt: "2026-12-03T09:45:00.000Z",
+        travelMode: "automotive", timeZone: "Europe/London"
+      }] : []);
+      expect((await readQueue()).filter(event => event.type === "geofence_exit").map(event => event.placeId)).toEqual([place.id]);
       expect(locationMocks.startLocationUpdatesAsync).not.toHaveBeenCalled();
       expect(runtimeMocks.startNativeLocationIntelligence).not.toHaveBeenCalled();
     } finally {

@@ -60,9 +60,8 @@ export async function resolveSavedPlaceTrip(
      join places destination on destination.workspace_id = origin.workspace_id and destination.id = $3
      where origin.workspace_id = $1 and origin.id = $2
        and origin.archived_at is null and destination.archived_at is null
-       and origin.logging_enabled and destination.logging_enabled
-       and coalesce(origin.visit_capture_opt_in, origin.auto_log)
-       and coalesce(destination.visit_capture_opt_in, destination.auto_log)
+       and (origin.role = 'home' or (origin.logging_enabled and coalesce(origin.visit_capture_opt_in, origin.auto_log)))
+       and (destination.role = 'home' or (destination.logging_enabled and coalesce(destination.visit_capture_opt_in, destination.auto_log)))
        and origin.radius_meters <= 250 and destination.radius_meters <= 250
        and ST_Distance(
          ST_SetSRID(ST_MakePoint(origin.longitude, origin.latitude), 4326)::geography,
@@ -102,7 +101,7 @@ export async function resolveSavedPlaceTrip(
     : await ensureTravelCategoryId(client, session));
   const candidate: CandidateActivity = {
     ...ignored, action: "create_time_entry", confidence: "medium_high", categoryId,
-    title: move.title, reason: "Confirmed motion between opted-in saved places."
+    title: move.title, reason: "Confirmed motion between eligible saved places."
   };
   return {
     candidate, description: learned?.name && learned.uses >= 2 ? learned.name : null,

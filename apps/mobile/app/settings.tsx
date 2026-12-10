@@ -1108,7 +1108,11 @@ export default function SettingsScreen() {
       setDataAndCache(withValue);
       const configuredData = withValue(snapshotData ?? data);
       if (configuredData?.savedPlaceVisitsOnly) {
-        await configureLocationIntelligence(configuredData).catch(recordLocationStoreError);
+        await configureLocationIntelligence(configuredData)
+          .then(() => refreshGeofencesForPlaces(configuredData.places, {
+            userId: configuredData.user.id, workspaceId: configuredData.workspace.id
+          }))
+          .catch(recordLocationStoreError);
       }
       void load({ silent: true });
     } catch (error) {
