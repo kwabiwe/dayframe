@@ -64,6 +64,19 @@ it("refreshes after a timer push, then lets the iPhone end the push's background
 describe("publishing who is signed in", () => {
   const display = buildWatchDisplay({ activeEntry: null, segments: [], totalSeconds: 600, goalMinutes: 480 });
 
+  it("publishes an automatic entry while the timer remains idle", () => {
+    const owner = { ownerKey: "workspace:owner:0", entryId: null, startedAt: null };
+    bridge.updateTimerDisplay.mockClear();
+    for (const totalSeconds of [11280, 33780]) {
+      const model = buildWatchDisplay({
+        activeEntry: null, goalMinutes: 720, totalSeconds,
+        segments: [{ name: "Gym", color: "lime", seconds: totalSeconds }]
+      });
+      useWatchTimer(true, owner.ownerKey, null, null, () => owner, vi.fn(), model);
+    }
+    expect(bridge.updateTimerDisplay.mock.calls.map(([value]) => value.todaySeconds)).toEqual([11280, 33780]);
+  });
+
   it("publishes nothing while the app is still finding out, so the iPhone keeps its saved state", () => {
     bridge.updateTimerSnapshot.mockClear();
     bridge.updateTimerDisplay.mockClear();

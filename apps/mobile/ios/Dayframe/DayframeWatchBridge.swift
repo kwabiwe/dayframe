@@ -66,6 +66,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
   private var contextOrder = Date().timeIntervalSince1970
   private var complicationRevision: UUID?
   private var sentComplicationRevision: UUID?
+  private var summaryOnly = false
   // What the Watch draws around the timer (activity, colours, today's strip). Never part of the
   // revision: it changes on the minute, and a Start or Stop the Watch sent must stay valid.
   private var display: [String: Any]?
@@ -188,6 +189,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
        startedAt == snapshot["startedAt"] as? String { return }
     let ownerChanged = ownerKey != self.ownerKey
     if ownerChanged || startedAt != snapshot["startedAt"] as? String {
+      summaryOnly = false
       complicationRevision = UUID()
     }
     self.ownerKey = ownerKey
@@ -209,14 +211,44 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
 
   func setDisplay(_ value: [String: Any]?) {
     let next = ownerKey == nil ? nil : value.map(Self.propertyListSafe)
-    if next.map({ $0 as NSDictionary }) == display.map({ $0 as NSDictionary }) { return }
+    let now = Date()
+    var previous = display
+    let measuredAt = (previous?.removeValue(forKey: "measuredAt") as? NSNumber)?.doubleValue
+    if next.map({ $0 as NSDictionary }) == previous.map({ $0 as NSDictionary }),
+       measuredAt.map({ Calendar.current.isDate(Date(timeIntervalSince1970: $0), inSameDayAs: now) }) ?? (next == nil) { return }
+
+    // A saved visit, Health import or correction can change Today without a timer transition.
+    // Give these changes a face transfer without invalidating pending Start/Stop commands.
+    if Self.needsFaceTransfer(previous, next, measuredAt: measuredAt, now: now,
+                              running: snapshot["entryId"] != nil),
+       complicationRevision == sentComplicationRevision || summaryOnly {
+      complicationRevision = UUID()
+      summaryOnly = true
+    }
     display = next
+    display?["measuredAt"] = now.timeIntervalSince1970
     contextOrder = max(contextOrder.nextUp, Date().timeIntervalSince1970)
     save()
     sendSnapshot()
   }
 
   // MARK: Saved state
+
+  static func needsFaceTransfer(_ previous: [String: Any]?, _ next: [String: Any]?,
+                                measuredAt: Double?, now: Date, running: Bool) -> Bool {
+    guard running, let previous, let next, let measuredAt,
+          let before = (previous["todaySeconds"] as? NSNumber)?.doubleValue,
+          let after = (next["todaySeconds"] as? NSNumber)?.doubleValue else { return true }
+    let date = Date(timeIntervalSince1970: measuredAt)
+    guard Calendar.current.isDate(date, inSameDayAs: now),
+          previous["entryId"] as? String == next["entryId"] as? String,
+          previous["activityFill"] as? String == next["activityFill"] as? String,
+          previous["activityName"] as? String == next["activityName"] as? String,
+          previous["title"] as? String == next["title"] as? String,
+          previous["goalSeconds"] as? Int == next["goalSeconds"] as? Int else { return true }
+    // Both totals are rounded to whole minutes. Ordinary elapsed time travels by context only.
+    return abs(after - before - now.timeIntervalSince(date)) > 90
+  }
 
   /// The last state sent to the Watch, kept in the app's own container (never the App Group) so a
   /// cold start, including a background wake from the Watch, answers with it instead of "no account".
@@ -360,10 +392,14 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     // Request timely delivery for a face that's in use. Ordinary minute totals must not use the
     // complication transfer budget. A newer timer state supersedes any outstanding face update.
     guard let complicationRevision, complicationRevision != sentComplicationRevision else { return }
-    for transfer in session.outstandingUserInfoTransfers where transfer.isCurrentComplicationInfo {
+    guard session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 else { return }
+    // Reserve the final transfers for timer changes. Leave a pending timer packet intact.
+    if summaryOnly {
+      guard session.remainingComplicationUserInfoTransfers > 5 else { return }
+    }
+    for transfer in session.outstandingUserInfoTransfers where transfer.isCurrentComplicationInfo && !summaryOnly {
       transfer.cancel()
     }
-    guard session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 else { return }
     session.transferCurrentComplicationUserInfo(value)
     sentComplicationRevision = complicationRevision
   }

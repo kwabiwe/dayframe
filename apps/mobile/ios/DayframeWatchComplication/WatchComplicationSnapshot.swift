@@ -77,7 +77,11 @@ enum WatchComplicationSnapshot: Codable, Equatable {
   /// Reuse an equivalent timer, activity colour, goal, strip and total within 90 seconds.
   func matches(_ other: Self, at date: Date) -> Bool {
     switch (self, other) {
-    case (.idle, .idle): break
+    case (.idle(let a?), .idle(let b?)):
+      // Neither idle family counts forward. Even one minute or a redistribution matters.
+      return Calendar.current.isDate(a.asOf, inSameDayAs: b.asOf)
+        && a.seconds == b.seconds && a.goalSeconds == b.goalSeconds && a.segments == b.segments
+    case (.idle(nil), .idle(nil)): return true
     case (.running(let a, let titleA, _, let fillA), .running(let b, let titleB, _, let fillB))
       where a == b && titleA == titleB && fillA == fillB: break
     default: return false

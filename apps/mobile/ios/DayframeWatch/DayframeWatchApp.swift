@@ -581,6 +581,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     let activityFill: String?
     let activityText: String?
     let title: String?
+    var measuredAt: Date? = nil
     let todaySeconds: Int
     let goalSeconds: Int?
     let segments: [Segment]
@@ -991,7 +992,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
   /// Today's total, goal and strip for the complication, from the iPhone's latest display.
   private var complicationDay: WatchComplicationDay? {
     guard let display else { return nil }
-    return WatchComplicationDay(seconds: display.todaySeconds, asOf: Date(), goalSeconds: display.goalSeconds,
+    return WatchComplicationDay(seconds: display.todaySeconds, asOf: display.measuredAt ?? Date(), goalSeconds: display.goalSeconds,
                                 segments: display.segments.map { .init(fill: $0.fill, seconds: $0.seconds) })
   }
 
@@ -1025,6 +1026,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
       activityFill: value["activityFill"] as? String,
       activityText: value["activityText"] as? String,
       title: value["title"] as? String,
+      measuredAt: (value["measuredAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) },
       todaySeconds: (value["todaySeconds"] as? NSNumber)?.intValue ?? 0,
       goalSeconds: (value["goalSeconds"] as? NSNumber)?.intValue,
       segments: Array(segments)
