@@ -43,7 +43,25 @@ function logDroppedConnection(state: "idle" | "client", error: unknown) {
   console.error(`[db] ${state} connection error`, candidate?.code ?? "", candidate?.message?.slice(0, 120) ?? "");
 }
 
+// Isolated measurement Previews only. Count PostgreSQL response frames through
+// ReadyForQuery (one query round trip). Never inspect SQL, fields or identifiers.
+export function observePreviewTraffic(target: pg.Pool) {
+  if (process.env.VERCEL_ENV !== "preview" || process.env.DAYFRAME_MEASURE_HOSTING !== "1") return;
+  target.on("connect", (client) => {
+    const connection = (client as unknown as { connection?: NodeJS.EventEmitter }).connection;
+    let bytes = 0;
+    connection?.on("message", ({ name, length }: { name: string; length: number }) => {
+      bytes += length + 1;
+      if (name === "readyForQuery") {
+        console.info(`df-pg-v1 ${bytes}`);
+        bytes = 0;
+      }
+    });
+  });
+}
+
 observeDatabaseErrors(pool);
+observePreviewTraffic(pool);
 
 export async function query<T extends pg.QueryResultRow = pg.QueryResultRow>(
   text: string,
