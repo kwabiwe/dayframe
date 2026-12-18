@@ -3,6 +3,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { DayframeIcon } from "@/components/blocks/DayframeIcon";
 import { IconButton, ModalDialog } from "@/components/ui/Primitives";
+import { useClockFormat } from "@/components/ClockFormat";
+import { formatDuration, formatTime } from "@/lib/format";
 import { blockStyle } from "@/lib/block-style";
 import { clientFetch } from "@/lib/client-auth-fetch";
 import {
@@ -32,6 +34,7 @@ export function CommandPalette({
   onRun: (command: PaletteCommand) => void;
   onStartTyped: (description: string) => void;
 }) {
+  const clock = useClockFormat();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [search, setSearch] = useState<SearchState | null>(null);
@@ -139,25 +142,31 @@ export function CommandPalette({
               <div
                 key={command.id}
                 aria-selected={index === activeIndex}
-                className="df-palette-item"
+                className={command.history ? "df-palette-item df-history" : "df-palette-item"}
                 data-index={index}
                 id={optionId(index)}
                 onClick={() => run(index)}
                 onMouseMove={() => { if (index !== activeIndex) setActive(index); }}
                 role="option"
               >
-                <span
-                  className={`df-palette-icon${command.block ? " df-block" : ""}`}
-                  style={command.block ? blockStyle(command.block.color, command.block.name) : undefined}
-                >
-                  {/* #257: Play (Start, Start again) is the filled glyph, as everywhere on the web. */}
-                  <DayframeIcon glyph={command.glyph} size={16} {...(command.glyph === "play" ? { fill: "currentColor", strokeWidth: 0 } : {})} />
-                </span>
-                <span className="df-palette-text">
-                  <b>{command.label}</b>
-                  {command.detail ? <small>{command.detail}</small> : null}
-                </span>
-                {command.hint ? <kbd>{command.hint}</kbd> : null}
+                {command.history ? (
+                  <HistoryResult command={command} history={command.history} clock={clock} />
+                ) : (
+                  <>
+                    <span
+                      className={`df-palette-icon${command.block ? " df-block" : ""}`}
+                      style={command.block ? blockStyle(command.block.color, command.block.name) : undefined}
+                    >
+                      {/* #257: Play (Start, Start again) is the filled glyph, as everywhere on the web. */}
+                      <DayframeIcon glyph={command.glyph} size={16} {...(command.glyph === "play" ? { fill: "currentColor", strokeWidth: 0 } : {})} />
+                    </span>
+                    <span className="df-palette-text">
+                      <b>{command.label}</b>
+                      {command.detail ? <small>{command.detail}</small> : null}
+                    </span>
+                    {command.hint ? <kbd>{command.hint}</kbd> : null}
+                  </>
+                )}
               </div>
             ))}
           </div>
@@ -173,5 +182,45 @@ export function CommandPalette({
         ) : null}
       </div>
     </ModalDialog>
+  );
+}
+
+function historyDate(start: Date) {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const relative = start.toDateString() === today.toDateString() ? "Today"
+    : start.toDateString() === yesterday.toDateString() ? "Yesterday" : "";
+  const date = start.toLocaleDateString("en-GB", {
+    weekday: relative ? undefined : "short", day: "numeric", month: "short",
+    year: start.getFullYear() === today.getFullYear() ? undefined : "numeric"
+  });
+  return relative ? `${relative}, ${date}` : date;
+}
+
+function HistoryResult({ command, history, clock }: {
+  command: PaletteCommand;
+  history: NonNullable<PaletteCommand["history"]>;
+  clock: ReturnType<typeof useClockFormat>;
+}) {
+  const { start, stop, categoryName, categoryColor, tagNames, durationSeconds } = history;
+  return (
+    <>
+      <span className="df-history-main" style={categoryName ? blockStyle(categoryColor, categoryName) : undefined}>
+        <span className="df-palette-icon"><DayframeIcon glyph={command.glyph} size={16} /></span>
+        <span className="df-palette-text">
+          <b>{command.label}</b>
+          <span className="df-history-meta">
+            {categoryName && <span>{categoryName}</span>}
+            {tagNames.map(tag => <span className="df-history-tag" key={tag}>#{tag}</span>)}
+          </span>
+        </span>
+      </span>
+      <span className="df-history-date">
+        <span>{historyDate(start)}</span>
+        <span>{formatTime(start, clock)} – {stop ? formatTime(stop, clock) : "Now"}</span>
+      </span>
+      <strong>{durationSeconds !== null && formatDuration(durationSeconds)}</strong>
+    </>
   );
 }

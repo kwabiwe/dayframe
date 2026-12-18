@@ -35,7 +35,7 @@ describe("historical global search", () => {
     expect(sql).toContain("order by rank desc");
     expect(sql).toContain(`coalesce(${placeDisplayNameSql("pl")}, te.place_label)`);
     expect(sql).toContain("coalesce(lower(btrim(me.place_label)), '')");
-    expect(values).toEqual(["workspace-1", "user-1", "Examplegate visit", 40, "location_timer_trip_clash"]);
+    expect(values).toEqual(["workspace-1", "user-1", "Examplegate visit", 40, "location_timer_trip_clash", []]);
   });
 
   it("never offers a timer-into-trip clash as an open \"?\" (Codex r1 on #613)", async () => {

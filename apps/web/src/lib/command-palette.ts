@@ -25,6 +25,10 @@ export type PaletteCommand = {
   detail?: string;
   glyph: DayframeGlyph;
   hint?: string;
+  history?: Pick<GlobalSearchResult, "categoryName" | "categoryColor" | "tagNames" | "durationSeconds"> & {
+    start: Date;
+    stop: Date | null;
+  };
   block?: { color: string | null; name: string };
   action: PaletteAction;
 };
@@ -142,6 +146,14 @@ export function searchResultCommand(result: GlobalSearchResult): PaletteCommand 
     label: result.label,
     detail: [kindLabel[result.kind], result.detail || (occurredAt ? occurredAt.toLocaleDateString() : "")].filter(Boolean).join(" · "),
     glyph: glyphByKind[result.kind],
+    history: result.kind === "entry" && occurredAt && date ? {
+      start: occurredAt,
+      stop: result.stoppedAt ? new Date(result.stoppedAt) : null,
+      categoryName: result.categoryName,
+      categoryColor: result.categoryColor,
+      tagNames: result.tagNames,
+      durationSeconds: result.durationSeconds
+    } : undefined,
     action: { kind: "navigate", href }
   };
 }

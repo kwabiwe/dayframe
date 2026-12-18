@@ -104,4 +104,34 @@ describe("CommandPalette", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ group: "Start again" }));
   });
+
+  it("keeps tagged and untagged history compact and keyboard-selectable", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 18, 15));
+    const entry = {
+      id: "entry:1", kind: "entry", label: "Vibe coding", detail: "Work", entryId: "1",
+      categoryId: "focus", categoryName: "Coding", categoryColor: "mint", placeId: null, description: "Vibe coding",
+      tagNames: ["dayframe", "ios"], startedAt: "2026-12-18T09:05:00", occurredAt: "2026-12-18T09:05:00",
+      stoppedAt: "2026-12-18T09:50:00", durationSeconds: 2700
+    };
+    mocks.clientFetch.mockResolvedValue(new Response(JSON.stringify({ results: [
+      entry,
+      { ...entry, id: "entry:2", entryId: "2", occurredAt: "2026-12-17T09:05:00", tagNames: [] },
+      { ...entry, id: "entry:3", entryId: "3", occurredAt: "2025-12-17T09:05:00", tagNames: [] }
+    ] })));
+    const { input, onRun } = renderPalette();
+    fireEvent.change(input, { target: { value: "vibe coding" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const rows = screen.getAllByRole("option");
+    expect(rows[0].textContent).toContain("Coding#dayframe#ios");
+    expect(rows[0].textContent).toContain("Today, 18 Dec");
+    expect(rows[0].textContent).toContain("45m");
+    expect(rows[1].textContent).toContain("Yesterday, 17 Dec");
+    expect(rows[1].textContent).not.toContain("#");
+    expect(rows[2].textContent).toContain("17 Dec 2025");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(rows[1].getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ id: "found:entry:2" }));
+  });
 });

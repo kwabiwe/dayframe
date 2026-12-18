@@ -31,10 +31,17 @@ export async function searchDayframe(
   limit = 20
 ): Promise<GlobalSearchResult[]> {
   const normalized = searchTerm.trim().replace(/\s+/g, " ");
-  if (normalized.length < 2) return [];
+  if (normalized.length < 2 || normalized.length > 256) return [];
+  const hashtags = new Set<string>();
+  const text = normalized.split(" ").filter((word) => {
+    if (!/^#[^#]+$/.test(word)) return true;
+    hashtags.add(word.slice(1).toLowerCase());
+    return false;
+  }).join(" ");
+  if (hashtags.size > 8) return [];
 
   const result = await query<SearchRow>(
-    `with matching_entries as (
+    `with recent_matches as (
        select te.id,
               te.description,
               te.started_at,
@@ -45,17 +52,24 @@ export async function searchDayframe(
               pl.id as place_id,
               coalesce(${placeDisplayNameSql("pl")}, te.place_label) as place_name,
               te.place_label,
-              coalesce(array_agg(distinct tag.name) filter (where tag.id is not null), array[]::text[]) as tag_names,
+              te.workspace_id,
               greatest(0, extract(epoch from (coalesce(te.stopped_at, now()) - te.started_at)))::int as duration_seconds
        from time_entries te
        left join categories cat on cat.id = te.category_id and cat.workspace_id = te.workspace_id
        left join places pl on pl.id = te.place_id and pl.workspace_id = te.workspace_id
-       left join time_entry_tags tet on tet.time_entry_id = te.id and tet.workspace_id = te.workspace_id
-       left join tags tag on tag.id = tet.tag_id and tag.workspace_id = te.workspace_id
        where te.workspace_id = $1
          and te.user_id = $2
+         and not exists (
+           select 1 from unnest($6::text[]) requested(name)
+           where not exists (
+             select 1 from time_entry_tags link
+             join tags actual on actual.id = link.tag_id and actual.workspace_id = link.workspace_id
+             where link.workspace_id = te.workspace_id and link.time_entry_id = te.id
+               and lower(actual.name) = requested.name
+           )
+         )
          and (
-           coalesce(te.description, '') ilike '%' || $3 || '%'
+           $3 = '' or coalesce(te.description, '') ilike '%' || $3 || '%'
            or coalesce(cat.name, '') ilike '%' || $3 || '%'
            or coalesce(${placeDisplayNameSql("pl")}, te.place_label, '') ilike '%' || $3 || '%'
            or coalesce(pl.name, '') ilike '%' || $3 || '%'
@@ -69,7 +83,17 @@ export async function searchDayframe(
                and matched_tag.name ilike '%' || $3 || '%'
            )
          )
-       group by te.id, cat.id, cat.name, cat.color, pl.id, pl.name, te.place_label
+       order by te.started_at desc, te.id
+       limit $4
+     ),
+     matching_entries as (
+       select rm.*, array(
+         select distinct tag.name from time_entry_tags tet
+         join tags tag on tag.id = tet.tag_id and tag.workspace_id = tet.workspace_id
+         where tet.time_entry_id = rm.id and tet.workspace_id = rm.workspace_id
+         order by tag.name
+       ) as tag_names
+       from recent_matches rm
      ),
      candidates as (
        select 'entry:' || me.id::text as id,
@@ -87,11 +111,8 @@ export async function searchDayframe(
               me.started_at,
               me.stopped_at,
               me.duration_seconds,
-              case
-                when lower(coalesce(me.description, '')) = lower($3) then 100
-                when coalesce(me.description, '') ilike $3 || '%' then 80
-                else 55
-              end as rank
+              -- One rank for all history so an older exact title cannot outrank a newer match.
+              69 as rank
        from matching_entries me
        union all
        select 'activity:' || latest.id::text,
@@ -111,29 +132,32 @@ export async function searchDayframe(
               latest.duration_seconds,
               70
        from (
-         select distinct on (
-           lower(coalesce(me.description, '')),
-           coalesce(me.category_id::text, ''),
-           coalesce(me.place_id::text, ''),
-           coalesce(lower(btrim(me.place_label)), ''),
-           array_to_string(me.tag_names, '|')
-         ) me.*
-         from matching_entries me
-         where nullif(btrim(coalesce(me.description, '')), '') is not null
-           and me.stopped_at is not null
-         order by lower(coalesce(me.description, '')),
-                  coalesce(me.category_id::text, ''),
-                  coalesce(me.place_id::text, ''),
-                  coalesce(lower(btrim(me.place_label)), ''),
-                  array_to_string(me.tag_names, '|'),
-                  me.started_at desc
+         select unique_activity.* from (
+           select distinct on (
+             lower(coalesce(me.description, '')),
+             coalesce(me.category_id::text, ''),
+             coalesce(me.place_id::text, ''),
+             coalesce(lower(btrim(me.place_label)), ''),
+             array_to_string(me.tag_names, '|')
+           ) me.*
+           from matching_entries me
+           where cardinality($6::text[]) = 0 and nullif(btrim(coalesce(me.description, '')), '') is not null
+             and me.stopped_at is not null
+           order by lower(coalesce(me.description, '')),
+                    coalesce(me.category_id::text, ''),
+                    coalesce(me.place_id::text, ''),
+                    coalesce(lower(btrim(me.place_label)), ''),
+                    array_to_string(me.tag_names, '|'),
+                    me.started_at desc
+         ) unique_activity order by unique_activity.started_at desc, unique_activity.id
+         limit 3
        ) latest
        union all
        select 'category:' || c.id::text, 'category', c.name, 'Activity', null, null,
               c.id, c.name, c.color, null, null, array[]::text[], null, null, null,
               case when lower(c.name) = lower($3) then 110 when c.name ilike $3 || '%' then 90 else 60 end
        from categories c
-       where c.workspace_id = $1 and c.is_archived = false and c.name ilike '%' || $3 || '%'
+       where cardinality($6::text[]) = 0 and c.workspace_id = $1 and c.is_archived = false and c.name ilike '%' || $3 || '%'
        union all
        select 'place:' || p.id::text, 'place', ${placeDisplayNameSql("p")}, case when p.role is null then 'Place' else p.name end, null, null,
               p.default_category_id, c.name, c.color, p.id, p.default_activity_description,
@@ -142,13 +166,13 @@ export async function searchDayframe(
                    when ${placeDisplayNameSql("p")} ilike $3 || '%' or p.name ilike $3 || '%' then 90 else 60 end
        from places p
        left join categories c on c.id = p.default_category_id and c.workspace_id = p.workspace_id
-       where p.workspace_id = $1 and p.archived_at is null and (${placeDisplayNameSql("p")} ilike '%' || $3 || '%' or p.name ilike '%' || $3 || '%')
+       where cardinality($6::text[]) = 0 and p.workspace_id = $1 and p.archived_at is null and (${placeDisplayNameSql("p")} ilike '%' || $3 || '%' or p.name ilike '%' || $3 || '%')
        union all
        select 'tag:' || t.id::text, 'tag', t.name, 'Tag', null, null,
               null, null, null, null, null, array[t.name], null, null, null,
               case when lower(t.name) = lower($3) then 110 when t.name ilike $3 || '%' then 90 else 60 end
        from tags t
-       where t.workspace_id = $1 and t.name ilike '%' || $3 || '%'
+       where cardinality($6::text[]) = 0 and t.workspace_id = $1 and t.name ilike '%' || $3 || '%'
        union all
        select 'review:' || r.id::text, 'review', r.title, 'Open review item',
               coalesce(r.suggested_started_at, r.created_at), null, r.suggested_category_id,
@@ -157,7 +181,7 @@ export async function searchDayframe(
               case when lower(r.title) = lower($3) then 105 when r.title ilike $3 || '%' then 85 else 65 end
        from review_items r
        left join categories c on c.id = r.suggested_category_id and c.workspace_id = r.workspace_id
-       where r.workspace_id = $1 and r.user_id = $2 and r.status = 'open'
+       where cardinality($6::text[]) = 0 and r.workspace_id = $1 and r.user_id = $2 and r.status = 'open'
          -- A timer that ran into a trip asks on its block with its own UI later; until then ⌘K never offers it as an
          -- ordinary "?" the List would not show (Codex r1 on #613).
          and r.type <> $5
@@ -170,9 +194,9 @@ export async function searchDayframe(
             description, tag_names as "tagNames", started_at as "startedAt",
             stopped_at as "stoppedAt", duration_seconds as "durationSeconds", rank
      from candidates
-     order by rank desc, occurred_at desc nulls last, label
+     order by rank desc, occurred_at desc nulls last, label, id
      limit $4`,
-    [session.workspaceId, session.userId, normalized, Math.min(Math.max(limit, 1), 40), TIMER_TRIP_CLASH_REVIEW_TYPE]
+    [session.workspaceId, session.userId, text, Math.min(Math.max(limit, 1), 40), TIMER_TRIP_CLASH_REVIEW_TYPE, [...hashtags]]
   );
 
   return result.rows.map((row) => {

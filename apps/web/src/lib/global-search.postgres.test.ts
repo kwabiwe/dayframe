@@ -58,6 +58,24 @@ describe.skipIf(!databaseUrl)("global search on disposable PostgreSQL", () => {
           ["Client two", "Search needle"]
         ]);
       }
+      await database.query("update tags set name = 'iOS', normalized_name='ios' where id=$1", [matchingTag]);
+      await database.query(
+        `insert into time_entries (workspace_id,user_id,source,description,started_at,stopped_at)
+         values ($1,$2,'manual_app','Quarterly memo #ios','2026-02-01T11:00Z','2026-02-01T11:30Z')`,
+        [workspaceId, userId]
+      );
+      const tagged = await searchDayframe("#IOS", session);
+      expect(tagged).toHaveLength(2);
+      expect(tagged.every(row => row.kind === "entry" && row.tagNames.includes("iOS"))).toBe(true);
+      expect(await searchDayframe("quarterly memo #ios", session)).toEqual(tagged);
+      expect(await searchDayframe("#io", session)).toEqual([]);
+      expect(await searchDayframe("wrong #ios", session)).toEqual([]);
+      expect(await searchDayframe("#ios #other", session)).toEqual([]);
+      expect(await searchDayframe("#ios", { ...session, workspaceId: randomUUID() })).toEqual([]);
+      expect(await searchDayframe("#ios", { ...session, userId: randomUUID() })).toEqual([]);
+      const plain = (await searchDayframe("quarterly memo", session)).filter(r => r.kind === "entry");
+      expect(plain).toHaveLength(3);
+      expect(plain[0].tagNames).toEqual([]);
     } finally {
       await database.query("rollback");
       await database.end();

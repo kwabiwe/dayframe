@@ -8724,6 +8724,98 @@ dialog.ui-dialog.df-palette {
   font-size: 12px;
 }
 
+.df-palette-item.df-history {
+  grid-template-columns: minmax(0, 1fr) 142px 72px;
+  min-height: 55px;
+  padding: 6px 16px 6px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.df-history-main {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  --activity-ink: light-dark(
+    color-mix(in srgb, var(--block, var(--text-secondary)) 42%, black),
+    color-mix(in srgb, var(--block, var(--text-secondary)) 72%, white)
+  );
+}
+
+.df-history-main .df-palette-icon {
+  width: 32px;
+  height: 32px;
+  background: color-mix(in srgb, var(--activity-ink) 14%, transparent);
+  color: var(--activity-ink);
+}
+
+.df-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--activity-ink);
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.df-history-meta:empty {
+  display: none;
+}
+
+.df-history-meta span {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.df-history-tag {
+  border-radius: 5px;
+  padding: 2px 6px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  color: color-mix(in srgb, var(--text-primary) 45%, var(--text-secondary));
+  font-size: 11px;
+  font-weight: var(--fw-medium);
+}
+
+.df-history-date {
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: var(--fw-medium);
+}
+
+.df-history-date span + span {
+  color: color-mix(in srgb, var(--text-primary) 45%, var(--text-secondary));
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.df-history strong {
+  text-align: right;
+  font-size: 14px;
+}
+
+@media (max-width: 600px) {
+  .df-palette-item.df-history {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 8px;
+  }
+
+  .df-history-date {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    padding-left: 44px;
+    font-size: 12px;
+  }
+}
+
 .df-palette-item kbd {
   border: 0;
   border-radius: 6px;
