@@ -63,6 +63,8 @@ export function evaluate({ baseline, candidate, repeat, scope, scenarios }, head
       r.inventory !== "clear"
     )
       UNKNOWN.push("unmatched Staging run or incomplete checks");
+    if (!sha(r?.backendSha) || (scope !== "testflight" && r.backendSha !== r.sha))
+      UNKNOWN.push("backend revision");
     if (r?.inventory === "unexpected") BLOCK.push("unexpected job");
     if (
       scope === "testflight" &&

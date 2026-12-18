@@ -201,6 +201,23 @@ export function aggregate(run, requests, cpu, logs) {
   return samples;
 }
 
+export function previewRevision(info, run) {
+  const sha = info.gitSource?.sha ?? info.meta?.githubCommitSha ?? info.meta?.gitCommitSha;
+  requireData(
+    info.id === run.deployment &&
+      info.name === "dayframe-web" &&
+      info.readyState === "READY" &&
+      (info.target === null || info.target === "preview") &&
+      Number.isFinite(info.ready) &&
+      info.ready <= Date.parse(run.start) &&
+      /^[a-f0-9]{40}$/.test(sha),
+    "unverified Staging Preview",
+  );
+  // A mobile-only release can reuse a pinned, unchanged measurement backend.
+  requireData(run.scope === "testflight" || sha === run.sha, "wrong backend revision");
+  return sha;
+}
+
 function collect(path, log) {
   const { start, windows, scope, dataset, workload, deployment, checked, inventory, foreground, sha } = json(path);
   requireData(sha === git("rev-parse", "HEAD"), "candidate moved");
@@ -217,7 +234,35 @@ function collect(path, log) {
     sha,
   };
   requireData(/^dpl_\w+$/.test(deployment) && !git("status", "--porcelain"), "dirty source or missing deployment");
-  if (scope === "testflight") run.device = device(read(log), foreground);
+  const info = JSON.parse(
+    execFileSync(
+      process.env.DAYFRAME_VERCEL_CLI || "vercel",
+      ["api", "/v13/deployments/" + deployment, "--scope", "dayframeworkshop"],
+      options,
+    ),
+  );
+  run.backendSha = previewRevision(info, run);
+  if (scope === "testflight") {
+    if (run.backendSha !== sha) {
+      requireData(
+        !git(
+          "diff",
+          "--name-only",
+          run.backendSha,
+          sha,
+          "--",
+          "apps/web",
+          "packages",
+          "supabase",
+          "package.json",
+          "package-lock.json",
+          "vercel.json",
+        ),
+        "Preview does not match backend inputs",
+      );
+    }
+    run.device = device(read(log), foreground);
+  }
   const until = ranges(run).at(-1).end;
   requireData(until <= Date.now(), "unfinished window");
   const args = [

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { budgets, evaluate, mobile } from "./hosting.mjs";
-import { aggregate, audit, device } from "./hosting-cli.mjs";
+import { previewRevision, aggregate, audit, device } from "./hosting-cli.mjs";
 
 const head = "a".repeat(40);
 function sample(name, cpuMs = 600) {
@@ -23,6 +23,7 @@ function pair() {
   const candidate = {
     scope: "testflight",
     sha: head,
+    backendSha: head,
     environment: "preview",
     deployment: "dpl_abc",
     checked: true,
@@ -102,6 +103,7 @@ test("job-only check requires an exercised idle probe and no dispatch", () => {
   p.scenarios = ["jobIdle", "jobDue"];
   for (const r of [p.baseline, p.candidate]) {
     r.scope = "job";
+    r.backendSha = r.sha;
     delete r.device;
     r.samples = {
       jobIdle: { ...sample("jobIdle", 0), exercised: true, routes: {}, requests: 0, queries: 5, dbBytes: 100 },
@@ -194,6 +196,7 @@ test("backend and integration runs require relevant work without a phone", () =>
     p.scenarios = scope === "backend" ? ["idle", "calendar"] : ["jobIdle", "integration"];
     for (const r of [p.baseline, p.candidate]) {
       r.scope = scope;
+      r.backendSha = r.sha;
       delete r.device;
       r.samples = {
         ...r.samples,
@@ -205,4 +208,20 @@ test("backend and integration runs require relevant work without a phone", () =>
     p.scenarios.pop();
     assert.equal(check(p), "UNKNOWN");
   }
+});
+
+test("verify Preview source, readiness and environment before collecting", () => {
+  const run = pair().candidate;
+  const info = {
+    name: "dayframe-web",
+    id: run.deployment,
+    readyState: "READY",
+    target: null,
+    ready: 123,
+    gitSource: { sha: head },
+  };
+  assert.equal(previewRevision(info, run), head);
+  assert.throws(() => previewRevision({ ...info, target: "production" }, run));
+  assert.throws(() => previewRevision({ ...info, ready: Date.parse(run.start) + 1 }, run));
+  assert.throws(() => previewRevision(info, { ...run, scope: "backend", sha: "c".repeat(40) }));
 });
