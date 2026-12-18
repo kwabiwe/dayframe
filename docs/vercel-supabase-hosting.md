@@ -1,5 +1,7 @@
 # Vercel And Supabase Hosting
 
+Before a production-bound push, promotion, scheduler or integration rollout, run the applicable independent [hosting efficiency gate](../.codex/reference/performance.md#hosting-efficiency-gate) on Staging. Verify actual usage afterwards.
+
 Dayframe uses separate hosted lanes:
 
 - production: `https://dayframe-web.vercel.app` with production Supabase in

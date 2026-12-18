@@ -129,6 +129,7 @@ When preparing a TestFlight release, use the following checks and upload steps:
 
 1. Create a detached git worktree pinned to the release SHA (`git worktree add --detach <path> <sha>`) and build the staging app and the release archive there, never in the shared main checkout: the shared checkout moved mid-archive once (TestFlight 134).
 2. Take the release-gate performance reading (`.codex/reference/performance.md`): 5 minutes of Today in front with a block running on a Staging build of the exact release commit, on the physical iPhone. Take it on a fresh launch of that build (force-quit, then launch), after the warm-up window: on 29 Oct 2026 a TestFlight 134 process that had been used for a while read +4.43 MiB a minute, a false fail, and a clean relaunch passed. Record it below against the baseline; a reading over budget stops the release unless the owner accepts it.
+   Complete the [hosting gate](performance.md#hosting-efficiency-gate) on the same candidate. Set `DAYFRAME_HOSTING_EVIDENCE` and keep the one-line result here. Recheck before upload if source or evidence changes.
 3. Run `npm run testflight:preflight`.
 4. Temporarily increment the iOS build number for release.
 5. Archive with full Xcode from the pinned worktree.

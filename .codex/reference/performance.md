@@ -81,6 +81,31 @@ Network reads (request-storm fix, 30 Oct 2026): a view that loads history as it 
 
 Before every TestFlight upload, take the 5-minute Today reading (foreground method above) on a Staging build of the exact release commit. Record it, with its baseline, in `.codex/reference/release-and-testflight.md`. After the TestFlight build is installed, repeat it on production data when the owner can leave the phone untouched. A reading over budget stops the release unless the owner accepts it.
 
+## Hosting efficiency gate
+
+Required before **every** TestFlight upload, independent backend rollout, job (including Mac) or integration activation. Use the same pinned source and release record. No second approval, billing wait, background monitor or production probe. Check before pushing if a push can deploy. Existing device, security, staging and owner gates still apply.
+
+1. Use a clean pinned checkout and an isolated Ready Preview with Staging auth/database. Enable `DAYFRAME_MEASURE_HOSTING=1` **only on that measurement Preview**. Verify deployment source, signed Staging identity/build and API destination against the release record. No unrelated clients or cron traffic. Restore the same disposable representative fixture before each pass (same history, activity mix, saved places, queued events, device, network, warm state). Use a stable fixture version/hash in `dataset` and a versioned action sequence in `workload`. Never put user data, SQL, credentials or raw logs in evidence.
+2. In the existing ignored QA directory use the commands below. Use the existing tests/smoke actions once in the printed UTC windows. TestFlight covers fresh launch, untouched Today, timer start/edit/stop, Calendar history, Reports, background/return, offline queue/reconnect, Health delivery, saved-place sync and Watch delivery. Include a representative automatic entry. Reuse the existing warmed physical iPhone measurement (concatenate warm-up and gate outputs for the same process, confirm Today stayed foreground). The five idle minutes can overlap that check when aligned. For backend use idle plus the affected scenarios, replacing launch when appropriate. Jobs/integrations exercise both idle and due/active paths with sandbox recipients. Test no-work, duplicate, failure/backoff and cancellation. Count local probes separately. An idle trigger must run and make **zero** outbound calls.
+3. Check loaded Mac jobs and recent calls with `inventory`. Check hosted schedules against intended jobs in both lanes (Supabase `cron.job` names, cadence, enabled state and recent `cron.job_run_details` status only, Vercel schedules and integration owners). Include other machines and generic launch labels where relevant. Flag duplicate, abandoned, misdirected or repeatedly failing jobs. An unloaded plist alone is harmless. Set `inventory` to `clear` only after verification. Use `checked:true` for passed matching tests and verified identities, `foreground:true` only for an uninterrupted physical reading. Fill the template's null counters/flags from existing tests or observed caller activity. Include client retries even when they never reach Vercel, external sends, detected loops and actual trigger execution. For job and integration windows include local query cycles and response bytes outside Vercel. Use `noDatabase:true` only for a verified DB-free scenario. Missing evidence stays unknown.
+4. Capture a known-good run once with the same instrumentation, set `knownGood:true` on that verified baseline only. Reuse until fixture/workload changes. Never ratchet it forward automatically. Run from repo root with an absolute ignored directory in `QA`, the authenticated Vercel CLI on PATH or `DAYFRAME_VERCEL_CLI` set to its path, and a whole UTC minute for `START`.
+
+```sh
+hostcheck() { node scripts/perf/hosting-cli.mjs "$@"; }
+hostcheck inventory
+hostcheck template testflight "$START" > "$QA/run.json" # or backend, job, integration
+hostcheck plan "$QA/run.json"
+# Run the matched actions and complete the counters above.
+hostcheck collect "$QA/run.json" "$QA/warmed.log" > "$QA/candidate.json" # omit log outside TestFlight
+hostcheck pair "$QA/baseline.json" "$QA/candidate.json" > "$QA/comparison.json" # optional third file for a repeat
+export DAYFRAME_HOSTING_EVIDENCE="$QA/comparison.json"
+npm run testflight:preflight # or hostcheck backend|job|integration "$DAYFRAME_HOSTING_EVIDENCE"
+```
+
+Only PASS proceeds. Keep its one line in the existing release record. Below 10% passes beyond the noise floors. Investigate 10-20% and unconfirmed larger increases, repeat the matched sample to rule out noise. Confirmed material increases over 20%, hard caps or runaway loops block. Stop loops immediately at observation. Missing/truncated evidence is UNKNOWN. Initial absolute scenario caps and floors live in `scripts/perf/hosting.mjs` (50 ms CPU, 8 KiB returned, two query cycles, one request/poll, no retry/send allowance for noise). Calibrate against actual stable runs, never raise limits to clear a candidate.
+
+Vercel Observability CPU and function invocations are deployment-filtered by route. Poll counts cover timer-state and integration current reads. PG response frames per ReadyForQuery estimate database traffic, excluding connection setup, TLS, non-PG services and work outside the pool. Neither metric replaces billing. Check coverage before accepting counters. After deployment or installation verify actual route changes, job failures, billed usage and Supabase production uncached egress for comparable complete UTC days, allowing for lag. Use `hostcheck actual <start-ISO> <end-ISO>` for the 24-hour Vercel reading and the existing Dayframe daily hosting alerts for the rest. Keep alerts strictly above 6 Active CPU minutes or 130 MB production uncached per day, existing sustained database CPU warning unchanged. Monthly goals are below 3 hours and 4 GB. Follow up in the same record.
+
 ## Performance evidence
 
 For a change affecting the paths listed above, keep a brief record of the applicable checks:

@@ -96,6 +96,7 @@ npm run export:workspace -- ./dayframe-backup.json
 - Treat health and precise location data as sensitive. Avoid logging raw payloads, do not send them to analytics, and preserve export/delete paths.
 - Do not add legacy third-party timer-brand wording, imports, scripts, docs, env vars, or hidden integration hooks. Dayframe stands on its own.
 - Any user-facing feature with navigation, presentation, gestures, layout changes, feedback, Undo, or other visible movement must follow `.codex/reference/motion.md`. Motion is part of the feature contract, not optional polish.
+- Apply the hosting efficiency gate in `.codex/reference/performance.md` before every TestFlight upload, backend release, scheduler (including Mac) or automated integration change. Use the matching scope before a push that can deploy. Verify actual usage after deployment/installation. Keep the existing alert-only monitor.
 - Anything that runs often (clocks and per-second state, looping animation, background capture, per-sample or per-pass storage work, sync and recovery passes, bootstrap or network frequency) must stay within `.codex/reference/performance.md`'s budgets: Today in front ≤ 10 % of a core on the iPhone 17, background near idle, memory slope ≤ 2 MB per minute, no per-frame Reanimated commits for looping motion, no unbounded journal reads. Record affected budgets and evidence for performance-sensitive changes, and take the release-gate reading before every TestFlight upload.
 
 ## Web Patterns

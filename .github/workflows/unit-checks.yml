@@ -30,6 +30,8 @@ jobs:
       # the later steps do. `npm run lint` below runs it again as part of the lint chain.
       - name: Documentation alignment
         run: node scripts/check-docs-alignment.mjs
+      - name: Hosting release guardrails
+        run: node --test scripts/perf/hosting.test.mjs
       - run: npm ci
         if: ${{ !cancelled() }}
       - name: Typecheck (mobile, web, shared)

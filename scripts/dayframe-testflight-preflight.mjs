@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { gate } from "./perf/hosting-cli.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -145,6 +146,13 @@ function findProvisioningProfiles() {
 }
 
 console.log("Dayframe TestFlight preflight");
+try {
+  const evidence = process.env.DAYFRAME_HOSTING_EVIDENCE;
+  if (!evidence) throw new Error("Set DAYFRAME_HOSTING_EVIDENCE per .codex/reference/performance.md");
+  pass(gate("testflight", evidence));
+} catch (error) {
+  fail("Hosting efficiency", error.code || error.status !== undefined || error instanceof SyntaxError || error instanceof TypeError ? "UNKNOWN: unavailable evidence or provider" : error.message);
+}
 console.log(`Bundle: ${bundleId}`);
 console.log(`Team:   ${teamId}`);
 console.log("");
