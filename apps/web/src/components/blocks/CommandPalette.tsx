@@ -52,7 +52,12 @@ export function CommandPalette({
         const response = await clientFetch(`/api/search?q=${encodeURIComponent(term)}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error(`Search failed: ${response.status}`);
         const payload = (await response.json()) as { results: GlobalSearchResult[] };
-        setSearch({ query: term, status: "ready", results: payload.results.map(searchResultCommand) });
+        const results = payload.results.map(searchResultCommand);
+        if (payload.results[0]?.kind === "place" && results.some(item => item.history?.visitPlace)) {
+          results[0].group = "Saved place";
+          results[0].detail = undefined;
+        }
+        setSearch({ query: term, status: "ready", results });
       } catch {
         if (!controller.signal.aborted) setSearch({ query: term, status: "error", results: [] });
       }
@@ -211,6 +216,7 @@ function HistoryResult({ command, history, clock }: {
         <span className="df-palette-text">
           <b>{command.label}</b>
           <span className="df-history-meta">
+            {history.visitPlace && history.visitPlace !== command.label && <span>{history.visitPlace}</span>}
             {categoryName && <span>{categoryName}</span>}
             {tagNames.map(tag => <span className="df-history-tag" key={tag}>#{tag}</span>)}
           </span>

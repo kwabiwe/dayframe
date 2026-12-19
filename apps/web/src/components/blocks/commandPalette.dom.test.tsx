@@ -105,6 +105,32 @@ describe("CommandPalette", () => {
     expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ group: "Start again" }));
   });
 
+  it("puts the saved place above keyboard-selectable visits without duplicating Place", async () => {
+    vi.useFakeTimers();
+    const place = { id: "place:p", kind: "place", label: "QA Gym", detail: "Place", placeId: "p" };
+    mocks.clientFetch.mockResolvedValue(new Response(JSON.stringify({ results: [
+      place,
+      { id: "entry:1", kind: "entry", label: "Workout", visitPlace: "QA Gym", entryId: "1",
+        categoryName: "Fitness", tagNames: ["cardio"], occurredAt: "2026-12-17T10:00:00",
+        stoppedAt: "2026-12-17T11:00:00", durationSeconds: 3600 },
+      { ...place, id: "place:q", placeId: "q", label: "QA Park" }
+    ] })));
+    const { input, onRun } = renderPalette();
+    fireEvent.change(input, { target: { value: "qa" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const rows = screen.getAllByRole("option");
+    expect(rows[0].textContent).toBe("QA Gym");
+    expect(rows[1].textContent).toContain("Workout");
+    expect(rows[1].textContent).toContain("#cardio");
+    expect(screen.queryByText("Place · Place")).toBeNull();
+    expect(screen.getByRole("group", { name: "Previous visits" })).toBeTruthy();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRun).toHaveBeenCalledWith(expect.objectContaining({
+      action: { kind: "navigate", href: "/timeline?date=2026-12-17&scope=day&view=list&entry=1" }
+    }));
+  });
+
   it("keeps tagged and untagged history compact and keyboard-selectable", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 11, 18, 15));

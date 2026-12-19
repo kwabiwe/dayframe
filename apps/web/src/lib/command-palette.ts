@@ -9,7 +9,7 @@ import type { TimerDraft } from "./timer-runtime";
 // switch theme, open the shortcuts, and — once two characters are typed — past work from
 // /api/search (Start again, entries, places, tags, things to check).
 
-export type PaletteGroup = "Start" | "Go to" | "Add" | "Settings" | "Start again" | "Found";
+export type PaletteGroup = "Start" | "Go to" | "Add" | "Settings" | "Saved place" | "Previous visits" | "Start again" | "Found";
 
 export type PaletteAction =
   | { kind: "start"; draft: TimerDraft }
@@ -26,6 +26,7 @@ export type PaletteCommand = {
   glyph: DayframeGlyph;
   hint?: string;
   history?: Pick<GlobalSearchResult, "categoryName" | "categoryColor" | "tagNames" | "durationSeconds"> & {
+    visitPlace?: string | null;
     start: Date;
     stop: Date | null;
   };
@@ -35,7 +36,7 @@ export type PaletteCommand = {
 
 export type PaletteActivity = { id: string; name: string; color: string | null; icon?: string | null; isPinned: boolean };
 
-const GROUP_ORDER: PaletteGroup[] = ["Start", "Go to", "Add", "Settings", "Start again", "Found"];
+const GROUP_ORDER: PaletteGroup[] = ["Start", "Go to", "Add", "Settings", "Saved place", "Previous visits", "Start again", "Found"];
 
 export function basePaletteCommands({ activities, theme }: {
   activities: readonly PaletteActivity[];
@@ -142,11 +143,13 @@ export function searchResultCommand(result: GlobalSearchResult): PaletteCommand 
   };
   return {
     id: `found:${result.id}`,
-    group: "Found",
+    group: result.visitPlace ? "Previous visits" : "Found",
     label: result.label,
-    detail: [kindLabel[result.kind], result.detail || (occurredAt ? occurredAt.toLocaleDateString() : "")].filter(Boolean).join(" · "),
+    detail: result.kind === "place" && (!result.detail || result.detail === "Place" || result.detail === result.label)
+      ? "Saved place" : [kindLabel[result.kind], result.detail || (occurredAt ? occurredAt.toLocaleDateString() : "")].filter(Boolean).join(" · "),
     glyph: glyphByKind[result.kind],
     history: result.kind === "entry" && occurredAt && date ? {
+      visitPlace: result.visitPlace,
       start: occurredAt,
       stop: result.stoppedAt ? new Date(result.stoppedAt) : null,
       categoryName: result.categoryName,

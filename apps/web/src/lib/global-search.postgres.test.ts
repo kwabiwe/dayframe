@@ -76,6 +76,18 @@ describe.skipIf(!databaseUrl)("global search on disposable PostgreSQL", () => {
       const plain = (await searchDayframe("quarterly memo", session)).filter(r => r.kind === "entry");
       expect(plain).toHaveLength(3);
       expect(plain[0].tagNames).toEqual([]);
+
+      // A long list of matching saved places must not crowd visits out of the bounded response.
+      await database.query("insert into places(workspace_id,name) select $1,'QA Place ' || i from generate_series(1,25) i", [workspaceId]);
+      await database.query("update time_entries set place_id = (select id from places where workspace_id=$1 and name='QA Place 25') where workspace_id=$1", [workspaceId]);
+      const visits = await searchDayframe("qa", session, 4);
+      expect(visits.map(row => row.kind)).toEqual(["place", "entry", "entry", "entry"]);
+      expect(visits[0].label).toBe("QA Place 25");
+      expect(visits.slice(1).every(row => row.visitPlace === "QA Place 25")).toBe(true);
+      expect(visits[1].label).toBe("Quarterly memo #ios");
+      expect(await searchDayframe("QA Place 25 #ios", session)).toHaveLength(2);
+      expect((await searchDayframe("qa", { ...session, userId: randomUUID() })).every(r => r.kind === "place")).toBe(true);
+      expect(await searchDayframe("qa", { ...session, workspaceId: randomUUID() })).toEqual([]);
     } finally {
       await database.query("rollback");
       await database.end();

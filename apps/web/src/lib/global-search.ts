@@ -14,6 +14,7 @@ export type GlobalSearchResult = {
   categoryName: string | null;
   categoryColor: string | null;
   placeId: string | null;
+  visitPlace?: string | null;
   description: string | null;
   tagNames: string[];
   startedAt: string | null;
@@ -41,7 +42,7 @@ export async function searchDayframe(
   if (hashtags.size > 8) return [];
 
   const result = await query<SearchRow>(
-    `with recent_matches as (
+    `with block_matches as (
        select te.id,
               te.description,
               te.started_at,
@@ -51,6 +52,10 @@ export async function searchDayframe(
               cat.color as category_color,
               pl.id as place_id,
               coalesce(${placeDisplayNameSql("pl")}, te.place_label) as place_name,
+              case when $3 <> '' and te.stopped_at is not null and (
+                coalesce(${placeDisplayNameSql("pl")}, te.place_label) ilike '%' || $3 || '%'
+                or pl.name ilike '%' || $3 || '%'
+              ) then coalesce(${placeDisplayNameSql("pl")}, te.place_label) end as visit_place,
               te.place_label,
               te.workspace_id,
               greatest(0, extract(epoch from (coalesce(te.stopped_at, now()) - te.started_at)))::int as duration_seconds
@@ -59,6 +64,7 @@ export async function searchDayframe(
        left join places pl on pl.id = te.place_id and pl.workspace_id = te.workspace_id
        where te.workspace_id = $1
          and te.user_id = $2
+         and te.review_status <> 'ignored'
          and not exists (
            select 1 from unnest($6::text[]) requested(name)
            where not exists (
@@ -83,7 +89,10 @@ export async function searchDayframe(
                and matched_tag.name ilike '%' || $3 || '%'
            )
          )
-       order by te.started_at desc, te.id
+     ),
+     recent_matches as (
+       select * from block_matches
+       order by (visit_place is not null) desc, started_at desc, id
        limit $4
      ),
      matching_entries as (
@@ -111,8 +120,8 @@ export async function searchDayframe(
               me.started_at,
               me.stopped_at,
               me.duration_seconds,
-              -- One rank for all history so an older exact title cannot outrank a newer match.
-              69 as rank
+              -- Reserve history before the global limit even when many saved names match.
+              case when me.visit_place is not null then 120 else 69 end as rank
        from matching_entries me
        union all
        select 'activity:' || latest.id::text,
@@ -159,10 +168,13 @@ export async function searchDayframe(
        from categories c
        where cardinality($6::text[]) = 0 and c.workspace_id = $1 and c.is_archived = false and c.name ilike '%' || $3 || '%'
        union all
-       select 'place:' || p.id::text, 'place', ${placeDisplayNameSql("p")}, case when p.role is null then 'Place' else p.name end, null, null,
+       select 'place:' || p.id::text, 'place', ${placeDisplayNameSql("p")}, case when p.role is null then '' else p.name end, null, null,
               p.default_category_id, c.name, c.color, p.id, p.default_activity_description,
               array[]::text[], null, null, null,
-              case when lower(${placeDisplayNameSql("p")}) = lower($3) or lower(p.name) = lower($3) then 110
+              case when p.id = (select place_id from recent_matches
+                                where visit_place is not null and place_id is not null
+                                order by started_at desc, id limit 1) then 130
+                   when lower(${placeDisplayNameSql("p")}) = lower($3) or lower(p.name) = lower($3) then 110
                    when ${placeDisplayNameSql("p")} ilike $3 || '%' or p.name ilike $3 || '%' then 90 else 60 end
        from places p
        left join categories c on c.id = p.default_category_id and c.workspace_id = p.workspace_id
@@ -188,6 +200,7 @@ export async function searchDayframe(
          and r.title ilike '%' || $3 || '%'
      )
      select id, kind, label, detail,
+            case when kind = 'entry' then (select rm.visit_place from recent_matches rm where rm.id = entry_id) end as "visitPlace",
             occurred_at as "occurredAt", entry_id as "entryId",
             category_id as "categoryId", category_name as "categoryName",
             category_color as "categoryColor", place_id as "placeId",
