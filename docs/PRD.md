@@ -1,6 +1,6 @@
 # tocblocs Product Requirements Document
 
-Staging uses **tocblocs**. Existing Dayframe releases, infrastructure names, app IDs and stored data keep their original identity. See [launch preparation](tocblocs-launch.md).
+Production, Staging and the private TestFlight app use **tocblocs**. Existing app identifiers and service names preserve account and sync continuity. See [launch preparation](tocblocs-launch.md).
 
 ## 1. Executive Summary
 

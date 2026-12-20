@@ -1,6 +1,6 @@
 # tocblocs
 
-Staging uses **tocblocs**. Existing Dayframe releases, infrastructure names, app IDs and stored data keep their original identity. See [launch preparation](docs/tocblocs-launch.md).
+Production, Staging and the private TestFlight app use **tocblocs**. Existing app identifiers and service names preserve account and sync continuity. See [launch preparation](docs/tocblocs-launch.md).
 
 tocblocs is a personal time-intelligence app with a Next.js web interface and an Expo iOS app. It combines fast manual tracking with privacy-conscious HealthKit, location, Shortcuts/App Intent, and offline capture.
 

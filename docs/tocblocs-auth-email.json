@@ -1,0 +1,14 @@
+{
+  "mailer_subjects_confirmation": "Confirm your email for tocblocs",
+  "mailer_templates_confirmation_content": "<h2>Confirm your email for tocblocs</h2><p>Confirm this address to finish setting up your tocblocs account.</p><p><a href=\"{{ .ConfirmationURL }}\">Confirm email</a></p><p>If you weren’t expecting this email, you can ignore it.</p>",
+  "mailer_subjects_invite": "Your invitation to tocblocs",
+  "mailer_templates_invite_content": "<h2>Your invitation to tocblocs</h2><p>You have been invited to use tocblocs. Open your invitation to get started.</p><p><a href=\"{{ .ConfirmationURL }}\">Accept invitation</a></p><p>If you weren’t expecting this email, you can ignore it.</p>",
+  "mailer_subjects_magic_link": "Your tocblocs sign-in link",
+  "mailer_templates_magic_link_content": "<h2>Your tocblocs sign-in link</h2><p>Use this link to sign in to tocblocs.</p><p><a href=\"{{ .ConfirmationURL }}\">Sign in to tocblocs</a></p><p>If you weren’t expecting this email, you can ignore it.</p>",
+  "mailer_subjects_email_change": "Confirm your tocblocs email change",
+  "mailer_templates_email_change_content": "<h2>Confirm your tocblocs email change</h2><p>You requested a change to {{ .NewEmail }} for your tocblocs account.</p><p><a href=\"{{ .ConfirmationURL }}\">Confirm email change</a></p><p>If you weren’t expecting this email, you can ignore it.</p>",
+  "mailer_subjects_recovery": "Reset your tocblocs password",
+  "mailer_templates_recovery_content": "<h2>Reset your tocblocs password</h2><p>Use this link to choose a new password for your tocblocs account.</p><p><a href=\"{{ .ConfirmationURL }}\">Choose a new password</a></p><p>If you weren’t expecting this email, you can ignore it.</p>",
+  "mailer_subjects_reauthentication": "Your tocblocs verification code",
+  "mailer_templates_reauthentication_content": "<h2>Confirm it’s you</h2><p>Enter this code in tocblocs to continue.</p><p><strong>{{ .Token }}</strong></p><p>Only enter this code if you requested it.</p>"
+}

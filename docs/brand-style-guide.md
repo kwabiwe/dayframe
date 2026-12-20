@@ -1,6 +1,6 @@
 # tocblocs Brand and Style Guide
 
-Staging uses **tocblocs**. Existing Dayframe releases, infrastructure names, app IDs and stored data keep their original identity. See [launch preparation](tocblocs-launch.md).
+Production, Staging and the private TestFlight app use **tocblocs**. Existing app identifiers and service names preserve account and sync continuity. See [launch preparation](tocblocs-launch.md).
 
 This guide defines the Midnight Core visual system for Dayframe across web and iOS, and the approved Dayframe Blocks direction that surfaces adopt as they are redesigned. It governs brand artwork, semantic colour, typography, spacing, component states, charts, motion and accessibility. Product behaviour remains defined by `docs/PRD.md`.
 
