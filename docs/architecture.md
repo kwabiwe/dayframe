@@ -1,4 +1,6 @@
-# Dayframe Architecture
+# tocblocs Architecture
+
+Staging uses **tocblocs**. Existing Dayframe releases, infrastructure names, app IDs and stored data keep their original identity. See [launch preparation](tocblocs-launch.md).
 
 This is the canonical description of Dayframe's runtime boundaries and data ownership. Product outcomes belong in `docs/PRD.md`; delivery status belongs in `docs/feature-fix-tracker.md`; feature-specific implementation detail belongs in `.codex/reference/` and dated investigations.
 

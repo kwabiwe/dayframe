@@ -1,8 +1,10 @@
-# Dayframe Product Requirements Document
+# tocblocs Product Requirements Document
+
+Staging uses **tocblocs**. Existing Dayframe releases, infrastructure names, app IDs and stored data keep their original identity. See [launch preparation](tocblocs-launch.md).
 
 ## 1. Executive Summary
 
-Dayframe is a personal time-intelligence product that combines manual task tracking with privacy-conscious automatic activity capture. It has two interfaces: an iOS mobile app that can read location and HealthKit signals, and a web app for timer control, review, reporting, category management, and longer-form analysis.
+tocblocs is a personal time-intelligence product that combines manual task tracking with privacy-conscious automatic activity capture. It has two interfaces: an iOS mobile app that can read location and HealthKit signals, and a web app for timer control, review, reporting, category management, and longer-form analysis.
 
 The core value proposition is to reduce manual time-tracking friction without losing user trust. Dayframe should capture manual timer actions, trusted-place automation, HealthKit sleep/workout summaries, and mobile offline activity signals, then sync them into a clear web/mobile timeline. Ambiguous or low-confidence signals should be reviewable instead of silently becoming incorrect time entries.
 

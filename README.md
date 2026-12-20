@@ -1,6 +1,8 @@
-# Dayframe
+# tocblocs
 
-Dayframe is a personal time-intelligence app with a Next.js web interface and an Expo iOS app. It combines fast manual tracking with privacy-conscious HealthKit, location, Shortcuts/App Intent, and offline capture.
+Staging uses **tocblocs**. Existing Dayframe releases, infrastructure names, app IDs and stored data keep their original identity. See [launch preparation](docs/tocblocs-launch.md).
+
+tocblocs is a personal time-intelligence app with a Next.js web interface and an Expo iOS app. It combines fast manual tracking with privacy-conscious HealthKit, location, Shortcuts/App Intent, and offline capture.
 
 The core invariant is event-first tracking: newly captured signals become `activity_events` before they derive `time_entries`. Explicit actions and separately approved high-confidence automation may create entries immediately; ambiguous signals become `review_items`.
 

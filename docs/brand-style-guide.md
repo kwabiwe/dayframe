@@ -1,4 +1,6 @@
-# Dayframe Brand and Style Guide
+# tocblocs Brand and Style Guide
+
+Staging uses **tocblocs**. Existing Dayframe releases, infrastructure names, app IDs and stored data keep their original identity. See [launch preparation](tocblocs-launch.md).
 
 This guide defines the Midnight Core visual system for Dayframe across web and iOS, and the approved Dayframe Blocks direction that surfaces adopt as they are redesigned. It governs brand artwork, semantic colour, typography, spacing, component states, charts, motion and accessibility. Product behaviour remains defined by `docs/PRD.md`.
 
@@ -58,7 +60,7 @@ The light and dark wordmarks differ from the canonical wordmark only in the sing
 - **Horizontal lock-up:** place the symbol to the left of the wordmark, vertically centred, with an 8–12 unit gap from the spacing scale. This is the default for headers, authentication and public navigation.
 - **Compact lock-up:** stack the symbol over the wordmark with an 8-unit gap when a narrow but taller brand area is available. Do not create a new combined asset.
 
-Keep symbol and wordmark as separate component elements. Preserve the symbol’s square aspect ratio and the wordmark’s `1091:243` aspect ratio. Scale proportionally; never stretch either axis.
+Keep symbol and wordmark as separate component elements. Preserve the symbol’s square aspect ratio and the wordmark’s `1070:250` aspect ratio. Scale proportionally; never stretch either axis.
 
 ### Clear space and minimum size
 
