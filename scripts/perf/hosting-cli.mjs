@@ -306,9 +306,11 @@ function collect(path, log) {
   return run;
 }
 
+const schedulerGroupLimit = 500;
+
 // A single on-demand audit, never a second scheduled monitor.
 export function audit(summary, runs = [], since = 0) {
-  requireData(Array.isArray(summary) && summary.length > 0 && summary.length < 100, "scheduler coverage");
+  requireData(Array.isArray(summary) && summary.length > 0 && summary.length < schedulerGroupLimit, "scheduler coverage");
   const suspicious = [];
   for (const {
     route,
@@ -355,7 +357,7 @@ function recentJobs(runs = []) {
       "--group-by",
       "deploymentId",
       "--limit",
-      "100",
+      String(schedulerGroupLimit),
     ),
   );
   return audit(report.summary, runs, Date.parse(report.query.startTime));

@@ -225,3 +225,15 @@ test("verify Preview source, readiness and environment before collecting", () =>
   assert.throws(() => previewRevision({ ...info, ready: Date.parse(run.start) + 1 }, run));
   assert.throws(() => previewRevision(info, { ...run, scope: "backend", sha: "c".repeat(40) }));
 });
+
+test("scheduler audit checks groups beyond 100 and rejects a saturated result", () => {
+  const normal = { route: "/api/bootstrap" };
+  const unexpected = {
+    route: "/api/cron/unexpected",
+    environment: "preview",
+    httpStatus: "200",
+    vercel_function_invocation_count_count: 1,
+  };
+  assert.equal(audit([...Array(102).fill(normal), unexpected]).length, 1);
+  assert.throws(() => audit(Array(500).fill(normal)), /scheduler coverage/);
+});

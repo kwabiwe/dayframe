@@ -4,10 +4,10 @@ import { gate } from "./perf/hosting-cli.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// Check the same candidate worktree as the hosting gate, including when tooling is newer.
+const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 const iosDir = join(repoRoot, "apps/mobile/ios");
 const bundleId = process.env.DAYFRAME_IOS_BUNDLE_ID ?? "com.layereight.dayframe";
 const teamId = process.env.DAYFRAME_APPLE_TEAM_ID ?? "65M773ZG6M";
@@ -152,6 +152,19 @@ try {
   pass(gate("testflight", evidence));
 } catch (error) {
   fail("Hosting efficiency", error.code || error.status !== undefined || error instanceof SyntaxError || error instanceof TypeError ? "UNKNOWN: unavailable evidence or provider" : error.message);
+}
+// Check the clean commit first. CocoaPods embeds absolute worktree paths in
+// three React Native podspec checksums. Require an exact sandbox match below.
+if (!issues.length && process.argv.includes("--install-pods")) {
+  execFileSync("pod", ["install"], {
+    cwd: iosDir, stdio: "inherit", env: { ...process.env, LANG: "en_US.UTF-8" },
+  });
+  const lock = "apps/mobile/ios/Podfile.lock";
+  const before = execFileSync("git", ["show", "HEAD:" + lock], { cwd: repoRoot, encoding: "utf8" });
+  const normalized = (text) => text.replace(/^  (hermes-engine|React-Core-prebuilt|ReactNativeDependencies): [a-f0-9]{40}$/gm, "  $1:");
+  if (normalized(before) !== normalized(readFileSync(join(repoRoot, lock), "utf8"))) {
+    fail("Unexpected CocoaPods dependency changes", "Review Podfile.lock before archiving.");
+  }
 }
 console.log(`Bundle: ${bundleId}`);
 console.log(`Team:   ${teamId}`);
