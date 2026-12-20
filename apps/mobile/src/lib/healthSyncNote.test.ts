@@ -24,8 +24,8 @@ const connected = { connected: true };
 describe("healthSyncNote", () => {
   it("says synced only when the Health lanes completed", () => {
     expect(healthSyncNote(result({}, {}), connected)).toBe("Synced just now.");
-    expect(healthSyncNote(result({ outcome: "transport_failure" }, {}), connected)).toMatch(/^Couldn't reach Dayframe/);
-    expect(healthSyncNote(result({}, { outcome: "server_busy" }), connected)).toMatch(/^Couldn't reach Dayframe/);
+    expect(healthSyncNote(result({ outcome: "transport_failure" }, {}), connected)).toMatch(/^Couldn't reach tocblocs/);
+    expect(healthSyncNote(result({}, { outcome: "server_busy" }), connected)).toMatch(/^Couldn't reach tocblocs/);
     expect(healthSyncNote(result({ outcome: "needs_attention" }, {}), connected)).toMatch(/needs attention/);
     expect(healthSyncNote(result({}, { outcome: "cancelled" }), connected)).toBe("Sync didn't finish. tocblocs keeps trying on its own.");
     expect(healthSyncNote(result({ outcome: "partial" }, {}), connected)).toBe("Sync didn't finish. tocblocs keeps trying on its own.");

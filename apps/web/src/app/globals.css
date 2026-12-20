@@ -8790,7 +8790,7 @@ dialog.ui-dialog.df-palette {
 .df-history-date span + span {
   color: color-mix(in srgb, var(--text-primary) 45%, var(--text-secondary));
   font-size: 12px;
-  font-weight: normal;
+  font-weight: var(--fw-regular);
 }
 
 .df-history strong {
