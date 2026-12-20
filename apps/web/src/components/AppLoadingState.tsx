@@ -2,7 +2,7 @@ import { DayframeBrand } from "@/components/brand/DayframeBrand";
 
 export function AppLoadingState({
   embedded = false,
-  message = "Loading Dayframe…"
+  message = "Loading tocblocs…"
 }: {
   embedded?: boolean;
   message?: string;

@@ -1,10 +1,11 @@
+import { EXPORT_PREFIX } from "@dayframe/shared";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import pg from "pg";
 
 const workspaceId = process.env.DAYFRAME_DEV_WORKSPACE_ID ?? "00000000-0000-4000-8000-000000000010";
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://dayframe:dayframe@localhost:54322/dayframe";
-const outputPath = resolve(process.argv[2] ?? `dayframe-backup-${new Date().toISOString().slice(0, 10)}.json`);
+const outputPath = resolve(process.argv[2] ?? `${EXPORT_PREFIX}-backup-${new Date().toISOString().slice(0, 10)}.json`);
 
 const pool = new pg.Pool({ connectionString: databaseUrl });
 
@@ -52,7 +53,7 @@ async function main() {
 
   await mkdir(dirname(outputPath), { recursive: true });
   await writeFile(outputPath, `${JSON.stringify(exportData, null, 2)}\n`);
-  console.log(`Wrote Dayframe workspace backup to ${outputPath}`);
+  console.log(`Wrote tocblocs workspace backup to ${outputPath}`);
 }
 
 main()

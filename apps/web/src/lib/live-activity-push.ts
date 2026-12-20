@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@dayframe/shared";
 import crypto from "node:crypto";
 import http2 from "node:http2";
 import { paletteColorFor } from "@dayframe/shared";
@@ -649,7 +650,7 @@ export function prepareForgottenTimerAlert(input: {
     "content-type": "application/json"
   }, JSON.stringify({
     aps: {
-      alert: { title: "Dayframe", body: "A block has been running for eight hours." },
+      alert: { title: PRODUCT_NAME, body: "A block has been running for eight hours." },
       sound: "default"
     },
     kind: "forgotten-timer",

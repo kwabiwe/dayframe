@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     // Busy (the owner lock, a timeout). The outcome may be unknown (a commit whose reply was lost), so the
     // app sends the same request again with the same clientCorrectionId, which answers it either way (step 12).
     if (isLockNotAvailableError(error) || isStatementTimeoutError(error) || error instanceof SyncOperationError) {
-      return NextResponse.json({ error: "Dayframe is busy. Try again in a moment.", code: "timeline_busy", retryAfterMs: 5_000 },
+      return NextResponse.json({ error: "tocblocs is busy. Try again in a moment.", code: "timeline_busy", retryAfterMs: 5_000 },
         { status: 503, headers: { "Retry-After": "5" } });
     }
     throw error;

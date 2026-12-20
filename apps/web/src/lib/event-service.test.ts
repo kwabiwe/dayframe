@@ -80,7 +80,7 @@ describe("category persistence", () => {
     });
   });
 
-  it("creates an unpinned category with an automatic Dayframe colour after a scoped duplicate check", async () => {
+  it("creates an unpinned category with an automatic tocblocs colour after a scoped duplicate check", async () => {
     const client = {
       query: vi.fn(async (statement: string, values?: unknown[]) => {
         if (statement.includes("from categories")) return { rows: [] };

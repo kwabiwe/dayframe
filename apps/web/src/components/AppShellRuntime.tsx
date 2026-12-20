@@ -1120,7 +1120,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         if (!sameOwner()) throw new Error(changedOwner);
         if (!receipt) {
           deliveryUnconfirmed = true;
-          throw new Error("Dayframe couldn’t confirm the new block. Check what’s recording before trying again.");
+          throw new Error("tocblocs couldn’t confirm the new block. Check what’s recording before trying again.");
         }
         if (receipt.error) throw new Error(receipt.error);
         const { serverId } = receipt;
@@ -1265,7 +1265,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         const error = await responseError(response, `Unable to save the block details: ${response.status}`);
         return signal.aborted ? null : { conflict: false, error };
       }, sameOwner);
-      if (!result) throw new Error("Dayframe couldn’t confirm the block details. Check the details and try Stop again.");
+      if (!result) throw new Error("tocblocs couldn’t confirm the block details. Check the details and try Stop again.");
       if (result.error) throw new Error(result.error);
       return result;
     };
@@ -1315,7 +1315,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         if (!sameOwner()) return { ok: false, error: changedOwner } as const;
         if (!receipt) {
           deliveryUnconfirmed = true;
-          throw new Error("Dayframe couldn’t confirm the stop. Check what’s recording before trying again.");
+          throw new Error("tocblocs couldn’t confirm the stop. Check what’s recording before trying again.");
         }
         if (receipt.error) throw new Error(receipt.error);
         if (unconfirmedDetailsRef.current?.entryId === targetId) unconfirmedDetailsRef.current = null;
@@ -1402,7 +1402,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         if (!sameOwner()) return { ok: false, error: changedOwner } as const;
         if (!receipt) {
           deliveryUnconfirmed = true;
-          throw new Error("Dayframe couldn’t confirm the discard. Check what’s recording before trying again.");
+          throw new Error("tocblocs couldn’t confirm the discard. Check what’s recording before trying again.");
         }
         if (receipt.error) throw new Error(receipt.error);
         const current = dataRef.current!;
@@ -2048,7 +2048,7 @@ const DETAILS_CONFLICT_MESSAGE = "This block was changed in another window or de
 const DETAILS_CONFLICT_SWITCH_MESSAGE = "Switched. The block you left was changed in another window or device, so your edit to it was not saved.";
 const DETAILS_CONFLICT_STOP_MESSAGE = "Stopped. This block was changed in another window or device, so it kept those details.";
 const DETAILS_FAILED_MESSAGE = "Block details were not saved. Your previous values were restored.";
-const DETAILS_UNCONFIRMED_MESSAGE = "Dayframe couldn’t confirm the block details. Your edits are still here.";
+const DETAILS_UNCONFIRMED_MESSAGE = "tocblocs couldn’t confirm the block details. Your edits are still here.";
 const DETAILS_FAILED_STOP_MESSAGE = "Stopped. Its latest details could not be saved, so it kept its previous details.";
 /** How long a Stop waits for a save already in flight before it goes ahead and carries the edits itself. */
 export const STOP_WAIT_DEADLINE_MS = 3_000;

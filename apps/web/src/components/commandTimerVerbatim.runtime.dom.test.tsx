@@ -937,7 +937,7 @@ describe("Stop and leaving the page never lose a typed description (stability au
     server.losePatchReplies = 2;
     await user.click(input);
     await user.keyboard("{End} more");
-    await screen.findByText("Dayframe couldn’t confirm the block details. Your edits are still here.", {}, { timeout: 2_000 });
+    await screen.findByText("tocblocs couldn’t confirm the block details. Your edits are still here.", {}, { timeout: 2_000 });
     expect(input.value).toBe("Fix bug more");
     await wait(800);
     expect(server.patches).toHaveLength(2);

@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Dayframe account provisioning failed. Confirm the Supabase database schema is installed, then try logging in again."
+          "tocblocs account provisioning failed. Confirm the Supabase database schema is installed, then try logging in again."
       },
       { status: 500 }
     );

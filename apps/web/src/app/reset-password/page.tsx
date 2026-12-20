@@ -11,7 +11,7 @@ export default function ResetPasswordPage() {
   if (getAuthMode() !== "provider") notFound();
   return (
     <main className="auth-page bg-[var(--background)] px-5 py-10 text-[var(--foreground)]">
-      <Link href="/" className="auth-home-link" aria-label="Dayframe home">
+      <Link href="/" className="auth-home-link" aria-label="tocblocs home">
         <DayframeBrand decorative size="lg" />
       </Link>
       <PasswordResetClient />

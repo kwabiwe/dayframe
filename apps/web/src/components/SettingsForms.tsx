@@ -391,7 +391,7 @@ export function PlacesLocationSettings() {
       <SettingsRow
         glyph="map-pin"
         label="Saved places"
-        detail="Places Dayframe recognises."
+        detail="Places tocblocs recognises."
         action={<Link className="df-rbtn df-rbtn--sm" href="/places">Manage</Link>}
       />
       <TripLoggingSetting />
@@ -588,7 +588,7 @@ export function HelpSettings({ authMode }: { authMode: SettingsAuthMode }) {
         <div className="settings-troubleshooting-copy">
           <p>{securitySummary(authMode)}</p>
           <p>Recent raw location evidence is private and normally deleted after seven days.</p>
-          <p>If Dayframe looks out of date, refresh this page. If that does not help, sign out and sign in again.</p>
+          <p>If tocblocs looks out of date, refresh this page. If that does not help, sign out and sign in again.</p>
         </div>
       </Disclosure>
     </>
@@ -603,13 +603,13 @@ export function SettingsSignOut() {
 function securitySummary(authMode: SettingsAuthMode) {
   switch (authMode) {
     case "local":
-      return "Email and password are managed by this Dayframe server.";
+      return "Email and password are managed by this tocblocs server.";
     case "provider":
-      return "Change the password used to sign in to Dayframe.";
+      return "Change the password used to sign in to tocblocs.";
     case "token":
-      return "This session uses a scoped Dayframe app connection.";
+      return "This session uses a scoped tocblocs app connection.";
     case "dev":
-      return "This local build uses Dayframe’s developer sign-in.";
+      return "This local build uses tocblocs’s developer sign-in.";
   }
 }
 

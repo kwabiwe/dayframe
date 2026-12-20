@@ -57,7 +57,7 @@ export function ReportFiltersPanel({
       <p className="sr-only" role="status">{summary}</p>
       <button aria-haspopup="dialog" className="df-rbtn df-rbtn--sm df-report-filter-button" onClick={() => setOpen(true)} type="button">
         {/* The funnel, as on the iPhone's Filter: the one text button outside primaries that keeps an
-            icon (owner staging feedback I3), drawn from the registry like every Dayframe glyph. */}
+            icon (owner staging feedback I3), drawn from the registry like every tocblocs glyph. */}
         <DayframeIcon glyph="funnel" size={16} />
         Filter{chips.length ? ` · ${chips.length}` : ""}
       </button>

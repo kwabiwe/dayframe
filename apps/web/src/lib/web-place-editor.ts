@@ -55,7 +55,7 @@ export type BrowserLocationSource = {
 
 export function validateWebPlaceForm(input: WebPlaceFormInput): WebPlaceFormValidation {
   const name = input.name.trim();
-  if (!name) return invalid("name", "Name in Dayframe is required.");
+  if (!name) return invalid("name", "Name in tocblocs is required.");
 
   const latitude = requiredCoordinate(input.latitude, -90, 90);
   if (!latitude.ok) return invalid("latitude", latitude.message);

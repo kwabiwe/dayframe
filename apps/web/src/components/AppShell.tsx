@@ -336,7 +336,7 @@ function AppShellContent({ children }: { children: ReactNode }) {
   return (
     <div className={`swiss-app-shell${isTimeline ? " is-timeline" : ""}`}>
       <aside className="df-side">
-        <Link href="/" className="df-brand" aria-label="Dayframe Today">
+        <Link href="/" className="df-brand" aria-label="tocblocs Today">
           <DayframeBrand decorative size="md" />
           {isStaging ? <span className="dayframe-environment-badge">Staging</span> : null}
         </Link>
@@ -368,7 +368,7 @@ function AppShellContent({ children }: { children: ReactNode }) {
       </aside>
 
       <header className="df-mtop">
-        <Link href="/" className="df-brand" aria-label="Dayframe Today">
+        <Link href="/" className="df-brand" aria-label="tocblocs Today">
           <DayframeBrand decorative size="sm" />
           {isStaging ? <span className="dayframe-environment-badge">Staging</span> : null}
         </Link>
@@ -523,7 +523,7 @@ function ProfileWorkspacePopover({
 
 function HelpDialog({ onClose }: { onClose: () => void }) {
   return (
-    <ModalDialog size="compact" description="Use these shortcuts from Dayframe screens when you are not typing in a field." onClose={onClose} title="Keyboard shortcuts">
+    <ModalDialog size="compact" description="Use these shortcuts from tocblocs screens when you are not typing in a field." onClose={onClose} title="Keyboard shortcuts">
       <div className="df-shortcuts">
         {shortcuts.map(([keys, action]) => <div key={keys}><span>{action}</span><kbd>{keys}</kbd></div>)}
       </div>

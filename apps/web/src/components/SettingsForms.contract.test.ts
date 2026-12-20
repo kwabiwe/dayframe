@@ -67,7 +67,7 @@ describe("web Settings contracts", () => {
     expect(profilePopover).not.toContain("createWorkspace");
   });
 
-  it("shows password controls for Dayframe email/password modes and never asks for location in Settings", () => {
+  it("shows password controls for tocblocs email/password modes and never asks for location in Settings", () => {
     expect(settingsFormsSource).toContain('authMode === "local" || authMode === "provider"');
     expect(settingsFormsSource).not.toContain("navigator.geolocation.getCurrentPosition");
     // UIA-312: no text-only rows; the notes live in the section's description.

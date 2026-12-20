@@ -28,7 +28,7 @@ const SECTION_NOTES: Record<PlaceListSectionKey, string> = {
   results: "Saved places whose name matches.",
   frequent: "Most visits in the last 30 days.",
   recent: "By your last visit.",
-  all: "Saved locations Dayframe can recognise."
+  all: "Saved locations tocblocs can recognise."
 };
 
 export function PlacesManager({
@@ -302,7 +302,7 @@ export function PlacesManager({
           <header>
             <div>
               <h2>Your places</h2>
-              <p>Saved locations Dayframe can recognise.</p>
+              <p>Saved locations tocblocs can recognise.</p>
             </div>
             <span>0</span>
           </header>

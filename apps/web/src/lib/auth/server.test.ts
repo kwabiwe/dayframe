@@ -114,7 +114,7 @@ describe("optional page session resolution", () => {
     await expect(resolveOptionalPageSessionUncached()).rejects.toBe(databaseError);
   });
 
-  it("keeps provider page sessions on the Dayframe app-session path", async () => {
+  it("keeps provider page sessions on the tocblocs app-session path", async () => {
     process.env.DAYFRAME_AUTH_MODE = "provider";
     mocks.resolveLocalSession.mockResolvedValue({ ...validSession, authMode: "provider" });
 

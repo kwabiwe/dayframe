@@ -14,7 +14,7 @@ export default function SettingsError({
   return (
     <StatusPage
       action={<button className="df-rbtn df-rbtn--inverse" onClick={retry} type="button">Try again</button>}
-      explanation="Dayframe could not load your settings. Your saved preferences have not changed."
+      explanation="tocblocs could not load your settings. Your saved preferences have not changed."
       title="Settings are unavailable"
     />
   );

@@ -18,7 +18,7 @@ const { PersistentTimerBar } = await import("./PersistentTimerBar");
 const CONTEXTUAL = ["BAU", "Vibe coding", "PCI DSS audit", "Standup", "Email triage", "Code review"]
   .map((description, index) => suggestion(description, { score: 90 - index, useCount: 168 - index * 20 }));
 const CANDIDATES: RecentActivitySuggestionCandidate[] = [
-  { ...suggestion("App testing", { categoryId: "dayframe", categoryName: "Dayframe", score: 30, useCount: 8 }), learningTier: 1 },
+  { ...suggestion("App testing", { categoryId: "dayframe", categoryName: "tocblocs", score: 30, useCount: 8 }), learningTier: 1 },
   ...CONTEXTUAL.map((item) => ({ ...item, learningTier: 1 as const })),
   { ...suggestion("Mapping review", { score: 20, useCount: 4 }), learningTier: 1 }
 ];

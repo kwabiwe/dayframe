@@ -54,7 +54,7 @@ vi.mock("@/lib/event-service", () => ({
     code = "timer_busy";
     status = 503;
 
-    constructor(message = "This timer is busy. Dayframe will retry the Stop shortly.") {
+    constructor(message = "This timer is busy. tocblocs will retry the Stop shortly.") {
       super(message);
       this.name = "TimerMutationBusyError";
     }

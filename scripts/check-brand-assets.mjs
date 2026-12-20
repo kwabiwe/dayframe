@@ -140,4 +140,14 @@ assert(
 const mobileConfig = JSON.parse(await read("apps/mobile/app.json"));
 assert(mobileConfig.expo?.ios?.icon === "./assets/dayframe_app_icon.png", "Expo iOS icon path changed");
 
+// Public names may change independently of installed app and extension identities.
+const product = mobileConfig.expo.name;
+assert(product === "tocblocs" && outlined.includes(`<title id="title">${product}</title>`), "Unexpected public name");
+const project = await read("apps/mobile/ios/Dayframe.xcodeproj/project.pbxproj");
+for (const setting of ["DAYFRAME_DISPLAY_NAME", "INFOPLIST_KEY_CFBundleDisplayName", "DAYFRAME_WATCH_COMPLICATION_NAME"]) {
+  const suffix = setting === "DAYFRAME_WATCH_COMPLICATION_NAME" ? " Timer" : "";
+  const values = [...project.matchAll(new RegExp(`^\\s*${setting} = "?([^";]+)"?;`, "gm"))].map(match => match[1]);
+  assert(values.includes(product + suffix) && values.includes(product + " Staging" + suffix), `Missing ${setting} variant`);
+  assert(values.every(value => [product + suffix, product + " Staging" + suffix].includes(value)), `Unexpected ${setting}`);
+}
 console.log("Brand asset contract OK");

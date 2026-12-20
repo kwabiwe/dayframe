@@ -16388,3 +16388,32 @@ button.timeline-location-hit:focus-visible {
     height: auto;
   }
 }
+
+.public-info {
+  max-width: 68ch;
+  margin: 0 auto;
+  padding: 32px 20px;
+  line-height: 1.55;
+}
+
+.public-info :is(h1, h2, p) {
+  margin: 1em 0 0.5em;
+}
+
+.public-info a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent-text);
+}
+
+.landing-footer {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.landing-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}

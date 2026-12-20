@@ -57,14 +57,14 @@ export function PasswordResetForm() {
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setError(payload.error ?? "Dayframe couldn't change the password. Try again.");
+        setError(payload.error ?? "tocblocs couldn't change the password. Try again.");
         setStatus(response.status === 400 && /expired|used/i.test(payload.error ?? "") ? "invalid" : "ready");
         return;
       }
       setTokens(null);
       setStatus("done");
     } catch {
-      setError("Dayframe couldn't change the password. Check your connection and try again.");
+      setError("tocblocs couldn't change the password. Check your connection and try again.");
       setStatus("ready");
     }
   }
@@ -79,7 +79,7 @@ export function PasswordResetForm() {
             ? "You're signed out everywhere. Log in with your new password, on the web and on your iPhone."
             : status === "invalid"
               ? "This reset link has expired or was already used. Ask for a new one from Log in."
-              : "Choose a new password for your Dayframe account."}
+              : "Choose a new password for your tocblocs account."}
         </p>
       </div>
       {status === "ready" || status === "saving" ? (

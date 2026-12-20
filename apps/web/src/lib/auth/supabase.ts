@@ -1,3 +1,4 @@
+import { DEFAULT_USER_NAME, DEFAULT_WORKSPACE_NAME } from "@dayframe/shared";
 import type pg from "pg";
 import { createClient, isAuthRetryableFetchError, type User as SupabaseUser } from "@supabase/supabase-js";
 import {
@@ -40,8 +41,8 @@ export async function signupSupabaseAccount(
   const email = normalizeEmail(parsed.email);
   assertProviderSignupAllowed(email);
 
-  const name = parsed.name?.trim() || email.split("@")[0] || "Dayframe user";
-  const workspaceName = parsed.workspaceName?.trim() || "My Dayframe";
+  const name = parsed.name?.trim() || email.split("@")[0] || DEFAULT_USER_NAME;
+  const workspaceName = parsed.workspaceName?.trim() || DEFAULT_WORKSPACE_NAME;
   const supabase = createSupabaseAuthClient();
   // Taken before the account's password is set: a reset since then refuses this sign-in too.
   const authenticatedAt = await databaseNow();
@@ -64,7 +65,7 @@ export async function signupSupabaseAccount(
   if (!data.session) {
     return {
       requiresEmailConfirmation: true,
-      message: "Check your email to confirm your Supabase account, then log in to Dayframe.",
+      message: "Check your email to confirm your Supabase account, then log in to tocblocs.",
       user: toPublicUser(account.user),
       workspace: account.workspace
     };
@@ -116,7 +117,7 @@ export async function changeSupabasePassword(
 export async function requestSupabasePasswordReset(email: string, redirectTo: string) {
   const supabase = createSupabaseAuthClient();
   const { error } = await supabase.auth.resetPasswordForEmail(normalizeEmail(email), { redirectTo });
-  if (error) throw new AuthError(error.status === 429 ? "Too many reset emails. Wait a minute, then try again." : "Dayframe couldn't send the reset email. Try again later.", error.status === 429 ? 429 : 502);
+  if (error) throw new AuthError(error.status === 429 ? "Too many reset emails. Wait a minute, then try again." : "tocblocs couldn't send the reset email. Try again later.", error.status === 429 ? 429 : 502);
 }
 
 /**
@@ -136,7 +137,7 @@ export async function completeSupabasePasswordReset(input: { accessToken: string
   }
   if (sessionError && (isAuthRetryableFetchError(sessionError) || (sessionError.status ?? 0) >= 500)) {
     // The sign-in service didn't answer: nothing has changed and the same link can be tried again.
-    throw new AuthError("Dayframe couldn't reach the sign-in service. Try again in a moment.", 503);
+    throw new AuthError("tocblocs couldn't reach the sign-in service. Try again in a moment.", 503);
   }
   if (sessionError || !data.user?.id) {
     throw new AuthError("This reset link has expired or was already used. Ask for a new one.", 400);
@@ -172,8 +173,8 @@ function providerIdentity(user: SupabaseUser, fallbackEmail: string): SupabaseUs
   return {
     id: user.id,
     email,
-    name: stringMetadata(metadata.name) ?? email.split("@")[0] ?? "Dayframe user",
-    workspaceName: stringMetadata(metadata.workspace_name) ?? "My Dayframe"
+    name: stringMetadata(metadata.name) ?? email.split("@")[0] ?? DEFAULT_USER_NAME,
+    workspaceName: stringMetadata(metadata.workspace_name) ?? DEFAULT_WORKSPACE_NAME
   };
 }
 
@@ -212,7 +213,7 @@ async function ensureDayframeAccountForProviderUser(identity: SupabaseUserIdenti
 
     if (conflictingUser.rows[0]) {
       throw new AuthError(
-        "A Dayframe user already exists for this email with a different identity. Migrate that account before using Supabase Auth.",
+        "A tocblocs user already exists for this email with a different identity. Migrate that account before using Supabase Auth.",
         409
       );
     }
@@ -299,7 +300,7 @@ function assertProviderSignupAllowed(email: string) {
   if (providerSignupsEnabled()) return;
 
   throw new AuthError(
-    "Signups are restricted for this Dayframe deployment. Ask the owner to add this email to DAYFRAME_ALLOWED_SIGNUP_EMAILS.",
+    "Signups are restricted for this tocblocs deployment. Ask the owner to add this email to DAYFRAME_ALLOWED_SIGNUP_EMAILS.",
     403
   );
 }

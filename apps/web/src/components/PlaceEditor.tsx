@@ -313,8 +313,8 @@ export function PlaceEditor({
       <EditorGroup id="df-pe-name" title="Name">
         <TextField
           id="dayframe-place-name"
-          label={shownRole ? "Address or name" : "Name in Dayframe"}
-          help={shownRole ? `Dayframe shows this place as ${placeRoleLabel(shownRole)}; this name appears under it.` : undefined}
+          label={shownRole ? "Address or name" : "Name in tocblocs"}
+          help={shownRole ? `tocblocs shows this place as ${placeRoleLabel(shownRole)}; this name appears under it.` : undefined}
           placeholder={shownRole ? "The street address" : "Home, Gym, Mum's house…"}
           value={name}
           error={submitAttempted && !validation.ok && validation.field === "name"

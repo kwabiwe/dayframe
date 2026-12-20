@@ -15,6 +15,6 @@ export async function GET(request: Request) {
     const response = authErrorResponse(error);
     if (response) return response;
     console.error("Dayframe global search failed", error);
-    return NextResponse.json({ error: "Unable to search Dayframe." }, { status: 500 });
+    return NextResponse.json({ error: "Unable to search tocblocs." }, { status: 500 });
   }
 }

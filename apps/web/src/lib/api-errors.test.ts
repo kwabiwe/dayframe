@@ -9,7 +9,7 @@ describe("auth error responses", () => {
 
     expect(response?.status).toBe(401);
     expect(payload).toEqual({
-      error: "Your Dayframe session has expired.",
+      error: "Your tocblocs session has expired.",
       code: "session_expired"
     });
     expect(JSON.stringify(payload)).not.toMatch(/token|hash|workspace|user|sql/i);

@@ -21,7 +21,7 @@ describe("App shell identity before data arrives", () => {
   it("shows a neutral placeholder rather than a made-up name or workspace", () => {
     render(<><ShellProfileInitials identity={null} /><ShellProfileIdentity identity={null} /></>);
     const text = document.body.textContent ?? "";
-    expect(text).not.toMatch(/Local User|Workspace|Dayframe User|\bDU\b|\bDF\b/);
+    expect(text).not.toMatch(/Local User|Workspace|tocblocs User|\bDU\b|\bDF\b/);
     expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
     expect(screen.getByText("Loading profile").className).toBe("sr-only");
     expect(document.querySelector("[aria-label='Loading profile']")).toBeNull();
@@ -29,7 +29,7 @@ describe("App shell identity before data arrives", () => {
 
   it("is what the app shell uses for the sidebar and phone account button", () => {
     const shell = readFileSync(`${process.cwd()}/src/components/AppShell.tsx`, "utf8");
-    expect(shell).not.toMatch(/"Local User"|"Dayframe User"|\?\? "Workspace"/);
+    expect(shell).not.toMatch(/"Local User"|"tocblocs User"|\?\? "Workspace"/);
     expect(shell.match(/<ShellProfileInitials identity=\{shellIdentity\} \/>/g)).toHaveLength(2);
     expect(shell).toContain("<ShellProfileIdentity identity={shellIdentity} />");
   });

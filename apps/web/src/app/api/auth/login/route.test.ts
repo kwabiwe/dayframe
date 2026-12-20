@@ -50,7 +50,7 @@ describe("/api/auth/login", () => {
 
   afterEach(() => restoreEnv("DAYFRAME_AUTH_MODE", originalAuthMode));
 
-  it("sets the HTTP-only Dayframe cookie after local login", async () => {
+  it("sets the HTTP-only tocblocs cookie after local login", async () => {
     const response = await POST(loginRequest());
 
     expect(response.status).toBe(200);
@@ -62,7 +62,7 @@ describe("/api/auth/login", () => {
     expect(response.headers.get("set-cookie")).toContain("HttpOnly");
   });
 
-  it("uses provider authentication while retaining the Dayframe app-session cookie", async () => {
+  it("uses provider authentication while retaining the tocblocs app-session cookie", async () => {
     process.env.DAYFRAME_AUTH_MODE = "provider";
 
     const response = await POST(loginRequest());

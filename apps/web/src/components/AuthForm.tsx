@@ -87,7 +87,7 @@ export function AuthForm({
 
       setStatus("opening");
     } catch {
-      setError("Dayframe could not complete sign-in. Check your connection and try again.");
+      setError("tocblocs could not complete sign-in. Check your connection and try again.");
       setStatus("error");
       submissionStarted.current = false;
     }
@@ -113,7 +113,7 @@ export function AuthForm({
     if (status === "opening") {
       return (
         <section className="auth-card-view">
-          <AppLoadingState embedded message="Opening Dayframe…" />
+          <AppLoadingState embedded message="Opening tocblocs…" />
         </section>
       );
     }
@@ -124,8 +124,8 @@ export function AuthForm({
           <h1 ref={headingRef} tabIndex={-1}>{isSignup ? "Create account" : "Log in"}</h1>
           <p>
             {isSignup
-              ? "Create your Dayframe account and personal workspace."
-              : "Use your Dayframe account to open your workspace."}
+              ? "Create your tocblocs account and personal workspace."
+              : "Use your tocblocs account to open your workspace."}
           </p>
         </div>
         <form className="auth-card-form" onSubmit={submit} aria-busy={status === "submitting"}>
@@ -213,7 +213,7 @@ export function AuthForm({
           </Button>
 
           <p className="auth-switch">
-            {isSignup ? "Already have an account?" : "New to Dayframe?"}{" "}
+            {isSignup ? "Already have an account?" : "New to tocblocs?"}{" "}
             <Link
               href={otherModeHref}
               onClick={(event) => {
@@ -278,14 +278,14 @@ function PasswordResetRequest({ initialEmail, onBack }: { initialEmail: string; 
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
       if (!response.ok) {
-        setError(payload.error ?? "Dayframe couldn't send the reset email. Try again later.");
+        setError(payload.error ?? "tocblocs couldn't send the reset email. Try again later.");
         setStatus("idle");
         return;
       }
       setMessage(payload.message ?? "If an account uses that email, a reset link is on its way. Check your email.");
       setStatus("sent");
     } catch {
-      setError("Dayframe couldn't send the reset email. Check your connection and try again.");
+      setError("tocblocs couldn't send the reset email. Check your connection and try again.");
       setStatus("idle");
     }
   }

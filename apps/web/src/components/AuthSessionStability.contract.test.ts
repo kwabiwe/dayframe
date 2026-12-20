@@ -58,7 +58,7 @@ describe("web auth session-stability contracts", () => {
   it("reuses the same branded loading component for root and post-login states", () => {
     expect(layoutSource).toContain("<AppLoadingState />");
     expect(authFormSource).toContain(
-      '<AppLoadingState embedded message="Opening Dayframe…" />'
+      '<AppLoadingState embedded message="Opening tocblocs…" />'
     );
     expect(loadingSource).toContain("<DayframeBrand");
     expect(loadingSource).toContain('role="status"');

@@ -9,7 +9,7 @@ import {
 } from "./review-decision-signal";
 
 describe("owner-authored Review description signal (E1)", () => {
-  it("counts only non-empty text that differs from every Dayframe suggestion", () => {
+  it("counts only non-empty text that differs from every tocblocs suggestion", () => {
     const suggested = ["Visit Example Clinic"];
     expect(isOwnerAuthoredReviewDescription("Lunch with friends", suggested)).toBe(true);
     // Accepted as is, or edited back to the suggestion (case, spacing, Unicode form).

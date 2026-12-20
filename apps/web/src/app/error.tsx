@@ -14,7 +14,7 @@ export default function AppError({
   return (
     <StatusPage
       action={<button className="df-rbtn df-rbtn--inverse" onClick={retry} type="button">Try again</button>}
-      explanation="Dayframe couldn’t load this page. Nothing you saved has changed."
+      explanation="tocblocs couldn’t load this page. Nothing you saved has changed."
       title="Something went wrong"
     />
   );

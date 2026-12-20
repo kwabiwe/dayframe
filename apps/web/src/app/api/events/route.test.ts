@@ -37,7 +37,7 @@ vi.mock("@/lib/event-service", () => ({
     code = "timer_busy";
     status = 503;
 
-    constructor(message = "This timer is busy. Dayframe will retry the Stop shortly.") {
+    constructor(message = "This timer is busy. tocblocs will retry the Stop shortly.") {
       super(message);
       this.name = "TimerMutationBusyError";
     }
@@ -287,7 +287,7 @@ describe("POST /api/events", () => {
   it("returns a precise payload error instead of the generic migration message", async () => {
     mocks.processActivityEvent.mockRejectedValueOnce(
       databasePayloadError(
-        "Unable to sync this Health workout because a numeric value could not be stored. Update Dayframe and tap Retry failed.",
+        "Unable to sync this Health workout because a numeric value could not be stored. Update tocblocs and tap Retry failed.",
         "health_workout_import"
       )
     );

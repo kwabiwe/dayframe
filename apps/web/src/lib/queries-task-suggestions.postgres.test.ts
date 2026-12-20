@@ -61,7 +61,7 @@ describeWithDatabase("typed Description candidate pool on disposable PostgreSQL 
     }
   });
 
-  it("searches owner-titled split and merge parts, never Dayframe's suggested titles", async () => {
+  it("searches owner-titled split and merge parts, never tocblocs's suggested titles", async () => {
     const { taskSuggestions, taskSuggestionCandidates } = await getTaskSuggestionSets(session);
     const pool = Object.fromEntries(taskSuggestionCandidates.map((candidate) => [candidate.description, candidate.learningTier]));
 

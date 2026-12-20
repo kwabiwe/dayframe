@@ -19,7 +19,7 @@ export function databaseReadinessResponse(error: unknown) {
     ok: false,
     code: "database_not_ready",
     reason: "required_migration_missing",
-    error: "The Dayframe server needs its Health resolution-link database migration before sync can continue.",
+    error: "The tocblocs server needs its Health resolution-link database migration before sync can continue.",
     objectName: "activity_events.resolved_time_entry_id",
     migrationHint: "supabase/migrations/202609040001_health_sleep_resolution_link.sql (hosted); packages/db/migrations/006_health_sleep_resolution_link.sql (local)"
   }, { status: 503 });

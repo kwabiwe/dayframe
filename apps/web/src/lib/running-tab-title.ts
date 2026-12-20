@@ -1,9 +1,10 @@
+import { PRODUCT_NAME } from "@dayframe/shared";
 import { useEffect, useRef } from "react";
 import { formatClockDuration } from "@/lib/format";
 
 /** #261 (owner, 27 Oct 2026): while a timer runs, the tab title is its running time only, "0:23:15 · Dayframe". */
 export function runningTabTitle(elapsedSeconds: number) {
-  return `${formatClockDuration(elapsedSeconds)} · Dayframe`;
+  return `${formatClockDuration(elapsedSeconds)} · ${PRODUCT_NAME}`;
 }
 
 /**

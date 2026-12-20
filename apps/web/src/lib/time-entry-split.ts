@@ -37,7 +37,7 @@ type SplitOwner = { key: string; isCurrent: () => boolean };
 
 const CHANGED_ELSEWHERE = "This block changed somewhere else. Open it again to see it as it is now.";
 
-const UNKNOWN = "Couldn't confirm this with Dayframe, so it may or may not have saved. Check the day before trying again.";
+const UNKNOWN = "Couldn't confirm this with tocblocs, so it may or may not have saved. Check the day before trying again.";
 
 async function send(fetcher: Fetch, body: Record<string, unknown>, fallback: string, options?: { commandId?: string; owner?: SplitOwner }): Promise<SentOutcome> {
   const init: RequestInit = {

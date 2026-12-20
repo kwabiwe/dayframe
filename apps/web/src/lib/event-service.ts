@@ -260,7 +260,7 @@ export class TimerMutationBusyError extends Error {
   readonly code = "timer_busy";
   readonly status = 503;
 
-  constructor(message = "This block is busy. Dayframe will retry the Stop shortly.") {
+  constructor(message = "This block is busy. tocblocs will retry the Stop shortly.") {
     super(message);
     this.name = "TimerMutationBusyError";
   }
@@ -389,7 +389,7 @@ function eventSyncReadinessError(error: unknown, eventType: ActivityEventType) {
   if (isInvalidTextRepresentationError(error)) {
     return databasePayloadError(
       eventType === "health_workout_import"
-        ? "Unable to sync this Health workout because a numeric value could not be stored. Update Dayframe and tap Retry failed."
+        ? "Unable to sync this Health workout because a numeric value could not be stored. Update tocblocs and tap Retry failed."
         : "Unable to sync this event because a payload value has the wrong format.",
       eventType,
       error
@@ -738,7 +738,7 @@ async function processActivityEventWithClient(
         ...candidate,
         action: "record_only",
         reviewStatus: "ignored",
-        reason: "This learned-place cluster was ignored, so Dayframe suppresses future save/review prompts for it."
+        reason: "This learned-place cluster was ignored, so tocblocs suppresses future save/review prompts for it."
       };
     }
 

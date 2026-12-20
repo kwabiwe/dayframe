@@ -2,5 +2,5 @@
 export const PRODUCT_NAME = "tocblocs";
 export const STAGING_NAME = `${PRODUCT_NAME} Staging`;
 export const EXPORT_PREFIX = PRODUCT_NAME;
-export const DEFAULT_WORKSPACE_NAME = `My ${PRODUCT_NAME}`;
-export const DEFAULT_USER_NAME = `${PRODUCT_NAME} user`;
+export const DEFAULT_WORKSPACE_NAME = "My workspace";
+export const DEFAULT_USER_NAME = "User";

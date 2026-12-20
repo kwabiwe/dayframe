@@ -80,7 +80,7 @@ function offendersIn(source: string, allowTheme: boolean) {
 }
 
 describe("icon rule (UIA-212)", () => {
-  it("draws Dayframe things from the registry, not lucide-react", () => {
+  it("draws tocblocs things from the registry, not lucide-react", () => {
     const root = process.cwd();
     const offenders = ["src/components", "src/app"].flatMap((dir) => files(join(root, dir))).flatMap((path) =>
       offendersIn(readFileSync(path, "utf8"), THEME_FILES.has(relative(root, path))).map((name) => `${relative(root, path)}: ${name}`)

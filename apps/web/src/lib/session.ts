@@ -41,9 +41,9 @@ export function sessionAuthError(
 ) {
   const message =
     reason === "session_expired"
-      ? "Your Dayframe session has expired."
+      ? "Your tocblocs session has expired."
       : reason === "session_revoked"
-        ? "Your Dayframe session has ended."
+        ? "Your tocblocs session has ended."
         : "Login required.";
   return new AuthError(message, 401, reason);
 }

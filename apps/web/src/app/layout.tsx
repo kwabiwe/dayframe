@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@dayframe/shared";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
@@ -27,8 +28,8 @@ const displayFont = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Dayframe",
-  description: "Customizable time intelligence for manual and location-based activity signals.",
+  title: PRODUCT_NAME,
+  description: "Track your time in blocks and see where your day went.",
   icons: {
     icon: "/logos/dayframe-colour-logo-transparent.svg"
   }

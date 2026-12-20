@@ -1,3 +1,4 @@
+import { EXPORT_PREFIX } from "@dayframe/shared";
 import { NextResponse } from "next/server";
 import { authErrorResponse } from "@/lib/api-errors";
 import { resolveRequestSession } from "@/lib/ingest-auth";
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
       return new Response(csv, {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": "attachment; filename=dayframe-time-entries.csv"
+          "Content-Disposition": `attachment; filename=${EXPORT_PREFIX}-time-entries.csv`
         }
       });
     }

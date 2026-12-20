@@ -58,7 +58,7 @@ describe("Forgot password (UIA-317)", () => {
   it("rejects a malformed email; an existing account's cooldown or a delivery failure never changes the reply (Codex r1)", async () => {
     vi.stubEnv("DAYFRAME_AUTH_MODE", "provider");
     expect((await requestReset(post("https://dayframe.test/api/auth/password-reset", { email: "nope" }))).status).toBe(400);
-    for (const failure of [new AuthError("Too many reset emails. Wait a minute, then try again.", 429), new AuthError("Dayframe couldn't send the reset email. Try again later.", 502), new Error("boom")]) {
+    for (const failure of [new AuthError("Too many reset emails. Wait a minute, then try again.", 429), new AuthError("tocblocs couldn't send the reset email. Try again later.", 502), new Error("boom")]) {
       mocks.request.mockRejectedValueOnce(failure);
       const response = await requestReset(post("https://dayframe.test/api/auth/password-reset", { email: "a@example.invalid" }));
       expect(response.status).toBe(200);

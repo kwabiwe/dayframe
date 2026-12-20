@@ -27,7 +27,7 @@ export function ShellProfileIdentity({ identity }: { identity: ShellIdentity | n
 
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "D";
-  const second = parts[1]?.[0] ?? parts[0]?.[1] ?? "F";
+  const first = parts[0]?.[0] ?? "?";
+  const second = parts[1]?.[0] ?? parts[0]?.[1] ?? "";
   return `${first}${second}`.toUpperCase();
 }

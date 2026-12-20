@@ -17,7 +17,7 @@ import { getCategories } from "@/lib/queries";
 // An activity icon is a key from the shared set; null clears it so the name decides.
 const activityIconSchema = z
   .string()
-  .refine(isActivityIconKey, "Choose an icon from the Dayframe set.")
+  .refine(isActivityIconKey, "Choose an icon from the tocblocs set.")
   .nullable()
   .optional();
 

@@ -1,3 +1,4 @@
+import { EXPORT_PREFIX } from "@dayframe/shared";
 import { authErrorResponse } from "@/lib/api-errors";
 import { resolveRequestSession } from "@/lib/ingest-auth";
 import { buildReportCsv } from "@/lib/report-csv";
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
     const input = parseReportQueryInput(Object.fromEntries(url.searchParams.entries()), { timeZone });
     const report = await getReportExportRows(session, input);
     const csv = buildReportCsv(report.rows, { timeZone });
-    const filename = `dayframe-report-${report.range.from}-to-${report.range.to}.csv`;
+    const filename = `${EXPORT_PREFIX}-report-${report.range.from}-to-${report.range.to}.csv`;
 
     return new Response(csv, {
       headers: {

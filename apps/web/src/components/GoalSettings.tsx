@@ -102,7 +102,7 @@ export function GoalSettings({
         // falls back to the value the account last accepted from this tab, or the page's.
         goalDrafts.fail(userId, changes, context.revisions);
         if (state.mounted) setStatus(error instanceof UnconfirmedGoalSave
-          ? { kind: "error", text: "Dayframe couldn't confirm your goal. Showing your account's latest." }
+          ? { kind: "error", text: "tocblocs couldn't confirm your goal. Showing your account's latest." }
           : { kind: "error", text: "Your goal was not saved. Check your connection and try again." });
       },
       onBusyChange: (busy, lastAccepted) => {

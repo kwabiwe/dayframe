@@ -123,7 +123,7 @@ describeWithDatabase("the password-reset session fence on disposable PostgreSQL 
     }
   });
 
-  it("fails closed for an account without a Dayframe row", async () => {
+  it("fails closed for an account without a tocblocs row", async () => {
     await expect(endSignInsAfterPasswordChange(unprovisionedId)).rejects.toMatchObject({ status: 503 });
     const fence = await database!.query("select 1 from user_session_fences where user_id = $1", [unprovisionedId]);
     expect(fence.rowCount).toBe(0);

@@ -55,7 +55,7 @@ describe("GET /api/reports/export", () => {
       })
     }));
     expect(response.headers.get("content-type")).toBe("text/csv; charset=utf-8");
-    expect(response.headers.get("content-disposition")).toBe('attachment; filename="dayframe-report-2026-07-20-to-2026-07-22.csv"');
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="tocblocs-report-2026-07-20-to-2026-07-22.csv"');
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(body).toContain('"School, notes ""final""\nCafé 日本語"');
     expect(body).not.toMatch(/workspaceId|userId|confidence|rawPayload|reviewStatus/);

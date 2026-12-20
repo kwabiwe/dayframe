@@ -1,3 +1,4 @@
+import { DEFAULT_USER_NAME } from "@dayframe/shared";
 import { savedPlaceVisitsOnlyEnabled } from "./location/location-rollout";
 import type {
   AutomationRuleSummary,
@@ -674,7 +675,7 @@ export async function getUser(session: RequestSession) {
   return {
     id: session.userId,
     email: "local@dayframe",
-    name: "Dayframe user",
+    name: DEFAULT_USER_NAME,
     dailyGoalMinutes: 480,
     weeklyGoalMinutes: 2400,
     goalsRevision: 0,

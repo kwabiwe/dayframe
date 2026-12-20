@@ -72,7 +72,7 @@ export default function SettingsPage() {
           <SetCard
             glyph="map-pin"
             id="automatic-tracking"
-            note="Dayframe logs visits and trips when it’s sure, and asks in Calendar when it isn’t. Background location is set up in the iPhone app."
+            note="tocblocs logs visits and trips when it’s sure, and asks in Calendar when it isn’t. Background location is set up in the iPhone app."
             title="Automatic tracking"
           >
             <PlacesLocationSettings />
@@ -110,7 +110,7 @@ function SettingsInitialLoading() {
     <div className="df-settings-page" aria-busy="true" aria-live="polite">
       <SettingsHead />
       <section className="df-card df-set-account df-set-placeholder" aria-label="Loading settings">
-        <p className="df-muted">Dayframe is loading your settings.</p>
+        <p className="df-muted">tocblocs is loading your settings.</p>
       </section>
     </div>
   );

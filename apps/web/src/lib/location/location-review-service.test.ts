@@ -46,7 +46,7 @@ describe("location review confirmation semantics", () => {
     ).toBeNull();
   });
 
-  it("never stores a Dayframe Move title sent back unchanged as the description (Codex r1 on #456)", () => {
+  it("never stores a tocblocs Move title sent back unchanged as the description (Codex r1 on #456)", () => {
     expect(confirmedLocationDescription("commute", "Trip", { description: " Trip " })).toBeNull();
     expect(confirmedLocationDescription("commute", "Drive", { description: "Commute" }, ["Commute"])).toBeNull();
     expect(confirmedLocationDescription("time_away", "Trip", { description: "Time away from Home" }, ["Time away from Home"])).toBeNull();

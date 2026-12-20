@@ -1,3 +1,4 @@
+import { DEFAULT_USER_NAME, DEFAULT_WORKSPACE_NAME } from "@dayframe/shared";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import type pg from "pg";
@@ -140,8 +141,8 @@ export function expiredSessionCookieOptions() {
 export async function signupLocalAccount(input: z.input<typeof SignupInputSchema>, userAgent?: string | null) {
   const parsed = SignupInputSchema.parse(input);
   const email = normalizeEmail(parsed.email);
-  const displayName = parsed.name?.trim() || email.split("@")[0] || "Dayframe user";
-  const workspaceName = parsed.workspaceName?.trim() || "My Dayframe";
+  const displayName = parsed.name?.trim() || email.split("@")[0] || DEFAULT_USER_NAME;
+  const workspaceName = parsed.workspaceName?.trim() || DEFAULT_WORKSPACE_NAME;
   const passwordHash = await hashPassword(parsed.password);
   const client = await pool.connect();
 
@@ -349,7 +350,7 @@ export async function endSignInsAfterPasswordChange(userId: string) {
   try {
     await client.query("begin");
     const user = await client.query("select id from users where id = $1 for update", [userId]);
-    if (user.rowCount === 0) throw new AuthError("Dayframe couldn't finish the reset. Try again.", 503);
+    if (user.rowCount === 0) throw new AuthError("tocblocs couldn't finish the reset. Try again.", 503);
     // The time is read after the lock (clock_timestamp, not the transaction's start), and a fence
     // only ever moves forward: a slower reset that began earlier can never pull a newer one back.
     await client.query(
@@ -397,7 +398,7 @@ export async function createSessionInTransaction(
 export async function databaseNow(client: Pick<pg.PoolClient, "query"> = pool): Promise<Date> {
   const result = await client.query<{ at: Date }>("select now() as at");
   const at = result.rows[0]?.at;
-  if (!at) throw new AuthError("Dayframe couldn't sign you in. Try again in a moment.", 503);
+  if (!at) throw new AuthError("tocblocs couldn't sign you in. Try again in a moment.", 503);
   return at;
 }
 

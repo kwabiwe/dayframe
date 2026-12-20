@@ -25,7 +25,7 @@ export function LandingPage() {
   return (
     <main className="landing-page">
       <nav className="landing-nav" aria-label="Public navigation">
-        <Link href="/" className="landing-brand" aria-label="Dayframe home">
+        <Link href="/" className="landing-brand" aria-label="tocblocs home">
           <DayframeBrand decorative size="lg" />
         </Link>
         <div>
@@ -70,7 +70,7 @@ export function LandingPage() {
         <div className="landing-hero-copy">
           <h1>Personal time tracking that understands the shape of your day.</h1>
           <p>
-            Dayframe combines quick manual blocks with iOS location and Apple Health signals, then lets you review
+            tocblocs combines quick manual blocks with iOS location and Apple Health signals, then lets you review
             what should become part of your day.
           </p>
           <div className="landing-hero-actions">
@@ -85,7 +85,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="landing-feature-strip" aria-label="Dayframe features">
+      <section className="landing-feature-strip" aria-label="tocblocs features">
         {productPoints.map((point) => {
           return (
             <article key={point.title}>
@@ -113,13 +113,15 @@ export function LandingPage() {
           </li>
           <li>
             <CheckCircle2 size={18} />
-            The web app is ready for Vercel and Supabase-backed production auth.
+            Use the same account on the web and on your iPhone.
           </li>
         </ul>
       </section>
 
       <footer className="landing-footer">
-        <span>Dayframe</span>
+        <span>tocblocs</span>
+        <Link href="/privacy">Privacy</Link>
+        <Link href="/support">Support</Link>
         <Link href="/login">Log in</Link>
       </footer>
     </main>

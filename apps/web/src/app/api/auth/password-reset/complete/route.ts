@@ -27,6 +27,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error("Dayframe password reset failed");
-    return NextResponse.json({ error: "Dayframe couldn't change the password. Try again." }, { status: 500 });
+    return NextResponse.json({ error: "tocblocs couldn't change the password. Try again." }, { status: 500 });
   }
 }
