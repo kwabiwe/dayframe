@@ -60,7 +60,7 @@ describe("Supabase password reset (UIA-317)", () => {
     await expect(requestSupabasePasswordReset("a@example.invalid", "https://dayframe.test/reset-password")).rejects.toMatchObject({ status: 429 });
     mocks.auth.resetPasswordForEmail.mockResolvedValueOnce({ error: { status: 500, message: "smtp" } });
     await expect(requestSupabasePasswordReset("a@example.invalid", "https://dayframe.test/reset-password"))
-      .rejects.toMatchObject({ status: 502, message: "Dayframe couldn't send the reset email. Try again later." });
+      .rejects.toMatchObject({ status: 502, message: "tocblocs couldn't send the reset email. Try again later." });
   });
 
   it("ends every Dayframe sign-in, sets the password, ends them again and signs the recovery session out", async () => {
