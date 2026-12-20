@@ -114,7 +114,7 @@ final class DayframeCalendarExpoView: ExpoView {
       backgroundColor = UIColor(dayframeCSS: record.theme.background)
     } catch {
       model.reset()
-      assertionFailure("Invalid Dayframe Calendar model: \(error)")
+      assertionFailure("Invalid tocblocs Calendar model: \(error)")
     }
   }
 

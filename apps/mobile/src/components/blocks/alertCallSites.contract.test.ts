@@ -51,7 +51,7 @@ const ALLOWED_ALERTS: Record<string, string[]> = {
     '"Calendar"' // the recovery runner gave a waiting answer up on return to the front (Codex r11 on #610)
   ],
   "src/components/DayframeDashboard.tsx": [
-    '"Unable to refresh Dayframe"',
+    '"Unable to refresh tocblocs"',
     '"Block not split"', // a running block's split could not be saved on this iPhone (owner 28 Oct 2026)
     '"Unable to add time"',
     '"Time not added"',

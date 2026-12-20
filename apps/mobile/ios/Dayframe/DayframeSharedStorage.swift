@@ -324,7 +324,7 @@ enum DayframeNativeShortcutQueue {
       return nil
     }
     let lockURL = containerURL.appendingPathComponent(lockFileName, isDirectory: false)
-    return DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "Dayframe shortcut queue") {
+    return DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "tocblocs shortcut queue") {
       body(queueURL)
     }
   }

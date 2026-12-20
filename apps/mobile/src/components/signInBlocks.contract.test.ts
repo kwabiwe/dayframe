@@ -29,7 +29,7 @@ describe("iPhone sign-in (A15)", () => {
     expect(dashboard).toContain('"Send reset link"');
   });
 
-  it("opens Dayframe in the sign-in card's own look, and reveals the password in the field's face (UIA-320)", () => {
+  it("opens tocblocs in the sign-in card's own look, and reveals the password in the field's face (UIA-320)", () => {
     expect(dashboard).toMatch(/accessibilityRole="progressbar"\s*style=\{styles\.authCard\}/);
     expect(theme).toMatch(/authPasswordRevealText: \{\s*color: theme\.textPrimary,\s*fontSize: 16\s*\}/);
   });

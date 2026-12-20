@@ -13,7 +13,7 @@ final class DayframeTrackingNoticeService {
   static let shared = DayframeTrackingNoticeService()
 
   static let notificationIdentifier = "dayframe-tracking-stopped"
-  static let body = "Dayframe isn't tracking locations — open it to resume"
+  static let body = "tocblocs isn't tracking locations — open it to resume"
   private static let armedKey = "dayframe.trackingNotice.armed.v1"
   private static let lastNoticeKey = "dayframe.trackingNotice.lastNoticeAt.v1"
   private static let lastTerminationKey = "dayframe.trackingNotice.lastTerminationAt.v1"

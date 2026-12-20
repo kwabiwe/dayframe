@@ -50,7 +50,7 @@ async function read(owner: MobileAccountOwner): Promise<Acknowledgements> {
   if (!Number.isSafeInteger(value?.revision) || value.revision < 0 ||
     !Number.isSafeInteger(value.cachedThrough) || value.cachedThrough < 0 ||
     value.cachedThrough > value.revision || !Array.isArray(value.records)) {
-    throw new Error("Dayframe couldn't read locally saved block changes.");
+    throw new Error("tocblocs couldn't read locally saved block changes.");
   }
   return value;
 }
@@ -93,7 +93,7 @@ async function writeAcknowledgement(owner: MobileAccountOwner, current: Acknowle
   if (records.length >= MAX_RECORDS) {
     // Keep recent receipts for reads already in flight. Compact only records a durable cache has covered.
     const uncached = records.filter((record) => record.revision > current.cachedThrough);
-    if (uncached.length >= MAX_RECORDS) throw new Error("Dayframe needs to refresh before confirming another block change.");
+    if (uncached.length >= MAX_RECORDS) throw new Error("tocblocs needs to refresh before confirming another block change.");
     records = records.slice(-(MAX_RECORDS - 1));
   }
   await AsyncStorage.setItem(storageKey(owner), JSON.stringify({

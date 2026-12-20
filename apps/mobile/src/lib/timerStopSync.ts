@@ -48,7 +48,7 @@ export async function persistPendingTimerStop(input: {
 export function reservePendingTimerStopBackgroundExecution(owner: TimerStopOwner) {
   return reserveTimerBackgroundExecution(
     timerStopBackgroundExecutionKey(owner),
-    "Dayframe timer Stop sync"
+    "tocblocs timer Stop sync"
   );
 }
 
@@ -143,7 +143,7 @@ export function synchronisePendingTimerStops(input: {
     };
     return withTimerBackgroundExecutionReservation(
       timerStopBackgroundExecutionKey(input.owner),
-      "Dayframe timer Stop sync",
+      "tocblocs timer Stop sync",
       (reservedSignal) => deliver(input.signal ?? reservedSignal),
       { beginIfMissing: !input.signal && deliverable.length > 0 }
     );

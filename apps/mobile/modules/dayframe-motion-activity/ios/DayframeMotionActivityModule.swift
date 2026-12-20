@@ -8,7 +8,7 @@ public final class DayframeMotionActivityModule: Module {
   private let manager = CMMotionActivityManager()
   private let queue: OperationQueue = {
     let queue = OperationQueue()
-    queue.name = "Dayframe motion activity"
+    queue.name = "tocblocs motion activity"
     queue.maxConcurrentOperationCount = 1
     return queue
   }()

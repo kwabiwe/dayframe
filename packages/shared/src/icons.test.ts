@@ -13,7 +13,7 @@ import {
   suggestedActivityIconKey
 } from "./index";
 
-describe("Dayframe icon set", () => {
+describe("tocblocs icon set", () => {
   it("offers the approved 54 activity icons in six groups plus the neutral Other, each drawn from the shared geometry", () => {
     expect(DAYFRAME_ACTIVITY_ICONS).toHaveLength(55);
     expect(new Set(DAYFRAME_ACTIVITY_ICONS.map((icon) => icon.key)).size).toBe(55);
@@ -36,7 +36,7 @@ describe("Dayframe icon set", () => {
     expect(activityGroupFor({ icon: "other", name: "Gym" })).toBeNull();
   });
 
-  it("draws Swimming with the Dayframe swimmer and the starters with their approved glyphs", () => {
+  it("draws Swimming with the tocblocs swimmer and the starters with their approved glyphs", () => {
     const glyphOf = (key: string) => DAYFRAME_ACTIVITY_ICONS.find((icon) => icon.key === key)?.glyph;
     expect(glyphOf("swimming")).toBe("swimmer");
     expect(Object.fromEntries(["work", "admin", "learning", "gym", "walk", "sleep", "mindfulness", "meals", "chores", "errands", "personal", "hobbies", "family", "social", "commute", "travel"].map((key) => [key, glyphOf(key)]))).toEqual({

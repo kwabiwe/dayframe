@@ -1748,7 +1748,7 @@ export function normalizeActivityEvent(
         ? "Home arrivals are intentionally ambiguous and remain raw evidence."
         : broadPlace
           ? "Broad geofence arrivals are raw evidence until a stay or exit is known."
-          : "Specific geofence arrivals are raw evidence; Dayframe reviews completed visits after the fact.",
+          : "Specific geofence arrivals are raw evidence; tocblocs reviews completed visits after the fact.",
       shouldClosePrevious: false
     };
   }
@@ -1783,12 +1783,12 @@ export function normalizeActivityEvent(
       placeId: place?.id,
       title,
       reason: broadPlace
-        ? "Broad geofence exits are reviewed before Dayframe closes or creates a stay."
+        ? "Broad geofence exits are reviewed before tocblocs closes or creates a stay."
         : isHome
           ? "Home exits are ambiguous and stay review-first by default."
           : matchingRule?.enabled && matchingRule.action === "stop_timer"
             ? "Location rules create after-the-fact review candidates instead of stopping running blocks."
-            : "Place visits are review-first by default, even for saved places. Confirm this completed visit before Dayframe turns it into tracked time.",
+            : "Place visits are review-first by default, even for saved places. Confirm this completed visit before tocblocs turns it into tracked time.",
       shouldClosePrevious: false
     };
   }
@@ -1813,7 +1813,7 @@ export function normalizeActivityEvent(
       reason:
         durationMinutes >= threshold
           ? isLearnedOneOff
-            ? "Dayframe detected one significant stay here. It can be reviewed as time spent here, but it is not a saved-place suggestion."
+            ? "tocblocs detected one significant stay here. It can be reviewed as time spent here, but it is not a saved-place suggestion."
             : "Unknown stays longer than the configured threshold need human review."
           : "Short unknown stays are retained as raw events only.",
       shouldClosePrevious: false
@@ -1882,7 +1882,7 @@ export function normalizeActivityEvent(
       title: candidateName,
       reason:
         classification.kind === "one_off_activity"
-          ? "Dayframe detected one significant stay here. It can be reviewed as time spent here, but it is not a saved-place suggestion."
+          ? "tocblocs detected one significant stay here. It can be reviewed as time spent here, but it is not a saved-place suggestion."
           : "Repeated visits suggest this may be a place worth saving. The detected time still needs review before it is logged.",
       shouldClosePrevious: false
     };
@@ -2276,3 +2276,4 @@ function toReviewCandidate(
 export * from "./timerState";
 export * from "./timeEntrySplit";
 export * from "./location/syncDiagnostics";
+export * from "./brand";

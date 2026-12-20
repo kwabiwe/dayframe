@@ -1104,7 +1104,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     if (refreshInFlight.current || timerMutationCount.current > 0) {
       refreshQueued.current = true;
       if (options?.throwOnError) {
-        throw new Error("Dayframe is already refreshing. Please try again.");
+        throw new Error("tocblocs is already refreshing. Please try again.");
       }
       return false;
     }
@@ -1212,8 +1212,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         !expectedConnectivityFailure
       ) {
         Alert.alert(
-          "Unable to refresh Dayframe",
-          "Dayframe could not refresh your data. Try again in a moment."
+          "Unable to refresh tocblocs",
+          "tocblocs could not refresh your data. Try again in a moment."
         );
       }
       return false;
@@ -2178,7 +2178,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     deliver: (owner, commandId) => deliverQueuedTimeEntry(owner, commandId, true),
     onStorageFailure: () => Alert.alert(
       "Block not split",
-      "Dayframe could not save this split on your iPhone. Check available storage and try again."
+      "tocblocs could not save this split on your iPhone. Check available storage and try again."
     )
   });
   // Answers in Calendar › List (location v4 step 14, iPhone part 3b): the deck's "Log it" and "Skip", held
@@ -3076,7 +3076,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         "Time not added",
         isRetryableMobileConnectivityFailure(error)
           ? "This time needs a connection and was not added. Your draft is still open so you can try again."
-          : "Dayframe could not add this time. Check the details and try again."
+          : "tocblocs could not add this time. Check the details and try again."
       );
       return false;
     } finally {
@@ -3195,7 +3195,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       }
       Alert.alert(
         "Block not started",
-        "Dayframe could not save this block on your iPhone. Check available storage and try again."
+        "tocblocs could not save this block on your iPhone. Check available storage and try again."
       );
       return false;
     }
@@ -3288,7 +3288,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     ));
     if (alert) Alert.alert(
       "Block not started",
-      "Dayframe could not start this block because the saved request was rejected. Check Settings › Sync help for details."
+      "tocblocs could not start this block because the saved request was rejected. Check Settings › Sync help for details."
     );
     setPresentedActiveEntry((current) => current?.id === optimisticId ? null : current);
   }
@@ -3392,7 +3392,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             updateDashboardData((data) => optimisticPatchTimeEntry(data, entryId, restore));
             playHaptic("undoRestore");
           }).catch(() => {
-            if (todayNoticeOwnerStill(session)) showTodayNotice("Dayframe couldn't undo this change.", null);
+            if (todayNoticeOwnerStill(session)) showTodayNotice("tocblocs couldn't undo this change.", null);
           }).finally(() => { calendarDragSaves.current.delete(entryId); });
         }
       });
@@ -3400,7 +3400,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       lease.end();
       if (!todayNoticeOwnerStill(session)) return;
       if (error instanceof PendingCompletedEntryChangeError) showTodayNotice(error.message, null);
-      else Alert.alert("Block not saved", "Dayframe could not save this change on your iPhone. Check available storage and try again.");
+      else Alert.alert("Block not saved", "tocblocs could not save this change on your iPhone. Check available storage and try again.");
     } finally {
       calendarDragSaves.current.delete(entryId);
     }
@@ -3436,7 +3436,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       }
       Alert.alert(
         errorTitle,
-        "Dayframe could not save this change on your iPhone. Check available storage and try again."
+        "tocblocs could not save this change on your iPhone. Check available storage and try again."
       );
       return false;
     }
@@ -3479,7 +3479,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         ok: false as const,
         message: error instanceof PendingCompletedEntryChangeError
           ? error.message
-          : "Dayframe could not save this change on your iPhone. Check available storage and try again."
+          : "tocblocs could not save this change on your iPhone. Check available storage and try again."
       };
     }
   }
@@ -3512,7 +3512,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       if (rejected && ownerCurrent()) {
         Alert.alert(
           "Change not saved",
-          "Dayframe couldn't save this change. Try again or discard it in Settings › Sync help."
+          "tocblocs couldn't save this change. Try again or discard it in Settings › Sync help."
         );
       }
     })().catch(() => undefined);
@@ -3763,7 +3763,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     } catch {
       Alert.alert(
         "Block not stopped",
-        "Dayframe could not save this Stop on your iPhone. Check available storage and try again."
+        "tocblocs could not save this Stop on your iPhone. Check available storage and try again."
       );
       return false;
     }
@@ -3880,7 +3880,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       }
       Alert.alert(
         entries.length > 1 ? "Blocks not deleted" : "Block not deleted",
-        "Dayframe could not save this deletion on your iPhone. Check available storage and try again."
+        "tocblocs could not save this deletion on your iPhone. Check available storage and try again."
       );
       return false;
     }
@@ -3917,7 +3917,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         ));
         Alert.alert(
           currentIds.length > 1 ? "Blocks not deleted" : "Block not deleted",
-          `Dayframe could not finish saving this deletion on your iPhone. ${currentIds.length > 1 ? "The blocks were" : "The block was"} restored; check available storage and try again.`
+          `tocblocs could not finish saving this deletion on your iPhone. ${currentIds.length > 1 ? "The blocks were" : "The block was"} restored; check available storage and try again.`
         );
         AccessibilityInfo.announceForAccessibility(
           currentIds.length > 1
@@ -3978,7 +3978,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
           if (session.userId !== owner.userId || session.workspaceId !== owner.workspaceId) return;
           const isCurrent = () => todayNoticeOwnerStill(session);
           const reportFailure = () => {
-            if (isCurrent()) showTodayNotice("Dayframe couldn't undo the deletion.", null);
+            if (isCurrent()) showTodayNotice("tocblocs couldn't undo the deletion.", null);
           };
           void undoHeldTimeEntryDeletes(owner, commandIds, isCurrent).then((undone) => {
             if (!isCurrent()) return;
@@ -4173,7 +4173,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       void offerOnboardingAfterSignIn();
     } catch (error) {
       // A native offline exception is never shown on the sign-in screen (staging feedback B2 sweep).
-      setAuthError(friendlyMobileErrorMessage(error, "Dayframe couldn't sign you in. Check your connection and try again."));
+      setAuthError(friendlyMobileErrorMessage(error, "tocblocs couldn't sign you in. Check your connection and try again."));
       setAuthState("signedOut");
     } finally {
       authSubmittingRef.current = false;
@@ -4205,7 +4205,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             accessibilityRole="progressbar"
             style={styles.authCard}
           >
-            <Text accessibilityRole="header" style={styles.authTitle}>Opening Dayframe…</Text>
+            <Text accessibilityRole="header" style={styles.authTitle}>Opening tocblocs…</Text>
             <Text style={styles.authBody}>Getting your blocks, places and Apple Health ready.</Text>
           </View>
         </View>
@@ -4228,7 +4228,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             </Text>
             <Text style={styles.authBody}>
               {authView === "signup"
-                ? "Create your Dayframe account."
+                ? "Create your tocblocs account."
                 : authView === "reset"
                   ? "We'll email you a link to choose a new password."
                   : "Sign in to sync your blocks, places and Apple Health."}
@@ -4403,7 +4403,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
             </Pressable>
             <View style={styles.authSwitchRow}>
               <Text style={styles.authSwitchText}>
-                {authView === "login" ? "New to Dayframe?" : authView === "reset" ? "Remembered it?" : "Already have an account?"}
+                {authView === "login" ? "New to tocblocs?" : authView === "reset" ? "Remembered it?" : "Already have an account?"}
               </Text>
               <Pressable
                 accessibilityLabel={authView === "login" ? "Create an account" : "Log in with an existing account"}

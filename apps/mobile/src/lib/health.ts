@@ -1307,7 +1307,7 @@ export function friendlyHealthKitError(
   }
 
   if (lower.includes("denied") || lower.includes("not granted")) {
-    return "Apple Health access was not granted. Open iOS Settings and allow Dayframe to read the selected health data.";
+    return "Apple Health access was not granted. Open iOS Settings and allow tocblocs to read the selected health data.";
   }
 
   return `Unable to ${action}.`;

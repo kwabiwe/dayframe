@@ -480,7 +480,7 @@ export async function requestLocationAccess() {
     });
     return foreground.canAskAgain
       ? "Location permission was not enabled. You can try again when you are ready."
-      : "Location is denied. Open iOS Settings to allow Dayframe to use location.";
+      : "Location is denied. Open iOS Settings to allow tocblocs to use location.";
   }
 
   const background = await requestAlwaysLocationPermission();
@@ -488,11 +488,11 @@ export async function requestLocationAccess() {
     foregroundPermission: permissionLabel(foreground.status),
     backgroundPermission: permissionLabel(background.status),
     lastStatus: background.granted
-      ? "Always allowed. Dayframe can monitor saved places."
+      ? "Always allowed. tocblocs can monitor saved places."
       : "Background location is not enabled.",
     lastEventAt: new Date().toISOString()
   });
-  if (background.granted) return "Always allowed. Dayframe can monitor known places in the background.";
+  if (background.granted) return "Always allowed. tocblocs can monitor known places in the background.";
 
   const accuracyNote =
     foreground.ios?.accuracy === "reduced"
@@ -622,7 +622,7 @@ export async function setLocationLearningEnabled(
   });
   if (!started || !isLocationCaptureSnapshotCurrent(capture)) return "Location account changed.";
   return capture.context?.savedPlaceVisitsOnly
-    ? "Saved-place suggestions are on. Choose the places you want Dayframe to track."
+    ? "Saved-place suggestions are on. Choose the places you want tocblocs to track."
     : "Commute and regular-place learning is on. Suggestions are asked in Calendar.";
 }
 
@@ -836,7 +836,7 @@ async function registerGeofenceSelectionUnsafe(
 function geofenceSelectionStatus(mode: "all" | "nearest" | "priority", watched: number, total: number, withRoles: boolean) {
   if (mode === "all") return `Monitoring ${watched} saved ${watched === 1 ? "place" : "places"}.`;
   if (mode === "priority") {
-    return `Watching ${watched} of ${total} saved places by priority until Dayframe knows where you are; then the nearest are watched.`;
+    return `Watching ${watched} of ${total} saved places by priority until tocblocs knows where you are; then the nearest are watched.`;
   }
   return `Watching ${watched} of ${total} saved places: ${withRoles ? "Home and Work, then the nearest to you" : "the nearest to you"}. Places farther away are watched when you get closer.`;
 }
@@ -862,7 +862,7 @@ export async function refreshNearestGeofencesInLifecycleLane(captured: LocationC
   const capture = await captured;
   return repickNearestGeofencesUnsafe(capture, trigger, fixes).catch(async () => {
     await updateLocationDiagnostics({
-      lastStatus: "Couldn't refresh the nearest saved places. Dayframe tries again as you move.",
+      lastStatus: "Couldn't refresh the nearest saved places. tocblocs tries again as you move.",
       lastEventAt: new Date().toISOString()
     }, capture).catch(() => undefined);
     return 0;

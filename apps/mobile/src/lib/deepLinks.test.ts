@@ -17,7 +17,7 @@ vi.mock("expo-linking", () => ({
 const { enqueueShortcutAction } = await import("./deepLinks");
 const { resetShortcutStopRequestsForTests, takeShortcutStopRequest } = await import("./shortcutStopRequests");
 
-describe("Dayframe deep links", () => {
+describe("tocblocs deep links", () => {
   beforeEach(() => {
     apiMocks.enqueueEvent.mockReset();
     apiMocks.enqueueEvent.mockResolvedValue([]);

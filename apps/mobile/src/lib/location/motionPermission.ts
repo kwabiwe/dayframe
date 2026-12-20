@@ -26,13 +26,13 @@ export function motionFitnessPresentation(
     case "not_determined":
       return {
         label: "Not requested",
-        detail: "Lets Dayframe tell walking from driving and time journeys more precisely.",
+        detail: "Lets tocblocs tell walking from driving and time journeys more precisely.",
         action: { kind: "request", label: "Allow Motion & Fitness" }
       };
     case "denied":
       return {
         label: "Off",
-        detail: "Turn on Motion & Fitness for Dayframe in iOS Settings to time journeys more precisely.",
+        detail: "Turn on Motion & Fitness for tocblocs in iOS Settings to time journeys more precisely.",
         action: { kind: "open_settings", label: "Open iOS Settings" }
       };
     case "restricted":

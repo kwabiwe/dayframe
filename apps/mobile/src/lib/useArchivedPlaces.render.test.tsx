@@ -122,7 +122,7 @@ describe("useArchivedPlaces (location v3 PR 15b, PRD D19 A10)", () => {
     expect(latest.pendingRestored).toEqual([]);
     expect(latest.restoreMonitoringUnresolved).toBe(true);
     expect(mocks.announce).not.toHaveBeenCalledWith("Example Gym restored.");
-    expect(mocks.announce).toHaveBeenCalledWith("Example Gym is restored, but visits there aren't noticed yet. Dayframe will keep trying.");
+    expect(mocks.announce).toHaveBeenCalledWith("Example Gym is restored, but visits there aren't noticed yet. tocblocs will keep trying.");
     expect(latest.unmonitoredRestoredIn(ACCOUNT_A, [{ id: gym.id }])).toEqual([gym.id]);
     let recovered: string[] = [];
     act(() => { recovered = latest.settleMonitoredRestored(ACCOUNT_A, [gym.id]); });

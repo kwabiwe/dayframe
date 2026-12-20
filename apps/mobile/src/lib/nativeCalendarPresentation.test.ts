@@ -1097,7 +1097,7 @@ describe("native Calendar Blocks presentation", () => {
     }
   });
 
-  it("passes the Dayframe haptics setting to the native view", () => {
+  it("passes the tocblocs haptics setting to the native view", () => {
     const now = localTime(2026, 7, 10, 12, 0);
     const base = {
       data: bootstrap([]),

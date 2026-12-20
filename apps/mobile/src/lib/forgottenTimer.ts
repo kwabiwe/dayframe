@@ -27,7 +27,7 @@ async function requestDevice(owner: MobileAccountOwner, method: "GET" | "POST" |
     body: body === undefined ? undefined : JSON.stringify(body)
   }, {
     timeoutMilliseconds: 8_000,
-    timeoutMessage: "Dayframe couldn’t reach timer reminders. Try again.",
+    timeoutMessage: "tocblocs couldn’t reach timer reminders. Try again.",
     isCurrent: () => isAuthenticatedSessionSnapshotCurrent(session.snapshot)
   });
 }

@@ -99,7 +99,7 @@ export function validatePlaceForm(input: PlaceFormInput): PlaceFormValidation {
 export function foregroundLocationPermissionGuidance(permission: ForegroundPermissionState) {
   if (permission.granted) return null;
   return permission.canAskAgain === false
-    ? "Location is denied. Open iOS Settings to allow Dayframe to use location, then add this place again."
+    ? "Location is denied. Open iOS Settings to allow tocblocs to use location, then add this place again."
     : "Location permission is needed to add a place from where you are. You can try again when you are ready.";
 }
 

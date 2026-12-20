@@ -18,7 +18,7 @@ import {
 
 const modes = ["light", "dark"] as const;
 
-describe("Dayframe Blocks activity colours", () => {
+describe("tocblocs Blocks activity colours", () => {
   it("gives every palette entry readable on-block text in both themes", () => {
     const failures: string[] = [];
     for (const color of DAYFRAME_PALETTE) {

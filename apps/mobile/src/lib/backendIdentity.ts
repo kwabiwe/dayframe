@@ -9,9 +9,9 @@ export function resolveBackendIdentity(apiBase: string, explicit?: string | null
   if (explicit?.trim()) {
     const identity = explicit.trim();
     if (!/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,119}$/.test(identity))
-      throw new Error("Invalid Dayframe backend identity.");
+      throw new Error("Invalid tocblocs backend identity.");
     if (canonical && identity !== canonical)
-      throw new Error("Dayframe backend identity does not match its configured API environment.");
+      throw new Error("tocblocs backend identity does not match its configured API environment.");
     return identity;
   }
   return canonical;

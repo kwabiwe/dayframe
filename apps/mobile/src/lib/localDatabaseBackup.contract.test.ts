@@ -23,7 +23,7 @@ describe("local database backup exclusion", () => {
     expect(helper).toContain("values.isExcludedFromBackup = true");
   });
 
-  it("matches expo-sqlite's default directory, which every Dayframe database uses", () => {
+  it("matches expo-sqlite's default directory, which every tocblocs database uses", () => {
     const require = createRequire(import.meta.url);
     const sqliteRoot = require.resolve("expo-sqlite/package.json").replace(/package\.json$/, "");
     const module = readFileSync(`${sqliteRoot}ios/SQLiteModule.swift`, "utf8");

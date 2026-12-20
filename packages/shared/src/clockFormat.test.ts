@@ -11,7 +11,7 @@ import {
 } from "./clockFormat";
 
 describe("clock times of day (12/24-hour setting, 16 Oct 2026)", () => {
-  it("formats 24-hour times as Dayframe always has", () => {
+  it("formats 24-hour times as tocblocs always has", () => {
     expect(formatClockParts(9, 5, "24h")).toBe("09:05");
     expect(formatClockParts(0, 0, "24h")).toBe("00:00");
     expect(formatClockParts(23, 59, "24h")).toBe("23:59");

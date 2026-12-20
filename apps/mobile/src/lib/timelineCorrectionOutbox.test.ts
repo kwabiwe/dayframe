@@ -78,7 +78,7 @@ describe("the iPhone's timeline correction queue (location v4 step 12)", () => {
     const [first] = await outbox.readPendingTimelineCorrections(OWNER_A);
     expect(first).toMatchObject({ attemptCount: 1, failureKind: "retryable" });
     // Not before its retry time, unless forced.
-    const busy = vi.fn(async () => json(503, { error: "Dayframe is busy. Try again in a moment." }));
+    const busy = vi.fn(async () => json(503, { error: "tocblocs is busy. Try again in a moment." }));
     vi.stubGlobal("fetch", busy);
     expect(await outbox.synchroniseTimelineCorrections({ owner: OWNER_A })).toMatchObject({ reason: "retry_wait" });
     expect(busy).not.toHaveBeenCalled();

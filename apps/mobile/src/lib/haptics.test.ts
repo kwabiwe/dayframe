@@ -35,7 +35,7 @@ async function freshModule() {
   return import("./haptics");
 }
 
-describe("Dayframe haptics", () => {
+describe("tocblocs haptics", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     store.clear();

@@ -376,7 +376,7 @@ describe("restored places waiting for a refresh (Codex r1 on #508)", () => {
   });
 
   it("says honestly when visits at a restored place aren't noticed yet, and when they are again (Codex r4 on #508)", () => {
-    expect(restoredNotMonitoredMessage("Example Gym")).toBe("Example Gym is restored, but visits there aren't noticed yet. Dayframe will keep trying.");
+    expect(restoredNotMonitoredMessage("Example Gym")).toBe("Example Gym is restored, but visits there aren't noticed yet. tocblocs will keep trying.");
     expect(restoredMonitoredMessage("Example Gym")).toBe("Example Gym restored. Visits there are noticed again.");
   });
 

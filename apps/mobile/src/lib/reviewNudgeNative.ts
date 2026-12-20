@@ -28,7 +28,7 @@ export async function scheduleReviewNudge(fireAt: Date, body: string, accountKey
   await Notifications.cancelScheduledNotificationAsync(REVIEW_NUDGE_NOTIFICATION_ID).catch(() => undefined);
   await Notifications.scheduleNotificationAsync({
     identifier: REVIEW_NUDGE_NOTIFICATION_ID,
-    content: { title: "Dayframe", body, data: { kind: "review-nudge", accountKey }, sound: "default" },
+    content: { title: "tocblocs", body, data: { kind: "review-nudge", accountKey }, sound: "default" },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: fireAt }
   });
 }

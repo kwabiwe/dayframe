@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Dayframe",
+    "name": "tocblocs",
     "slug": "dayframe",
     "scheme": "dayframe",
     "version": "0.1.0",
@@ -29,11 +29,11 @@
           "fetch",
           "remote-notification"
         ],
-        "NSLocationWhenInUseUsageDescription": "Dayframe uses precise location to distinguish nearby saved places and show reviewable visit evidence.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Dayframe records visits and significant location changes in the background so journeys become private, reviewable activity suggestions before they become time entries.",
-        "NSHealthShareUsageDescription": "Dayframe reads sleep and workout summaries from Apple Health so they become reviewable activity events.",
-        "NSHealthUpdateUsageDescription": "Dayframe does not write health data, but iOS requires this description when health data access is enabled.",
-        "NSMotionUsageDescription": "Dayframe reads Motion & Fitness activity (still, walking or driving) to time your journeys and find short drives that location missed. It stays with your private location evidence and never logs time by itself."
+        "NSLocationWhenInUseUsageDescription": "tocblocs uses precise location to distinguish nearby saved places and show reviewable visit evidence.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "tocblocs records visits and significant location changes in the background so journeys become private, reviewable activity suggestions before they become time entries.",
+        "NSHealthShareUsageDescription": "tocblocs reads sleep and workout summaries from Apple Health so they become reviewable activity events.",
+        "NSHealthUpdateUsageDescription": "tocblocs does not write health data, but iOS requires this description when health data access is enabled.",
+        "NSMotionUsageDescription": "tocblocs reads Motion & Fitness activity (still, walking or driving) to time your journeys and find short drives that location missed. It stays with your private location evidence and never logs time by itself."
       }
     },
     "plugins": [
@@ -44,8 +44,8 @@
         "@kingstinct/react-native-healthkit",
         {
           "background": true,
-          "NSHealthShareUsageDescription": "Dayframe reads sleep and workout summaries from Apple Health so they become reviewable activity events.",
-          "NSHealthUpdateUsageDescription": "Dayframe does not write health data, but iOS requires this description when health data access is enabled."
+          "NSHealthShareUsageDescription": "tocblocs reads sleep and workout summaries from Apple Health so they become reviewable activity events.",
+          "NSHealthUpdateUsageDescription": "tocblocs does not write health data, but iOS requires this description when health data access is enabled."
         }
       ],
       "expo-sqlite"

@@ -123,7 +123,7 @@ final class DayframeDurationDialExpoView: ExpoView, UIGestureRecognizerDelegate 
       setNeedsDisplay()
       setNeedsLayout()
     } catch {
-      assertionFailure("Invalid Dayframe Duration Dial model: \(error)")
+      assertionFailure("Invalid tocblocs Duration Dial model: \(error)")
     }
   }
 

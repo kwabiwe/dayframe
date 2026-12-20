@@ -71,7 +71,7 @@ describe("the place and trip sheets' map (Codex r6 on #620)", () => {
 });
 
 describe("map appearance (UIA-027)", () => {
-  it("follows Dayframe's theme, not the system's, so neutral overlays read on it", () => {
+  it("follows tocblocs's theme, not the system's, so neutral overlays read on it", () => {
     for (const appearance of ["light", "dark"] as const) {
       let tree: ReactTestRenderer | undefined;
       act(() => {

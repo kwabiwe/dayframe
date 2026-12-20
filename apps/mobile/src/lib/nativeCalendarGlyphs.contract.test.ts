@@ -7,7 +7,7 @@ const swiftSources = readdirSync(iosRoot)
   .filter((name) => name.endsWith(".swift"))
   .map((name) => [name, readFileSync(`${iosRoot}${name}`, "utf8")] as const);
 
-describe("native Calendar draws Dayframe registry glyphs (UIA-064)", () => {
+describe("native Calendar draws tocblocs registry glyphs (UIA-064)", () => {
   it("uses no SF Symbols for zoom, place or tag", () => {
     for (const [name, source] of swiftSources) {
       expect(source, name).not.toContain("systemName:");

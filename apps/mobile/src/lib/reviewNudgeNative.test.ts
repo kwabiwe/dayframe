@@ -13,7 +13,7 @@ vi.mock("./config", () => ({ DAYFRAME_API_BASE: "https://test.invalid" }));
 vi.mock("./mobile-network", () => ({}));
 vi.mock("./secure-session", () => ({}));
 
-describe("Dayframe foreground notifications", () => {
+describe("tocblocs foreground notifications", () => {
   it("shows only the current account's Review alert and the current block's eight-hour alert", async () => {
     const isCurrentAccount = vi.fn(async (key: string | null) => key === "current-account");
     const isCurrentForgottenTimer = vi.fn(async (id: string) => id === "current-block");

@@ -206,6 +206,6 @@ export async function exportSyncDiagnosticHistory(
     }))
   }, null, 2);
   if (!isVisible() || !isSyncDiagnosticScopeCurrent(scope) || !isAuthenticatedSessionSnapshotCurrent(session.snapshot)) return false;
-  await share({ title: "Dayframe sync diagnostics", message });
+  await share({ title: "tocblocs sync diagnostics", message });
   return true;
 }

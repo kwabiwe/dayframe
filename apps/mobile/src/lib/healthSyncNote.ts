@@ -11,9 +11,9 @@ export function healthSyncNote(result: ManualSyncResult | null, { connected }: {
   if (outcomes.includes("authentication_required")) return "Sign in again to sync Apple Health.";
   if (outcomes.includes("needs_attention")) return "Some Health data needs attention. See “Something not syncing?”.";
   if (outcomes.some((outcome) => outcome === "transport_failure" || outcome === "server_busy" || outcome === "backoff")) {
-    return "Couldn't reach Dayframe. Your Health data is kept and syncs on its own.";
+    return "Couldn't reach tocblocs. Your Health data is kept and syncs on its own.";
   }
-  if (outcomes.some((outcome) => outcome !== "complete")) return "Sync didn't finish. Dayframe keeps trying on its own.";
+  if (outcomes.some((outcome) => outcome !== "complete")) return "Sync didn't finish. tocblocs keeps trying on its own.";
   if (outcomes.length) return "Synced just now.";
   // Both lanes are off when Apple Health was never connected, whatever the switches say.
   return connected ? "Nothing to sync: every Health type is off." : "Connect Apple Health first, then sync.";

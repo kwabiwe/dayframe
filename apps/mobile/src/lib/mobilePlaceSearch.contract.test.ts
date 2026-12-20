@@ -30,7 +30,7 @@ describe("mobile place editor contract", () => {
 
   it("keeps search, coordinates and names as separate editor state", () => {
     expect(editorSource).toContain('Address or place');
-    expect(editorSource).toContain('Name in Dayframe');
+    expect(editorSource).toContain('Name in tocblocs');
     expect(editorSource).toContain('Advanced coordinates');
     expect(editorSource).not.toContain("Address / Coordinates");
     expect(editorSource).toContain("nameTouched.current");

@@ -769,7 +769,7 @@ export default function PlaceEditorScreen() {
               <SettingsBlockGroup theme={theme} title="Name">
                 <TextInput
                   {...mobileTextProps("input")}
-                  accessibilityLabel="Name in Dayframe"
+                  accessibilityLabel="Name in tocblocs"
                   maxLength={120}
                   onChangeText={(value) => {
                     nameTouched.current = true;

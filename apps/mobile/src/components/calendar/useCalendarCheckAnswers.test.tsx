@@ -469,7 +469,7 @@ describe("Calendar › List answers (location v4 step 14, iPhone part 3b)", () =
       waiting.settleOutcome = null;
     });
 
-    it("says nothing when the store gives an answer up after Dayframe left during its slow write (Codex r12 on #610)", async () => {
+    it("says nothing when the store gives an answer up after tocblocs left during its slow write (Codex r12 on #610)", async () => {
       vi.mocked(Alert.alert).mockClear();
       let finish!: () => void;
       waiting.settleAnswerAfterCorrections.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve("abandoned"); }));

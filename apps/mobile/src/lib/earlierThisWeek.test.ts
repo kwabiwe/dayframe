@@ -102,7 +102,7 @@ describe("earlier this week", () => {
     expect(shortDuration(yesterday.totalSeconds)).toBe("1m");
   });
 
-  it("writes totals the one Dayframe way (UIA-042)", () => {
+  it("writes totals the one tocblocs way (UIA-042)", () => {
     expect(shortDuration(0)).toBe("0m");
     expect(shortDuration(35 * 60)).toBe("35m");
     expect(shortDuration(2 * 3600)).toBe("2h");

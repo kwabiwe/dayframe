@@ -119,11 +119,11 @@ struct TimerComplicationFace: View {
         }
         .padding(.horizontal, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Dayframe, \(Self.duration(seconds)) today")
+        .accessibilityLabel("tocblocs, \(Self.duration(seconds)) today")
       } else {
         DayframeMark().frame(height: 22)
           .widgetAccentable()
-          .accessibilityLabel(snapshot == nil ? "Dayframe" : "Dayframe, not recording")
+          .accessibilityLabel(snapshot == nil ? "tocblocs" : "tocblocs, not recording")
       }
     }
   }
@@ -158,7 +158,7 @@ struct TimerComplicationFace: View {
           Text("Tap to start a block").font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
         }
       case nil:
-        Text("Open Dayframe").font(.system(size: 19, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+        Text("Open tocblocs").font(.system(size: 19, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
       }
       if let today {
         TodayStrip(today: today, date: date, runningSince: runningSince)
@@ -203,7 +203,7 @@ struct TimerComplicationFace: View {
         }
       } else {
         DayframeMark().frame(height: 10).foregroundStyle(.secondary)
-        Text(todaySeconds == nil ? "DAYFRAME" : "TODAY")
+        Text(todaySeconds == nil ? "tocblocs" : "TODAY")
           .font(.system(size: 12, weight: .semibold))
           .foregroundStyle(.secondary)
       }
@@ -320,9 +320,9 @@ struct DayframeTimerComplication: Widget {
     }
     .configurationDisplayName(
       Bundle.main.bundleIdentifier == "com.layereight.dayframe.staging.watchkitapp.timercomplication"
-        ? "Dayframe Staging Timer" : "Dayframe Timer"
+        ? "tocblocs Staging Timer" : "tocblocs Timer"
     )
-    .description("See your running timer and open Dayframe.")
+    .description("See your running timer and open tocblocs.")
     .supportedFamilies([.accessoryCircular, .accessoryRectangular])
   }
 }

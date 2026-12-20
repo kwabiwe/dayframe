@@ -272,7 +272,7 @@ async function runRootRecoveryPass(_epoch?:number, context?:{dueOnly:boolean}) {
   let foregroundTimeEntriesNeeded = !timerPhaseActive;
   if (timerPhaseActive) {
     timerBackgroundLease = await beginTimerBackgroundExecution(
-      "Dayframe timer mutation recovery"
+      "tocblocs timer mutation recovery"
     );
   }
   const endTimerPhase = async (reason: "success" | "failure" | "cancelled") => {

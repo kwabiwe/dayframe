@@ -2115,7 +2115,7 @@ export function ActiveTimerEditSheet({
     setCopyError(null);
     const result = await onCopyCompletedEntry(entry, action).catch(() => ({
       ok: false as const,
-      message: "Dayframe could not save this change on your iPhone. Try again."
+      message: "tocblocs could not save this change on your iPhone. Try again."
     }));
     if (!finishMutation(token, result.ok ? "succeeded" : "failed")) return;
     if (result.ok) requestCoordinatedDismiss({ bypassDiscardConfirmation: true });

@@ -439,7 +439,7 @@ describe("mobile API client", () => {
     expect(await readOwnedAuthenticatedSessionSnapshot(nextOwner)).toMatchObject({status:"authenticated"});
   });
 
-  it("stores the Dayframe app session token after login", async () => {
+  it("stores the tocblocs app session token after login", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() =>
@@ -521,7 +521,7 @@ describe("mobile API client", () => {
     await expect(requestPasswordReset("someone@example.invalid")).rejects.toThrow("Password reset isn't available here.");
     expect(plainAuthError("Invalid login credentials", 400)).toBe("That email and password don't match.");
     expect(plainAuthError("Email not confirmed", 400)).toBe("Confirm your email first, then log in.");
-    expect(plainAuthError(undefined, 502)).toBe("Dayframe couldn't sign you in. Try again in a moment.");
+    expect(plainAuthError(undefined, 502)).toBe("tocblocs couldn't sign you in. Try again in a moment.");
     expect(plainAuthError("Enter a valid email and password.", 400)).toBe("Enter a valid email and password.");
     expect(plainAuthError("Enter a valid email and a password of at least 8 characters.", 400))
       .toBe("Enter a valid email and a password of at least 8 characters.");
@@ -950,7 +950,7 @@ describe("mobile API client", () => {
       expect.objectContaining({
         clientEventId: pending.clientEventId,
         failureKind: "retryable",
-        lastError: "Timer Stop is still pending. Dayframe will retry automatically."
+        lastError: "Timer Stop is still pending. tocblocs will retry automatically."
       })
     ]);
   });
@@ -2695,7 +2695,7 @@ describe("mobile API client", () => {
       failureCount: 9,
       serverFailureCount: 9,
       firstServerFailureAt: "2026-07-05T06:00:00.000Z",
-      lastError: "Unable to sync this event. Dayframe stopped retrying it after repeated server errors.",
+      lastError: "Unable to sync this event. tocblocs stopped retrying it after repeated server errors.",
       lastStatusCode: 500,
       lastAttemptedAt: "2026-07-06T08:00:00.000Z"
     };

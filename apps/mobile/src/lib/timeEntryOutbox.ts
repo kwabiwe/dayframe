@@ -819,7 +819,7 @@ async function runTimeEntryCommandDrain(input: {
     ) {
       const result = await withTimerBackgroundExecutionReservation(
         reservationKey,
-        "Dayframe timer Edit or Delete sync",
+        "tocblocs timer Edit or Delete sync",
         (signal) => runTimeEntryCommandDrain({
           ...input,
           signal,
@@ -868,7 +868,7 @@ async function runTimeEntryCommandDrain(input: {
       } catch {
         const current = await retainCommandFailure(original.clientCommandId, new Date().toISOString(), {
           kind: "retryable",
-          message: "Dayframe couldn't save the split's block ID yet."
+          message: "tocblocs couldn't save the split's block ID yet."
         });
         return outboxResult(current, input.owner, deliveredCount, true, "retryable_failure");
       }
@@ -1003,7 +1003,7 @@ async function runTimeEntryCommandDrain(input: {
         }
         const current = await retainCommandFailure(original.clientCommandId, attemptedAt, {
           kind: "retryable",
-          message: "Dayframe couldn't confirm this block change yet."
+          message: "tocblocs couldn't confirm this block change yet."
         });
         return outboxResult(current, input.owner, deliveredCount, true, "retryable_failure");
       }
@@ -1040,7 +1040,7 @@ async function runTimeEntryCommandDrain(input: {
         } catch {
           const current = await retainCommandFailure(original.clientCommandId, attemptedAt, {
             kind: "retryable",
-            message: "Dayframe couldn't confirm this split yet."
+            message: "tocblocs couldn't confirm this split yet."
           });
           return outboxResult(current, input.owner, deliveredCount, true, "retryable_failure");
         }
@@ -1115,7 +1115,7 @@ async function enqueueTimeEntryCommand(input: {
 }) {
   const activeOwner = await readActiveMobileAccount();
   if (!mobileAccountOwnersEqual(activeOwner, input.owner)) {
-    throw new Error("This change belongs to a different Dayframe account.");
+    throw new Error("This change belongs to a different tocblocs account.");
   }
   return withMutation(async () => {
     const all = await readAllCommands();
@@ -1263,7 +1263,7 @@ function timeEntryBackgroundExecutionKey(owner: MobileAccountOwner) {
 function reserveTimeEntryBackgroundExecution(owner: MobileAccountOwner) {
   return reserveTimerBackgroundExecution(
     timeEntryBackgroundExecutionKey(owner),
-    "Dayframe timer Edit or Delete sync"
+    "tocblocs timer Edit or Delete sync"
   );
 }
 
@@ -1555,7 +1555,7 @@ async function publishRunningSplitCorrelation(
   if (!split || !receipt?.correlationPending) return;
   const { recordTimerEntryIdCorrelation } = await import("./api");
   if (!await recordTimerEntryIdCorrelation(split.secondLocalId, receipt.secondEntryId, owner)) {
-    throw new Error("Dayframe could not store the split's second block ID.");
+    throw new Error("tocblocs could not store the split's second block ID.");
   }
   await withMutation(async () => {
     const all = await readAllCommands();

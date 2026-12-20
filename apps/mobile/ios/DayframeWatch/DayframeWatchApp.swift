@@ -151,7 +151,7 @@ struct WaitingView: View {
           Text("Waiting for your iPhone")
             .font(WatchStyle.display(17, relativeTo: .headline))
             .multilineTextAlignment(.center)
-          Text("Open Dayframe on your iPhone once and stay signed in.")
+          Text("Open tocblocs on your iPhone once and stay signed in.")
             .font(.footnote)
             .foregroundStyle(WatchStyle.textSecondary)
             .multilineTextAlignment(.center)
@@ -265,7 +265,7 @@ struct PhoneLinkUnavailablePill: View {
       .background(Capsule().fill(WatchStyle.surfaceMuted))
       .opacity(visible ? 1 : 0)
       .accessibilityHidden(!visible)
-      .accessibilityLabel("Live connection to Dayframe on iPhone unavailable")
+      .accessibilityLabel("Live connection to tocblocs on iPhone unavailable")
       .task(id: waitingForPhone) {
         showWarning = false
         guard waitingForPhone else { return }
@@ -616,10 +616,10 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     }
     var message: String {
       switch reason {
-      case .refused: return "The timer changed on your iPhone. Check Dayframe there."
+      case .refused: return "The timer changed on your iPhone. Check tocblocs there."
       case .noAnswer: return "Your iPhone didn’t answer. Nothing changed."
-      case .unconfirmed: return "Your iPhone didn’t answer. Check Dayframe there before trying again."
-      case .notReady: return "Open Dayframe on your iPhone, then try again."
+      case .unconfirmed: return "Your iPhone didn’t answer. Check tocblocs there before trying again."
+      case .notReady: return "Open tocblocs on your iPhone, then try again."
       }
     }
   }
@@ -667,7 +667,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
 
   var idleHint: String {
     if let deliveryLine { return deliveryLine }
-    return reachable ? "Tap to start a block" : "Open Dayframe on your iPhone to start"
+    return reachable ? "Tap to start a block" : "Open tocblocs on your iPhone to start"
   }
 
   var deliveryLine: String? {

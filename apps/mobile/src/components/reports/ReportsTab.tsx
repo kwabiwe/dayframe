@@ -927,7 +927,7 @@ function ReportsTabView({
             message={
               rangeFailure.offline
                 ? "Connect to the internet to load this range."
-                : "Dayframe couldn't load this range. Try again in a moment."
+                : "tocblocs couldn't load this range. Try again in a moment."
             }
             onAction={() => setReload((value) => value + 1)}
             testID="reports-unavailable"

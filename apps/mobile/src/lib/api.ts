@@ -667,7 +667,7 @@ export async function fetchPlacesBootstrap(): Promise<MobilePlacesData> {
         }
         return data;
       },
-      timeoutMessage: "Dayframe is taking too long to load places."
+      timeoutMessage: "tocblocs is taking too long to load places."
     }
   );
   if (response.status === 401) throw new AuthRequiredError();
@@ -725,7 +725,7 @@ async function fetchBootstrapNow(options: MobileBootstrapRequest): Promise<Mobil
         if (!value?.user?.id || !value.workspace?.id) throw new InvalidMobileAcknowledgementError();
         return value;
       },
-      timeoutMessage: "Dayframe is taking too long to open. Check your connection and try again."
+      timeoutMessage: "tocblocs is taking too long to open. Check your connection and try again."
     }
   );
   if (response.status === 401) {
@@ -742,7 +742,7 @@ async function fetchBootstrapNow(options: MobileBootstrapRequest): Promise<Mobil
   if (!response.ok) {
     throw new MobileHttpResponseError(
       response.status,
-      "Unable to load Dayframe API"
+      "Unable to load tocblocs API"
     );
   }
   if (!body) throw new InvalidMobileAcknowledgementError();
@@ -844,7 +844,7 @@ export async function requestPasswordReset(email: string) {
   const payload = await readJsonResponse<{ message?: string; error?: string }>(response).catch(() => ({} as { message?: string; error?: string }));
   if (response.status === 404) throw new MobileApiResponseError(404, "Password reset isn't available here.", true);
   if (!response.ok) {
-    throw new MobileApiResponseError(response.status, payload.error ?? "Dayframe couldn't send the reset email. Try again.", Boolean(payload.error));
+    throw new MobileApiResponseError(response.status, payload.error ?? "tocblocs couldn't send the reset email. Try again.", Boolean(payload.error));
   }
   return payload.message ?? "If an account uses that email, a reset link is on its way. Check your email.";
 }
@@ -860,7 +860,7 @@ export function plainAuthError(message: string | undefined, status: number) {
     return "Use at least 8 characters for the password.";
   }
   if (status === 429) return "Too many tries. Wait a minute, then try again.";
-  if (status >= 500 || !text) return "Dayframe couldn't sign you in. Try again in a moment.";
+  if (status >= 500 || !text) return "tocblocs couldn't sign you in. Try again in a moment.";
   return text;
 }
 
@@ -1121,7 +1121,7 @@ function enqueueActivityEvents(inputs: readonly ActivityEventDraft[]) {
     for (const owner of reservationOwners.values()) {
       await reserveTimerBackgroundExecution(
         activityQueueBackgroundExecutionKey(owner),
-        "Dayframe timer Start sync"
+        "tocblocs timer Start sync"
       );
     }
     const resultOwner = lastOwner;
@@ -1637,7 +1637,7 @@ async function syncQueueUnlocked(
   if (options.eventScope !== "non_timer" && options.eventScope !== "health") {
     return withTimerBackgroundExecutionReservation(
       activityQueueBackgroundExecutionKey(owner),
-      "Dayframe timer Start sync",
+      "tocblocs timer Start sync",
       (reservedSignal) => syncQueueItems(
         queue,
         { ...options, signal: options.signal ?? reservedSignal },
@@ -1859,7 +1859,7 @@ async function syncQueueItems(
         const removedEntryId = await acknowledgeSupersededTimerStart(owner, item.localId, correlatedId);
         const start = { localId: item.localId, owner, removedEntryId, message: "This block changed elsewhere and is no longer available." };
         if (!await settleRefusedTimerStart(start)) {
-          throw new Error("Dayframe couldn't save the block's final state. It will retry automatically.");
+          throw new Error("tocblocs couldn't save the block's final state. It will retry automatically.");
         }
         if (correlatedId) await removeTimerEntryIdCorrelation(item.localId, owner);
         if (item.runningSplitPredecessorId) {
@@ -2177,7 +2177,7 @@ export async function deliverPendingTimerStop(
           lane, event: "authentication_required", attempt, status
         }, pendingStop.clientEventId),
         timeoutMilliseconds: MOBILE_TIMER_STOP_REQUEST_TIMEOUT_MS,
-        timeoutMessage: "Timer Stop is still pending. Dayframe will retry automatically."
+        timeoutMessage: "Timer Stop is still pending. tocblocs will retry automatically."
       },
       async (response) => ({
         response,
@@ -3298,7 +3298,7 @@ function markNonTimerServerFailure(
   return {
     ...markQueueFailure(
       item,
-      parked ? `${message} Dayframe stopped retrying it after repeated server errors.` : message,
+      parked ? `${message} tocblocs stopped retrying it after repeated server errors.` : message,
       attemptedAt,
       parked ? "permanent" : "server",
       statusCode

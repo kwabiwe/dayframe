@@ -70,7 +70,7 @@ function Probe({ owner }: { owner: typeof OWNER | null }) {
 const probe: { current: ReturnType<typeof useAnswersAfterCorrections> | null } = { current: null };
 
 describe("the Dashboard's release of answers after corrections (Codex r2 on #610)", () => {
-  it("hides the waiting \"?\", and once Dayframe opens again with its corrections acknowledged, saves the answer through the Review outbox", async () => {
+  it("hides the waiting \"?\", and once tocblocs opens again with its corrections acknowledged, saves the answer through the Review outbox", async () => {
     storage.clear();
     review.enqueueReviewMutation.mockClear();
     outbox.pending = [{ clientCorrectionId: C1 }];
@@ -306,7 +306,7 @@ describe("the Dashboard's release of answers after corrections (Codex r2 on #610
     storage.failWrites = 0;
   });
 
-  it("gives an answer back but says nothing when Dayframe leaves during the runner's slow write (Codex r12 on #610)", async () => {
+  it("gives an answer back but says nothing when tocblocs leaves during the runner's slow write (Codex r12 on #610)", async () => {
     storage.clear();
     outbox.pending = [{ clientCorrectionId: C1 }];
     await answers.holdAnswerAfterCorrections(OWNER, { id: "m-slow", reviewItemId: "ri-1", logged: true, waitsFor: [C1] });

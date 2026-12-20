@@ -314,7 +314,7 @@ async function cacheNetworkEvidence(
       activeOwner?.workspaceId !== input.workspaceId ||
       activeOwner.userId !== input.userId
     ) {
-      throw new Error("The active Dayframe account changed.");
+      throw new Error("The active tocblocs account changed.");
     }
     throwIfRequestIsNotCurrent(input, request);
     completed = true;

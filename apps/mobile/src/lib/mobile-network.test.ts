@@ -117,7 +117,7 @@ describe("mobile API network boundary", () => {
     cancellation.name = "AbortError";
     expect(isMobileTransportFailure(cancellation)).toBe(false);
     expect(isMobileTransportFailure(
-      new MobileRequestTimeoutError("Dayframe opening timed out.")
+      new MobileRequestTimeoutError("tocblocs opening timed out.")
     )).toBe(false);
   });
 
@@ -132,7 +132,7 @@ describe("mobile API network boundary", () => {
     const request = mobileFetchWithTimeout(
       "https://dayframe.test/api/bootstrap",
       {},
-      { timeoutMilliseconds: 100, timeoutMessage: "Dayframe opening timed out." }
+      { timeoutMilliseconds: 100, timeoutMessage: "tocblocs opening timed out." }
     );
     const rejection = expect(request).rejects.toBeInstanceOf(MobileRequestTimeoutError);
     await vi.advanceTimersByTimeAsync(100);
@@ -153,7 +153,7 @@ describe("mobile API network boundary", () => {
     const request = mobileFetchWithTimeout(
       "https://dayframe.test/api/bootstrap",
       { signal: controller.signal },
-      { timeoutMilliseconds: 100, timeoutMessage: "Dayframe opening timed out." }
+      { timeoutMilliseconds: 100, timeoutMessage: "tocblocs opening timed out." }
     );
     controller.abort(cancellation);
 
@@ -170,7 +170,7 @@ describe("mobile API network boundary", () => {
     await expect(mobileFetchWithTimeout(
       "https://dayframe.test/api/bootstrap",
       {},
-      { timeoutMilliseconds: 100, timeoutMessage: "Dayframe opening timed out." }
+      { timeoutMilliseconds: 100, timeoutMessage: "tocblocs opening timed out." }
     )).resolves.toBe(response);
 
     expect(vi.getTimerCount()).toBe(0);

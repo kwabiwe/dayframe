@@ -1,7 +1,7 @@
 const appJson = require("./app.json");
 
 const production = {
-  name: "Dayframe",
+  name: "tocblocs",
   scheme: "dayframe",
   bundleIdentifier: "com.layereight.dayframe",
   appGroup: "group.com.layereight.dayframe",
@@ -10,7 +10,7 @@ const production = {
 };
 
 const staging = {
-  name: "Dayframe Staging",
+  name: "tocblocs Staging",
   scheme: "dayframe-staging",
   bundleIdentifier: "com.layereight.dayframe.staging",
   appGroup: "group.com.layereight.dayframe.staging",

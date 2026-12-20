@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@dayframe/shared";
 import Image from "next/image";
 
 type DayframeBrandProps = {
@@ -21,7 +22,7 @@ export function DayframeBrand({
       data-layout={layout}
       data-tone={tone}
       aria-hidden={decorative ? "true" : undefined}
-      aria-label={decorative ? undefined : "Dayframe"}
+      aria-label={decorative ? undefined : PRODUCT_NAME}
       role={decorative ? undefined : "img"}
     >
       {layout !== "wordmark" ? (
@@ -43,16 +44,16 @@ export function DayframeBrand({
             className="dayframe-brand-wordmark dayframe-brand-wordmark-light"
             src="/logos/dayframe-wordmark-light.svg"
             alt=""
-            width={1091}
-            height={243}
+            width={1070}
+            height={250}
             priority
           />
           <Image
             className="dayframe-brand-wordmark dayframe-brand-wordmark-dark"
             src="/logos/dayframe-wordmark-dark.svg"
             alt=""
-            width={1091}
-            height={243}
+            width={1070}
+            height={250}
             priority
           />
         </span>

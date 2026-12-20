@@ -52,7 +52,7 @@ export const DAYFRAME_PALETTE_PICKER_KEYS = [
 
 export const DAYFRAME_PALETTE_PICKER = DAYFRAME_PALETTE_PICKER_KEYS.map((key) => {
   const color = DAYFRAME_PALETTE.find((candidate) => candidate.key === key);
-  if (!color) throw new Error(`Missing Dayframe palette colour: ${key}`);
+  if (!color) throw new Error(`Missing tocblocs palette colour: ${key}`);
   return color;
 });
 

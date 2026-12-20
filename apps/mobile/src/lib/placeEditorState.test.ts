@@ -26,7 +26,7 @@ describe("place editor selection state", () => {
     });
   });
 
-  it("never overwrites a manually edited Dayframe name", () => {
+  it("never overwrites a manually edited tocblocs name", () => {
     expect(resolvedPlaceSelectionDraft(resolved, "Swimming", true).placeName).toBe("Swimming");
   });
 

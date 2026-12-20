@@ -105,7 +105,7 @@ export function locationResultText(choice: LocationChoice, suggestions: Suggesti
       if (suggestions === "off") return "iOS allows Always. Turn on suggestions to see visits and journeys in Calendar.";
       return "Location is on, including when your phone is locked.";
     case "while":
-      return "Location works while Dayframe is open. Visit and journey suggestions need Always, which you can switch on in Settings › Location.";
+      return "Location works while tocblocs is open. Visit and journey suggestions need Always, which you can switch on in Settings › Location.";
     case "off":
       return "Location is off. Blocks, Calendar and Apple Health still work. You can turn it on later in Settings.";
   }
@@ -130,7 +130,7 @@ export function healthResultText(choice: HealthChoice, pick: HealthPick) {
   switch (choice) {
     case "on":
       // iOS never tells an app whether read access was refused, so this says what was asked for.
-      return `Connected. Dayframe reads the ${[pick.sleep && "sleep", pick.workouts && "workouts and walks"].filter(Boolean).join(" and ")} you allowed in the Health sheet; change that any time in the Health app.`;
+      return `Connected. tocblocs reads the ${[pick.sleep && "sleep", pick.workouts && "workouts and walks"].filter(Boolean).join(" and ")} you allowed in the Health sheet; change that any time in the Health app.`;
     case "off":
       return "Apple Health isn't connected. Sleep and workouts won't come in until you connect it in Settings.";
     case "unavailable":
@@ -147,7 +147,7 @@ export function remindersResultText(choice: RemindersChoice) {
     case "off":
       return "No reminders. Today and Calendar still show what there is to check.";
     case "denied":
-      return "Notifications are off for Dayframe in iPhone Settings. Allow them there, then turn on Evening reminder in Settings.";
+      return "Notifications are off for tocblocs in iPhone Settings. Allow them there, then turn on Evening reminder in Settings.";
     case "failed":
       return "The reminder couldn't be switched on. Try again, or turn it on later in Settings.";
   }

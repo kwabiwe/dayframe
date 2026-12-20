@@ -793,7 +793,7 @@
 				CODE_SIGN_ENTITLEMENTS = Dayframe/Dayframe.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_APP_GROUP = group.com.layereight.dayframe;
-				DAYFRAME_DISPLAY_NAME = Dayframe;
+				DAYFRAME_DISPLAY_NAME = tocblocs;
 				DAYFRAME_KEYCHAIN_GROUP = com.layereight.dayframe.shared;
 				DAYFRAME_URL_SCHEME = dayframe;
 				DEVELOPMENT_TEAM = 65M773ZG6M;
@@ -836,7 +836,7 @@
 				CODE_SIGN_ENTITLEMENTS = Dayframe/Dayframe.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_APP_GROUP = group.com.layereight.dayframe;
-				DAYFRAME_DISPLAY_NAME = Dayframe;
+				DAYFRAME_DISPLAY_NAME = tocblocs;
 				DAYFRAME_KEYCHAIN_GROUP = com.layereight.dayframe.shared;
 				DAYFRAME_URL_SCHEME = dayframe;
 				DEVELOPMENT_TEAM = 65M773ZG6M;
@@ -872,7 +872,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Dayframe;
+				INFOPLIST_KEY_CFBundleDisplayName = tocblocs;
 				INFOPLIST_KEY_WKApplication = YES;
 				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
 				INFOPLIST_FILE = DayframeWatch/Info.plist;
@@ -1032,7 +1032,7 @@
 				CODE_SIGN_ENTITLEMENTS = DayframeLiveActivity/DayframeLiveActivity.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_APP_GROUP = group.com.layereight.dayframe;
-				DAYFRAME_DISPLAY_NAME = Dayframe;
+				DAYFRAME_DISPLAY_NAME = tocblocs;
 				DAYFRAME_KEYCHAIN_GROUP = com.layereight.dayframe.shared;
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1061,7 +1061,7 @@
 				CODE_SIGN_ENTITLEMENTS = DayframeLiveActivity/DayframeLiveActivity.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_APP_GROUP = group.com.layereight.dayframe;
-				DAYFRAME_DISPLAY_NAME = Dayframe;
+				DAYFRAME_DISPLAY_NAME = tocblocs;
 				DAYFRAME_KEYCHAIN_GROUP = com.layereight.dayframe.shared;
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1094,7 +1094,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_APP_GROUP = group.com.layereight.dayframe.staging;
-				DAYFRAME_DISPLAY_NAME = "Dayframe Staging";
+				DAYFRAME_DISPLAY_NAME = "tocblocs Staging";
 				DAYFRAME_KEYCHAIN_GROUP = com.layereight.dayframe.staging.shared;
 				DAYFRAME_URL_SCHEME = "dayframe-staging";
 				DEVELOPMENT_TEAM = 65M773ZG6M;
@@ -1192,7 +1192,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_APP_GROUP = group.com.layereight.dayframe.staging;
-				DAYFRAME_DISPLAY_NAME = "Dayframe Staging";
+				DAYFRAME_DISPLAY_NAME = "tocblocs Staging";
 				DAYFRAME_KEYCHAIN_GROUP = com.layereight.dayframe.staging.shared;
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1298,7 +1298,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Dayframe;
+				INFOPLIST_KEY_CFBundleDisplayName = tocblocs;
 				INFOPLIST_KEY_WKApplication = YES;
 				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
 				INFOPLIST_FILE = DayframeWatch/Info.plist;
@@ -1327,7 +1327,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Dayframe Staging";
+				INFOPLIST_KEY_CFBundleDisplayName = "tocblocs Staging";
 				INFOPLIST_KEY_WKApplication = YES;
 				CODE_SIGN_ENTITLEMENTS = DayframeWatchComplication/DayframeWatchComplication.entitlements;
 				INFOPLIST_FILE = DayframeWatch/Info.plist;
@@ -1355,7 +1355,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.watch;
-				DAYFRAME_WATCH_COMPLICATION_NAME = "Dayframe Timer";
+				DAYFRAME_WATCH_COMPLICATION_NAME = "tocblocs Timer";
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DayframeWatchComplication/Info.plist;
@@ -1380,7 +1380,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.staging.watch;
-				DAYFRAME_WATCH_COMPLICATION_NAME = "Dayframe Staging Timer";
+				DAYFRAME_WATCH_COMPLICATION_NAME = "tocblocs Staging Timer";
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DayframeWatchComplication/Info.plist;
@@ -1405,7 +1405,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DAYFRAME_WATCH_COMPLICATION_GROUP = group.com.layereight.dayframe.watch;
-				DAYFRAME_WATCH_COMPLICATION_NAME = "Dayframe Timer";
+				DAYFRAME_WATCH_COMPLICATION_NAME = "tocblocs Timer";
 				DEVELOPMENT_TEAM = 65M773ZG6M;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DayframeWatchComplication/Info.plist;

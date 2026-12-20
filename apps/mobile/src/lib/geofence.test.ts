@@ -1032,7 +1032,7 @@ describe("nearest-place geofences (location v3 PR 16b)", () => {
     expect(registered().some((region) => region.identifier.endsWith(":nearest-refresh"))).toBe(false);
     await expect(getLocationVisitDiagnostics()).resolves.toMatchObject({
       geofenceSelection: "priority",
-      lastStatus: "Watching 20 of 22 saved places by priority until Dayframe knows where you are; then the nearest are watched."
+      lastStatus: "Watching 20 of 22 saved places by priority until tocblocs knows where you are; then the nearest are watched."
     });
   });
 

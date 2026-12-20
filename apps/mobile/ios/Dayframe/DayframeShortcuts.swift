@@ -4,7 +4,7 @@ import Foundation
 @available(iOS 16.4, *)
 struct StartTrackingIntent: AppIntent {
   static var title: LocalizedStringResource = "Start tracking"
-  static var description = IntentDescription("Start a Dayframe block with an optional description, activity, and workspace.")
+  static var description = IntentDescription("Start a tocblocs block with an optional description, activity, and workspace.")
   static var openAppWhenRun: Bool = false
 
   @Parameter(title: "Description")
@@ -35,7 +35,7 @@ extension StartTrackingIntent: LiveActivityIntent {}
 @available(iOS 16.4, *)
 struct StopTrackingIntent: AppIntent {
   static var title: LocalizedStringResource = "Stop tracking"
-  static var description = IntentDescription("Stop the block Dayframe is recording.")
+  static var description = IntentDescription("Stop the block tocblocs is recording.")
   static var openAppWhenRun: Bool = false
 
   func perform() async throws -> some IntentResult {
@@ -52,7 +52,7 @@ struct StopTrackingIntent: AppIntent {
 @available(iOS 17.0, *)
 struct DayframeLiveActivityStopIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Stop recording"
-  static var description = IntentDescription("Stop the block Dayframe is recording, from the Live Activity.")
+  static var description = IntentDescription("Stop the block tocblocs is recording, from the Live Activity.")
   static var openAppWhenRun: Bool = false
   static var isDiscoverable: Bool = false
 

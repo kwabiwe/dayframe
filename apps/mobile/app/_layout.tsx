@@ -130,8 +130,8 @@ function ThemedStack() {
           gestureEnabled: true
         }}
       >
-        <Stack.Screen name="index" options={{ title: "Dayframe", gestureEnabled: false }} />
-        <Stack.Screen name="(tabs)" options={{ title: "Dayframe", gestureEnabled: false }} />
+        <Stack.Screen name="index" options={{ title: "tocblocs", gestureEnabled: false }} />
+        <Stack.Screen name="(tabs)" options={{ title: "tocblocs", gestureEnabled: false }} />
         <Stack.Screen name="settings" options={{ title: "Settings" }} />
         <Stack.Screen name="places" options={{ title: "Places" }} />
         <Stack.Screen name="place-editor" options={{ title: "Place" }} />
@@ -140,7 +140,7 @@ function ThemedStack() {
             prompt half-way. It fades in over the app rather than pushing. */}
         <Stack.Screen
           name="onboarding"
-          options={{ title: "Set up Dayframe", animation: reduceMotion ? "none" : "fade", gestureEnabled: false }}
+          options={{ title: "Set up tocblocs", animation: reduceMotion ? "none" : "fade", gestureEnabled: false }}
         />
         <Stack.Screen
           name="action/[verb]"

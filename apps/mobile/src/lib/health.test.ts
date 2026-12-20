@@ -137,7 +137,7 @@ describe("HealthKit mapping", () => {
     healthkitMocks.requestAuthorization.mockReturnValue(true);
   });
 
-  it("maps sleep samples into Dayframe sleep segments", () => {
+  it("maps sleep samples into tocblocs sleep segments", () => {
     const mapped = mapHealthKitSleepSample({
       uuid: "sleep-1",
       value: 3,
@@ -548,7 +548,7 @@ describe("HealthKit mapping", () => {
     expect(event.rawPayload.autoConfirm).toBe(false);
   });
 
-  it("maps workout samples into summarized Dayframe workouts", () => {
+  it("maps workout samples into summarized tocblocs workouts", () => {
     const mapped = mapHealthKitWorkoutSample({
       uuid: "workout-1",
       workoutActivityType: 52,

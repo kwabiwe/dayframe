@@ -13,7 +13,7 @@ export function normalizeApiBase(value: string | undefined | null) {
 
 export function assertUsableApiBase(value: string, options: ApiBaseOptions = {}) {
   const normalized = normalizeApiBase(value);
-  if (!normalized) throw new Error("Set EXPO_PUBLIC_DAYFRAME_API_BASE before starting Dayframe mobile.");
+  if (!normalized) throw new Error("Set EXPO_PUBLIC_DAYFRAME_API_BASE before starting tocblocs mobile.");
 
   let parsed: URL;
   try {
@@ -31,10 +31,10 @@ export function assertUsableApiBase(value: string, options: ApiBaseOptions = {})
   }
 
   if (parsed.protocol !== "https:") {
-    throw new Error("Hosted Dayframe mobile builds must use an https API URL.");
+    throw new Error("Hosted tocblocs mobile builds must use an https API URL.");
   }
   if (isLocal) {
-    throw new Error("Hosted Dayframe mobile builds cannot use localhost or LAN API URLs.");
+    throw new Error("Hosted tocblocs mobile builds cannot use localhost or LAN API URLs.");
   }
 
   return normalized;

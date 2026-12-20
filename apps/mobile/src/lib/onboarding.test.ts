@@ -91,7 +91,7 @@ describe("onboarding answers", () => {
   });
 
   it("words Apple Health by what was picked, and reminders by what iOS allowed (8-1b)", () => {
-    expect(healthResultText("on", { sleep: true, workouts: false })).toMatch(/^Connected\. Dayframe reads the sleep you allowed/);
+    expect(healthResultText("on", { sleep: true, workouts: false })).toMatch(/^Connected\. tocblocs reads the sleep you allowed/);
     expect(healthResultText("on", { sleep: true, workouts: true })).toMatch(/sleep and workouts and walks you allowed/);
     expect(remindersResultText("denied")).toMatch(/iPhone Settings/);
     const rows = onboardingSummary({ ...EMPTY_ONBOARDING_ANSWERS, health: "unavailable", reminders: "denied" });

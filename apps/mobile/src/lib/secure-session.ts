@@ -119,7 +119,7 @@ async function clearRuntimeContextIfCurrent(token: string) {
 
 export class SecureSessionUnavailableError extends Error {
   constructor() {
-    super("Dayframe can't read your sign-in right now. Unlock your iPhone, then reopen Dayframe.");
+    super("tocblocs can't read your sign-in right now. Unlock your iPhone, then reopen tocblocs.");
     this.name = "SecureSessionUnavailableError";
   }
 }

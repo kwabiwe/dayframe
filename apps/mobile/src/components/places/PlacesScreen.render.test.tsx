@@ -391,7 +391,7 @@ describe("Places › Archived › Restore when monitoring fails (Codex r4 on #50
     expect(monitoredWith(gym.id)).toHaveLength(1);
     // Not announced or shown as complete while visits there aren't noticed.
     expect(mocks.announce).not.toHaveBeenCalledWith("Example Gym restored.");
-    expect(mocks.announce).toHaveBeenCalledWith("Example Gym is restored, but visits there aren't noticed yet. Dayframe will keep trying.");
+    expect(mocks.announce).toHaveBeenCalledWith("Example Gym is restored, but visits there aren't noticed yet. tocblocs will keep trying.");
     expect(texts().join(" ")).toContain("visits there aren't noticed yet");
     // Monitoring recovers: a retry refreshes it and says so once.
     await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });

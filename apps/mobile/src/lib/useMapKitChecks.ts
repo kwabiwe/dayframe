@@ -7,7 +7,7 @@ const sharedRuns = new Set<number>();
 
 export function mapKitCheckNote(outcome: Exclude<MapKitCheckOutcome, { status: "ready" }>) {
   return outcome.status === "needs_location"
-    ? "Allow Location for Dayframe in iPhone Settings, then try again."
+    ? "Allow Location for tocblocs in iPhone Settings, then try again."
     : outcome.status === "no_position"
       ? "Your iPhone couldn't find where you are just now. Try again in a moment."
       : "Apple Maps couldn't be checked on this iPhone.";
@@ -52,7 +52,7 @@ export function useMapKitChecks({ onNote, share }: Options = {}) {
     }
     if (sharedRuns.has(run.id)) return;
     sharedRuns.add(run.id);
-    const present = callbacks.current.share ?? ((message: string) => Share.share({ title: "Dayframe Apple Maps checks", message }));
+    const present = callbacks.current.share ?? ((message: string) => Share.share({ title: "tocblocs Apple Maps checks", message }));
     await present(outcome.message).catch(() => undefined);
     if (!mounted.current) return;
     setNote("Finished · run it again at another place");

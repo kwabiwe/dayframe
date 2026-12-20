@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 describe("Motion & Fitness native contract", () => {
-  it("explains Motion & Fitness in Dayframe's own words in both the config and the built Info.plist", () => {
+  it("explains Motion & Fitness in tocblocs's own words in both the config and the built Info.plist", () => {
     const appJson = JSON.parse(read("../../../app.json"));
     const copy = appJson.expo.ios.infoPlist.NSMotionUsageDescription as string;
-    expect(copy).toMatch(/^Dayframe reads Motion & Fitness activity/);
+    expect(copy).toMatch(/^tocblocs reads Motion & Fitness activity/);
     expect(copy).toContain("never logs time by itself");
     expect(read("../../../ios/Dayframe/Info.plist")).toContain(copy.replace("&", "&amp;"));
   });

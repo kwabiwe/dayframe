@@ -33,7 +33,7 @@ describe("secure session startup contract", () => {
     expect(submitAuth).toContain("preserveAuthPasswordOnSignedOut.current = false");
     expect(submitAuth.slice(submitAuth.indexOf("} catch"))).not.toContain('setAuthPassword("")');
     expect(dashboardSource).toContain('if (authState === "opening")');
-    expect(dashboardSource).toContain("Opening Dayframe…");
+    expect(dashboardSource).toContain("Opening tocblocs…");
     expect(dashboardSource).toContain('accessibilityRole="progressbar"');
   });
 

@@ -533,7 +533,7 @@ describe("Revision 3 Reports owner", () => {
       tree.root.findByType("BlocksEmptyState" as never).props,
     ).toMatchObject({
       title: "Report didn't load",
-      message: "Dayframe couldn't load this range. Try again in a moment.",
+      message: "tocblocs couldn't load this range. Try again in a moment.",
       actionLabel: "Try again",
     });
     act(() => tree.unmount());

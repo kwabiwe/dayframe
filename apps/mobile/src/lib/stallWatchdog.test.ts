@@ -39,7 +39,7 @@ describe("JS stall watchdog", () => {
     __resetJsTasksForTests();
   });
 
-  it("answers once a second only while Dayframe is in front", () => {
+  it("answers once a second only while tocblocs is in front", () => {
     vi.useFakeTimers();
     const native = fakeNative();
     const appState = fakeAppState("background");

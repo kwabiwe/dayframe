@@ -150,7 +150,7 @@ function parkQueue() {
     failureCount: 8,
     serverFailureCount: 8,
     firstServerFailureAt: new Date(Date.now() - 25 * 3_600_000).toISOString(),
-    lastError: "Unable to sync this event. Dayframe stopped retrying it after repeated server errors.",
+    lastError: "Unable to sync this event. tocblocs stopped retrying it after repeated server errors.",
     lastStatusCode: 500,
     lastAttemptedAt: new Date().toISOString()
   }))));

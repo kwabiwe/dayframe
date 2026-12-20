@@ -27,8 +27,8 @@ describe("healthSyncNote", () => {
     expect(healthSyncNote(result({ outcome: "transport_failure" }, {}), connected)).toMatch(/^Couldn't reach Dayframe/);
     expect(healthSyncNote(result({}, { outcome: "server_busy" }), connected)).toMatch(/^Couldn't reach Dayframe/);
     expect(healthSyncNote(result({ outcome: "needs_attention" }, {}), connected)).toMatch(/needs attention/);
-    expect(healthSyncNote(result({}, { outcome: "cancelled" }), connected)).toBe("Sync didn't finish. Dayframe keeps trying on its own.");
-    expect(healthSyncNote(result({ outcome: "partial" }, {}), connected)).toBe("Sync didn't finish. Dayframe keeps trying on its own.");
+    expect(healthSyncNote(result({}, { outcome: "cancelled" }), connected)).toBe("Sync didn't finish. tocblocs keeps trying on its own.");
+    expect(healthSyncNote(result({ outcome: "partial" }, {}), connected)).toBe("Sync didn't finish. tocblocs keeps trying on its own.");
     expect(healthSyncNote(result({ outcome: "authentication_required" }, {}), connected)).toBe("Sign in again to sync Apple Health.");
     expect(healthSyncNote(null, connected)).toMatch(/^Couldn't sync/);
   });

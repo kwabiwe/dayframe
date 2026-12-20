@@ -25,7 +25,7 @@ export async function registerWatchSyncDevice(owner: MobileAccountOwner) {
     body: JSON.stringify({ token: token.data, environment })
   }, {
     timeoutMilliseconds: 8_000,
-    timeoutMessage: "Dayframe couldn’t register for timer updates.",
+    timeoutMessage: "tocblocs couldn’t register for timer updates.",
     isCurrent: () => isAuthenticatedSessionSnapshotCurrent(session.snapshot)
   });
   return response.ok ? "registered" : "unavailable";

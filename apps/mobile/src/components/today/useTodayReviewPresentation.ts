@@ -361,7 +361,7 @@ function presentationErrorKind(cause: unknown): TodayReviewPresentationErrorKind
 function presentationErrorCopy(kind: TodayReviewPresentationErrorKind) {
   switch (kind) {
     case "offline":
-      return "Today could not reach Dayframe. Showing the last saved view when available.";
+      return "Today could not reach tocblocs. Showing the last saved view when available.";
     case "validation":
       return "Today received an unavailable summary. Showing the last saved view when available.";
     case "cache":

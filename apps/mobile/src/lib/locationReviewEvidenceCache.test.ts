@@ -161,7 +161,7 @@ describe("Location Review evidence cache orchestration", () => {
       reviewItemId: evidence.reviewItemId
     });
 
-    await expect(oldAccountRequest).rejects.toThrow("active Dayframe account changed");
+    await expect(oldAccountRequest).rejects.toThrow("active tocblocs account changed");
     await expect(currentAccountRequest).resolves.toMatchObject({
       evidence,
       source: "network"
@@ -270,7 +270,7 @@ describe("Location Review evidence cache orchestration", () => {
     await expect(revalidateLocationReviewEvidence({
       ...owner,
       reviewItemId: evidence.reviewItemId
-    })).rejects.toThrow("active Dayframe account changed");
+    })).rejects.toThrow("active tocblocs account changed");
   });
 
   it("stops prefetch on its first failure and a later start can retry", async () => {

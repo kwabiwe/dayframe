@@ -490,7 +490,7 @@ export default function PlacesScreen() {
     confirmSheet.confirm({
       eyebrow: "Place suggestion",
       title: "Forget learned place?",
-      message: "Forget deletes this learned candidate. Dayframe may learn it again later if future visits provide enough evidence.",
+      message: "Forget deletes this learned candidate. tocblocs may learn it again later if future visits provide enough evidence.",
       confirmLabel: "Forget",
       confirmHint: "This can't be undone.",
       onConfirm: () => {
@@ -886,7 +886,7 @@ export default function PlacesScreen() {
               message={
                 loadFailure.offline
                   ? "Connect to the internet to see your saved places."
-                  : "Dayframe couldn't load your places. Try again in a moment."
+                  : "tocblocs couldn't load your places. Try again in a moment."
               }
               onAction={() => void load()}
               testID="places-unavailable"
@@ -999,7 +999,7 @@ export default function PlacesScreen() {
               layout={localLayoutTransition(reduceMotion)}
             >
               <ReflowBlockGroup
-                foot="Dayframe suggests a place after repeat visits on different days. Nothing is saved until you choose Save."
+                foot="tocblocs suggests a place after repeat visits on different days. Nothing is saved until you choose Save."
                 reduceMotion={reduceMotion}
                 theme={theme}
                 title="Suggested places"

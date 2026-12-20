@@ -137,12 +137,12 @@ export function couldntBeSentDetail(input: { permanentFailedCount: number; parke
   const refused = total - parked;
   const items = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
   if (parked === 0) {
-    return `${items(total)} from this iPhone couldn't be saved. Updating Dayframe and trying again may help; clearing removes ${total === 1 ? "it" : "them"} from this iPhone.`;
+    return `${items(total)} from this iPhone couldn't be saved. Updating tocblocs and trying again may help; clearing removes ${total === 1 ? "it" : "them"} from this iPhone.`;
   }
   if (refused === 0) {
-    return `${items(total)} from this iPhone kept getting server errors. Dayframe tries ${total === 1 ? "it" : "them"} again now and then while it syncs, or you can try again now; clearing removes ${total === 1 ? "it" : "them"} from this iPhone.`;
+    return `${items(total)} from this iPhone kept getting server errors. tocblocs tries ${total === 1 ? "it" : "them"} again now and then while it syncs, or you can try again now; clearing removes ${total === 1 ? "it" : "them"} from this iPhone.`;
   }
-  return `${items(total)} from this iPhone couldn't be sent: ${items(refused)} couldn't be saved, and ${items(parked)} kept getting server errors (Dayframe tries ${parked === 1 ? "it" : "those"} again now and then while it syncs). Trying again may help; clearing removes all ${total} from this iPhone.`;
+  return `${items(total)} from this iPhone couldn't be sent: ${items(refused)} couldn't be saved, and ${items(parked)} kept getting server errors (tocblocs tries ${parked === 1 ? "it" : "those"} again now and then while it syncs). Trying again may help; clearing removes all ${total} from this iPhone.`;
 }
 
 /**
@@ -169,7 +169,7 @@ export function placesWatchedSummary(input: {
   if (input.geofenceSelection === "priority" || total > watched) {
     return {
       value: `${watched} of ${total}`,
-      detail: "Your top places for now. Once Dayframe knows where you are, the places nearest you are watched."
+      detail: "Your top places for now. Once tocblocs knows where you are, the places nearest you are watched."
     };
   }
   return { value: String(watched), detail: watched === 1 ? "Your saved place is watched." : "All your saved places are watched." };

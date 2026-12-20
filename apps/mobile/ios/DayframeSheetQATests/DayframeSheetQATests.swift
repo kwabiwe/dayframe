@@ -45,7 +45,7 @@ final class DayframeSheetQATests: XCTestCase {
       app.launch()
       try require(
         app.state == .runningForeground,
-        "Dayframe did not reach the foreground after launch."
+        "tocblocs did not reach the foreground after launch."
       )
       try runConfiguredFlow()
       reporter.record("test_finished", success: true)
@@ -59,7 +59,7 @@ final class DayframeSheetQATests: XCTestCase {
     reporter.record("test_started", step: "tag_reliability", success: true)
     do {
       app.launch()
-      try require(app.state == .runningForeground, "Dayframe did not reach the foreground.")
+      try require(app.state == .runningForeground, "tocblocs did not reach the foreground.")
       try runTagFlow()
       reporter.record("test_finished", step: "tag_reliability", success: true)
     } catch {
@@ -77,7 +77,7 @@ final class DayframeSheetQATests: XCTestCase {
     reporter.record("test_started", step: "running_delete_reachability", success: true)
     do {
       app.launch()
-      try require(app.state == .runningForeground, "Dayframe did not reach the foreground.")
+      try require(app.state == .runningForeground, "tocblocs did not reach the foreground.")
       _ = try deleteFixture("existing", step: "running_delete_reachability", iteration: nil)
       reporter.record("test_finished", step: "running_delete_reachability", success: true)
     } catch {
@@ -843,13 +843,13 @@ final class DayframeSheetQATests: XCTestCase {
     }
     try require(
       app.state != .runningForeground,
-      "Dayframe remained foreground after the Home interruption.",
+      "tocblocs remained foreground after the Home interruption.",
       state: before
     )
     app.activate()
     try require(
       app.wait(for: .runningForeground, timeout: 10),
-      "Dayframe did not return to the foreground after interruption."
+      "tocblocs did not return to the foreground after interruption."
     )
     let recovered = try waitForSheet("background and foreground recovery") { state in
       SheetQAValue.bool(state, "ready") == true

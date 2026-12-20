@@ -280,7 +280,7 @@ export default function OnboardingScreen() {
 
   function keepWhileUsing() {
     setAnswers((current) => ({ ...current, location: "while", locationStage: "explain" }));
-    announce("Location works while Dayframe is open.");
+    announce("Location works while tocblocs is open.");
   }
 
   /** Always is allowed: switch on visit and journey suggestions, as Settings › Location does. */
@@ -630,7 +630,7 @@ function stepContent(step: OnboardingStep, answers: OnboardingAnswers, alwaysNee
       return {
         glyph: null,
         title: "Your day, built from blocks.",
-        lede: "Dayframe turns what you do, where you go and how you move into a day you can see. Suggestions are asked in Calendar, and nothing is logged until you say so.",
+        lede: "tocblocs turns what you do, where you go and how you move into a day you can see. Suggestions are asked in Calendar, and nothing is logged until you say so.",
         bullets: [],
         privacy: null,
         result: null
@@ -643,8 +643,8 @@ function stepContent(step: OnboardingStep, answers: OnboardingAnswers, alwaysNee
         lede: upgrade
           ? alwaysNeedsSettings
             ? "iOS has already asked about Always on this iPhone, so it won't ask again. In iPhone Settings, open Location and choose Always so trips aren't missed while your phone is in your pocket."
-            : "iOS will now ask whether Dayframe can use location when it isn't open. Choose Change to Always Allow so trips aren't missed while your phone is in your pocket."
-          : "Dayframe notices when you arrive, leave and travel, and suggests them as blocks for you to confirm.",
+            : "iOS will now ask whether tocblocs can use location when it isn't open. Choose Change to Always Allow so trips aren't missed while your phone is in your pocket."
+          : "tocblocs notices when you arrive, leave and travel, and suggests them as blocks for you to confirm.",
         bullets: upgrade || answers.location ? [] : [
           { glyph: "check", text: "You stay in charge. Suggestions are asked in Calendar. Only places you trust can log on their own, and only if you turn that on." },
           { glyph: "route", text: "Always works best. iOS asks twice: first while using the app, then for Always." }
@@ -662,7 +662,7 @@ function stepContent(step: OnboardingStep, answers: OnboardingAnswers, alwaysNee
       return {
         glyph: { name: "footprints", color: "amber" },
         title: "Tell walking from driving",
-        lede: "Your iPhone's motion chip knows when you're still, walking or in a car. Dayframe uses it to catch short trips that GPS alone can miss.",
+        lede: "Your iPhone's motion chip knows when you're still, walking or in a car. tocblocs uses it to catch short trips that GPS alone can miss.",
         bullets: answers.motion ? [] : [
           { glyph: "car", text: "Sharper start and end times for drives and walks." },
           { glyph: "zap", text: "Light on battery. Motion runs on a low-power chip, so GPS can rest more." }
@@ -674,16 +674,16 @@ function stepContent(step: OnboardingStep, answers: OnboardingAnswers, alwaysNee
       return {
         glyph: { name: "heart-pulse", color: "lime" },
         title: "Add sleep and workouts",
-        lede: "Bring in what Apple Health already knows. Choose what Dayframe may read; you can change it any time.",
+        lede: "Bring in what Apple Health already knows. Choose what tocblocs may read; you can change it any time.",
         bullets: [],
-        privacy: "Dayframe only reads. It never writes to Apple Health, and health data is never used for ads or analytics.",
+        privacy: "tocblocs only reads. It never writes to Apple Health, and health data is never used for ads or analytics.",
         result: answers.health ? { on: answers.health === "on", text: healthResultText(answers.health, answers.healthPick) } : null
       };
     case "reminders":
       return {
         glyph: { name: "bell", color: "blue" },
         title: "A nudge when there are things to check",
-        lede: "One quiet notification in the evening when there are things to check. Never more than one a day, and never for anything Dayframe logged on its own.",
+        lede: "One quiet notification in the evening when there are things to check. Never more than one a day, and never for anything tocblocs logged on its own.",
         bullets: [],
         privacy: "Notifications never include where you were. You can change the time or turn them off in Settings.",
         result: answers.reminders ? { on: answers.reminders === "on", text: remindersResultText(answers.reminders) } : null
@@ -746,7 +746,7 @@ function StepActions({
   if (step === "welcome") {
     return (
       <>
-        <PrimaryButton label="Set up Dayframe" onPress={onContinue} testID="onboarding-start" theme={theme} />
+        <PrimaryButton label="Set up tocblocs" onPress={onContinue} testID="onboarding-start" theme={theme} />
         <Text {...mobileTextProps("metadata")} style={[styles.note, { color: theme.textMuted }]}>About a minute. Every step can wait.</Text>
       </>
     );
@@ -1219,12 +1219,12 @@ function HealthPicks({ disabled, onToggle, pick, theme }: { disabled: boolean; o
 /** An example of the evening notification (sample). */
 function NotificationPreview({ theme }: { theme: MobileTheme }) {
   return (
-    <View accessibilityLabel="Example notification: Dayframe, 3 things to check from the last 7 days." accessible style={[styles.banner, { backgroundColor: theme.surface }]}>
+    <View accessibilityLabel="Example notification: tocblocs, 3 things to check from the last 7 days." accessible style={[styles.banner, { backgroundColor: theme.surface }]}>
       <View style={[styles.bannerIcon, { backgroundColor: theme.surfaceMuted }]}>
         <DayframeIcon color={theme.textPrimary} glyph="bell" size={16} />
       </View>
       <View style={styles.summaryText}>
-        <Text {...mobileTextProps("itemTitle")} style={[styles.summaryTitle, { color: theme.textPrimary }]}>Dayframe</Text>
+        <Text {...mobileTextProps("itemTitle")} style={[styles.summaryTitle, { color: theme.textPrimary }]}>tocblocs</Text>
         <Text {...mobileTextProps("metadata")} style={{ color: theme.textSecondary }}>3 things to check from the last 7 days.</Text>
       </View>
       <Text {...mobileTextProps("metadata")} style={{ color: theme.textMuted }}>20:00</Text>

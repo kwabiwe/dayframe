@@ -221,7 +221,7 @@ describe("native Live Activity presentation contract", () => {
     expect(directClient).toContain("runsNow: payload.startOutcome == nil");
   });
 
-  it("limits background delivery to the staging and production Dayframe APIs", () => {
+  it("limits background delivery to the staging and production tocblocs APIs", () => {
     const shortcuts = readFileSync(`${mobileRoot}ios/Dayframe/DayframeShortcuts.swift`, "utf8");
     const directClient = readFileSync(
       `${mobileRoot}ios/Dayframe/DayframeShortcutDirectEventClient.swift`,

@@ -75,9 +75,9 @@ describe("connectivity status ownership", () => {
 
     expect(dashboard).toContain("isRetryableMobileConnectivityFailure(error)");
     expect(dashboard).toContain("!expectedConnectivityFailure");
-    expect(dashboard).not.toContain('Alert.alert("Dayframe API"');
+    expect(dashboard).not.toContain('Alert.alert("tocblocs API"');
     expect(settings).toContain("!isRetryableMobileConnectivityFailure(error)");
-    expect(settings).not.toContain('Alert.alert("Dayframe API"');
+    expect(settings).not.toContain('Alert.alert("tocblocs API"');
     expect(dashboard).toContain("Check available storage and try again.");
     expect(dashboard).toContain("Check Settings › Sync help for details.");
   });

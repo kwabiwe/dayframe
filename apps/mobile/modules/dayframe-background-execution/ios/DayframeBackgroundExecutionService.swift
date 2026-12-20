@@ -63,7 +63,7 @@ final class DayframeBackgroundExecutionService {
 
   private func normalizedName(_ value: String) -> String {
     let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? "Dayframe timer sync" : String(trimmed.prefix(96))
+    return trimmed.isEmpty ? "tocblocs timer sync" : String(trimmed.prefix(96))
   }
 }
 

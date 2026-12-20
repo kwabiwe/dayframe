@@ -210,7 +210,7 @@ final class DayframeHealthBackgroundService {
 
   private func beginBackgroundWindowIfNeeded() {
     guard backgroundTask == .invalid else { return }
-    backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Dayframe Apple Health sync") {
+    backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "tocblocs Apple Health sync") {
       // UIKit calls this on the main thread and needs the task ended before it returns.
       let service = DayframeHealthBackgroundService.shared
       for wake in service.ledger.finishAll() { service.settle(wake, success: false) }

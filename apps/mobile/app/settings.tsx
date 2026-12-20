@@ -724,7 +724,7 @@ export default function SettingsScreen() {
       if (!options?.silent && !isRetryableMobileConnectivityFailure(error)) {
         Alert.alert(
           "Unable to refresh Settings",
-          "Dayframe could not refresh Settings. Try again in a moment."
+          "tocblocs could not refresh Settings. Try again in a moment."
         );
       }
     } finally {
@@ -1221,7 +1221,7 @@ export default function SettingsScreen() {
       : !shownHealthAccessKnown
         ? "Checking…"
         : healthPermissionStatus
-          ? "Allow Dayframe in the Health app"
+          ? "Allow tocblocs in the Health app"
           : "Not connected yet";
   const [healthPickerKey, setHealthPickerKey] = useState<HealthImportPreferenceKey | null>(null);
   const [healthDetailKey, setHealthDetailKey] = useState<HealthImportPreferenceKey | null>(null);
@@ -1493,7 +1493,7 @@ export default function SettingsScreen() {
         const result = await updateCategory(category.id, { isPinned: nextPinned });
         if (!(await activityOwnerStill(owner))) return;
         if (result.category.isPinned !== nextPinned) {
-          throw new Error("Dayframe couldn't save the pin. Try again in a moment.");
+          throw new Error("tocblocs couldn't save the pin. Try again in a moment.");
         }
         await load({ silent: true });
       } catch (error) {
@@ -1606,7 +1606,7 @@ export default function SettingsScreen() {
     void confirmForSession({
       eyebrow: "Sync help",
       title: "Clear unreadable changes?",
-      message: "Dayframe couldn't read these changes, so they can't be sent. Clearing removes only them.",
+      message: "tocblocs couldn't read these changes, so they can't be sent. Clearing removes only them.",
       confirmLabel: "Clear",
       confirmHint: "This can't be undone.",
       onConfirm: () => {
@@ -1622,7 +1622,7 @@ export default function SettingsScreen() {
     void confirmForSession({
       eyebrow: "Sync help",
       title: "Clear unreadable changes on this iPhone?",
-      message: "These changes couldn't be read, and Dayframe can't tell which account they belong to, so they can't be sent. Clearing removes only them.",
+      message: "These changes couldn't be read, and tocblocs can't tell which account they belong to, so they can't be sent. Clearing removes only them.",
       confirmLabel: "Clear",
       confirmHint: "This can't be undone.",
       onConfirm: () => {
@@ -1660,7 +1660,7 @@ export default function SettingsScreen() {
     void confirmForSession({
       eyebrow: "Sync help",
       title: "Clear changes that can't be sent?",
-      message: "Dayframe can't send these changes, so they'll be removed from this iPhone. Anything still sending is kept.",
+      message: "tocblocs can't send these changes, so they'll be removed from this iPhone. Anything still sending is kept.",
       confirmLabel: "Clear",
       confirmHint: "This can't be undone.",
       onConfirm: () => {
@@ -1783,7 +1783,7 @@ export default function SettingsScreen() {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
       };
       await Share.share({
-        title: `Dayframe sync diagnostics ${snapshot.exportedAt}`,
+        title: `tocblocs sync diagnostics ${snapshot.exportedAt}`,
         message: JSON.stringify(snapshot, null, 2)
       });
       if (isVisible()) await refreshQueueLatest();
@@ -1949,7 +1949,7 @@ export default function SettingsScreen() {
     const [local, native] = await Promise.all([getLocationStoreDiagnostics(owner), getNativeLocationIntelligenceStatus().catch(() => null)]);
     if (!mobileAccountOwnersEqual(owner, await readActiveMobileAccount()) || !isAuthenticatedSessionSnapshotCurrent(session.snapshot) || !isVisible()) return;
     await Share.share({
-      title: "Dayframe location diagnostics",
+      title: "tocblocs location diagnostics",
       message: JSON.stringify({
         exportedAt: new Date().toISOString(),
         rolloutMode: local.rolloutMode,
@@ -2079,7 +2079,7 @@ export default function SettingsScreen() {
         `${snapshot.healthKit.sleep.sessions.length} sleep sessions and ` +
         `${snapshot.healthKit.workouts.sampleCount} workouts exported.`;
       await Share.share({
-        title: `Dayframe Health debug ${snapshot.exportedAt}`,
+        title: `tocblocs Health debug ${snapshot.exportedAt}`,
         message: JSON.stringify(snapshot, null, 2)
       });
       if (isVisible()) setSyncHelpNote(summary);
@@ -2101,7 +2101,7 @@ export default function SettingsScreen() {
         const permissions = await requestHealthKitPermissions();
         updateHealthStatus(permissions);
         if (permissions.status !== "available") {
-          Alert.alert("Apple Health", permissions.notes || "Allow Dayframe to read sleep in the Health app, then try again.");
+          Alert.alert("Apple Health", permissions.notes || "Allow tocblocs to read sleep in the Health app, then try again.");
           return;
         }
       } catch (error) {
@@ -2186,7 +2186,7 @@ export default function SettingsScreen() {
     const unsynchronisedCount =
       diagnostics.waitingCount + diagnostics.needsAttentionCount;
     const reviewWarning = unsynchronisedCount > 0
-      ? `${unsynchronisedCount} Review ${unsynchronisedCount === 1 ? "choice" : "choices"} Dayframe hasn't confirmed yet will be removed from this iPhone. `
+      ? `${unsynchronisedCount} Review ${unsynchronisedCount === 1 ? "choice" : "choices"} tocblocs hasn't confirmed yet will be removed from this iPhone. `
       : "";
     void confirmForSession({
       eyebrow: "Account",
@@ -2218,7 +2218,7 @@ export default function SettingsScreen() {
     confirmSheet.confirm({
       eyebrow: "Account",
       title: "Finish signing out?",
-      message: "Dayframe couldn't finish signing out. This removes the sign-in still saved on this iPhone and anything not yet sent. Everything already synced stays in your account.",
+      message: "tocblocs couldn't finish signing out. This removes the sign-in still saved on this iPhone and anything not yet sent. Everything already synced stays in your account.",
       confirmLabel: "Sign out",
       confirmHint: "Changes not yet synced can't be recovered.",
       onConfirm: () => {
@@ -2270,7 +2270,7 @@ export default function SettingsScreen() {
       setSigningOut(false);
       Alert.alert(
         "Couldn't sign out",
-        error instanceof Error ? error.message : "Dayframe couldn't finish signing out."
+        error instanceof Error ? error.message : "tocblocs couldn't finish signing out."
       );
     }
   }
@@ -2377,7 +2377,7 @@ export default function SettingsScreen() {
               </SettingsBlockGroup>
 
               <SettingsBlockGroup
-                foot="Dayframe logs on its own only when it's clear: visits at places you trust, and trips between your places."
+                foot="tocblocs logs on its own only when it's clear: visits at places you trust, and trips between your places."
                 theme={theme}
                 title="Automatic tracking"
               >
@@ -2590,7 +2590,7 @@ export default function SettingsScreen() {
               >
                 {/* UIA-080: export lives on the web (every block, activity and place as a file). */}
                 <SettingsBlockRow
-                  accessibilityHint="Opens Dayframe's export in Safari"
+                  accessibilityHint="Opens tocblocs's export in Safari"
                   divider={false}
                   onPress={() => void openOnWeb("/settings#privacy-data")}
                   subtitle="Every block, activity and place"
@@ -2629,7 +2629,7 @@ export default function SettingsScreen() {
                   onPress={() => router.push({ pathname: "/onboarding", params: { from: "settings" } })}
                   testID="settings-setup-again"
                   theme={theme}
-                  title="Set up Dayframe again"
+                  title="Set up tocblocs again"
                 />
               </SettingsBlockGroup>
 
@@ -2647,7 +2647,7 @@ export default function SettingsScreen() {
                 </Text>
               </Pressable>
               <Text {...mobileTextProps("metadata")} style={styles.settingsFooter}>
-                Dayframe {Constants.expoConfig?.version ?? ""} · {workspaceLabel}
+                tocblocs {Constants.expoConfig?.version ?? ""} · {workspaceLabel}
               </Text>
             </View>
           ) : null}
@@ -2775,11 +2775,11 @@ export default function SettingsScreen() {
                 />
                 {/* UIA-084: the footnote's "on the web" is one tap away. */}
                 <SettingsBlockRow
-                  accessibilityHint="Opens Dayframe in Safari"
+                  accessibilityHint="Opens tocblocs in Safari"
                   onPress={() => void openOnWeb("/settings")}
                   testID="settings-account-open-web"
                   theme={theme}
-                  title="Open Dayframe on the web"
+                  title="Open tocblocs on the web"
                 />
               </SettingsBlockGroup>
               <Pressable
@@ -2831,7 +2831,7 @@ export default function SettingsScreen() {
                     <SettingsIssueRow
                       detail={issue.refusedSplit
                         ? `Stop tapped ${formatQueueTime(issue.occurredAt, clockFormat)}. ${issue.lastError}`
-                        : `Stopped ${formatQueueTime(issue.failedAt ?? issue.queuedAt, clockFormat)}. Dayframe couldn't save the Stop, so your account still shows the block running.`}
+                        : `Stopped ${formatQueueTime(issue.failedAt ?? issue.queuedAt, clockFormat)}. tocblocs couldn't save the Stop, so your account still shows the block running.`}
                       divider={index > 0}
                       key={issue.clientEventId}
                       theme={theme}
@@ -2849,7 +2849,7 @@ export default function SettingsScreen() {
                         ? `From ${formatQueueTime(issue.updatedAt, clockFormat)}. The block this was for was never saved, so there's nothing to change.`
                         : isTimeEntryVersionConflict(issue)
                           ? "The block changed before this edit could sync. Discard this edit, then open Calendar to change the current block."
-                          : `From ${formatQueueTime(issue.updatedAt, clockFormat)}. Dayframe couldn't save it, so your account keeps the earlier version.`}
+                          : `From ${formatQueueTime(issue.updatedAt, clockFormat)}. tocblocs couldn't save it, so your account keeps the earlier version.`}
                       divider={timerStopSyncIssues.length + index > 0}
                       key={issue.clientCommandId}
                       theme={theme}
@@ -2865,8 +2865,8 @@ export default function SettingsScreen() {
                   {reviewSyncIssues.map((issue, index) => (
                     <SettingsIssueRow
                       detail={issue.resolutionStatus === "resolution_unknown"
-                        ? `Saved ${formatQueueTime(issue.createdAt, clockFormat)}. Dayframe is still checking whether it reached your account; your choice is kept.`
-                        : `From ${formatQueueTime(issue.createdAt, clockFormat)}. Dayframe couldn't save it.`}
+                        ? `Saved ${formatQueueTime(issue.createdAt, clockFormat)}. tocblocs is still checking whether it reached your account; your choice is kept.`
+                        : `From ${formatQueueTime(issue.createdAt, clockFormat)}. tocblocs couldn't save it.`}
                       divider={timerStopSyncIssues.length + timeEntrySyncIssues.length + index > 0}
                       key={issue.clientMutationId}
                       theme={theme}
@@ -2907,7 +2907,7 @@ export default function SettingsScreen() {
                   ) : null}
                   {(timeEntrySyncDiagnostics?.quarantinedCount ?? 0) > 0 || (timeEntrySyncDiagnostics?.deviceQuarantinedCount ?? 0) > 0 ? (
                     <SettingsIssueRow
-                      detail="Some saved changes on this iPhone couldn't be read, so Dayframe set them aside. Clearing them removes only those unreadable copies."
+                      detail="Some saved changes on this iPhone couldn't be read, so tocblocs set them aside. Clearing them removes only those unreadable copies."
                       divider={timerStopSyncIssues.length + timeEntrySyncIssues.length + reviewSyncIssues.length + (queueDiagnostics.permanentFailedCount > 0 ? 1 : 0) > 0}
                       theme={theme}
                       title="Unreadable saved changes"
@@ -2945,7 +2945,7 @@ export default function SettingsScreen() {
                     const unreachable = !result || Object.values(result.lanes).some(
                       (lane) => lane.outcome === "transport_failure" || lane.outcome === "server_busy"
                     );
-                    setSyncHelpNote(unreachable ? "Couldn't reach Dayframe. Your changes are kept and send on their own." : null);
+                    setSyncHelpNote(unreachable ? "Couldn't reach tocblocs. Your changes are kept and send on their own." : null);
                   })}
                   subtitle={syncingQueue ? "Sending…" : "Safe to do any time"}
                   testID="sync-help-send"
@@ -3035,7 +3035,7 @@ export default function SettingsScreen() {
           {settingsSection === "automations" ? (
             <View style={styles.settingsBlocksStack}>
               <SettingsBlockGroup
-                foot="Always access lets Dayframe notice visits while it's closed. iOS can still pause it at times."
+                foot="Always access lets tocblocs notice visits while it's closed. iOS can still pause it at times."
                 theme={theme}
                 title="Access"
               >
@@ -3074,7 +3074,7 @@ export default function SettingsScreen() {
                   )}
                   subtitle={shownNudgePermission === "denied"
                     ? "Notifications are off in iPhone Settings"
-                    : "One notice, at most once a day, if Dayframe is closed while tracking"}
+                    : "One notice, at most once a day, if tocblocs is closed while tracking"}
                   testID="location-tracking-notice"
                   theme={theme}
                   title="Tell me if tracking stops"
@@ -3126,7 +3126,7 @@ export default function SettingsScreen() {
               </SettingsBlockGroup>
 
               <SettingsBlockGroup
-                foot="Dayframe only logs on its own at places you trust. Anything else is asked in Calendar."
+                foot="tocblocs only logs on its own at places you trust. Anything else is asked in Calendar."
                 theme={theme}
                 title="Places"
               >
@@ -3161,7 +3161,7 @@ export default function SettingsScreen() {
           {settingsSection === "health" ? (
             <View style={styles.settingsBlocksStack}>
               <SettingsBlockGroup
-                foot="Each one becomes a block you confirm in Calendar, or logs itself when Dayframe is sure."
+                foot="Each one becomes a block you confirm in Calendar, or logs itself when tocblocs is sure."
                 theme={theme}
                 title="Apple Health"
               >
@@ -3190,7 +3190,7 @@ export default function SettingsScreen() {
                 <SettingsBlockRow
                   accessibilityHint="Reads new sleep and workouts from Apple Health now"
                   onPress={() => void syncAppleHealth()}
-                  subtitle={syncingQueue ? "Syncing…" : healthSyncNoteText ?? "Dayframe also syncs on its own"}
+                  subtitle={syncingQueue ? "Syncing…" : healthSyncNoteText ?? "tocblocs also syncs on its own"}
                   testID="health-sync-now"
                   theme={theme}
                   title="Sync now"
@@ -3489,7 +3489,7 @@ function HealthTypeSheet({
             style={styles.activeEditScroller}
           >
             <SettingsBlockGroup
-              foot={enabled ? "Each one becomes a block you confirm in Calendar, or logs itself when Dayframe is sure." : undefined}
+              foot={enabled ? "Each one becomes a block you confirm in Calendar, or logs itself when tocblocs is sure." : undefined}
               theme={theme}
               title="Import"
             >
@@ -3590,9 +3590,9 @@ function HealthTypeSheet({
 
 /** Settings › Location › How suggestions work (UIA-022). */
 const LOCATION_SUGGESTION_ROWS: readonly BlocksInfoRow[] = [
-  { glyph: "inbox", lead: "Suggestions are asked in Calendar.", text: "Dayframe notices visits and journeys and shows them as blocks for you to confirm." },
+  { glyph: "inbox", lead: "Suggestions are asked in Calendar.", text: "tocblocs notices visits and journeys and shows them as blocks for you to confirm." },
   { glyph: "check", lead: "Saved places and trips log on their own.", text: "A clear stay at a saved place with Log automatically on, or a clear trip between two known places while Log trips automatically is on, can be logged automatically; anything less certain is asked in Calendar." },
-  { glyph: "footprints", lead: "Motion helps with trips.", text: "Motion & Fitness tells walking from driving. It stays with your location and never leaves Dayframe." },
+  { glyph: "footprints", lead: "Motion helps with trips.", text: "Motion & Fitness tells walking from driving. It stays with your location and never leaves tocblocs." },
   { glyph: "refresh-cw", lead: "iOS may pause updates.", text: "iOS can pause or limit background location, so a movement can be missed." }
 ];
 

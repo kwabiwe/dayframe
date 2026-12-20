@@ -19,7 +19,7 @@ describe("native tab configuration", () => {
     ]);
   });
 
-  it("draws Dayframe's own icons as template images inside the system Liquid Glass tab bar", () => {
+  it("draws tocblocs's own icons as template images inside the system Liquid Glass tab bar", () => {
     expect(Object.fromEntries(Object.entries(DAYFRAME_NATIVE_TABS).map(([tab, config]) => [tab, config.glyph]))).toEqual({
       today: DAYFRAME_APP_ICONS.today,
       calendar: DAYFRAME_APP_ICONS.calendar,

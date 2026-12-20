@@ -34,7 +34,7 @@ assert(symbol.includes('viewBox="0 0 1024 1024"'), "Symbol viewBox changed");
 assert(
   mark === symbol
     .replace('viewBox="0 0 1024 1024"', 'viewBox="170 145 655 685"')
-    .replace("<title id=\"title\">Dayframe colourful logo</title>", "<title id=\"title\">Dayframe colourful logo mark</title>"),
+    .replace("<title id=\"title\">tocblocs colourful logo</title>", "<title id=\"title\">tocblocs colourful logo mark</title>"),
   "Cropped mark must differ from the canonical symbol only by its viewBox and title"
 );
 assert((symbol.match(/<linearGradient\b/g) ?? []).length === 6, "Symbol must contain six gradients");
@@ -50,7 +50,7 @@ for (const color of [
   assert(symbol.includes(`stop-color="${color}"`), `Symbol colour ${color} changed or is missing`);
 }
 
-assert(outlined.includes('viewBox="0 0 1091 243"'), "Wordmark viewBox changed");
+assert(outlined.includes('viewBox="0 0 10700 2500"'), "Wordmark viewBox changed");
 assert((outlined.match(/<path\b/g) ?? []).length === 8, "Canonical wordmark must contain eight paths");
 assert((outlined.match(/fill="#1D1E22"/g) ?? []).length === 1, "Canonical wordmark fill changed");
 assert(!/<rect\b/.test(outlined), "Canonical wordmark gained a background");
@@ -84,7 +84,7 @@ assert(
 );
 assert(mobileBrand.includes('"0 0 1024 1024"'), "Mobile symbol viewBox changed");
 assert(mobileBrand.includes('"170 145 655 685"'), "Mobile cropped mark viewBox changed");
-assert(mobileBrand.includes('viewBox="0 0 1091 243"'), "Mobile wordmark viewBox changed");
+assert(mobileBrand.includes('viewBox="0 0 10700 2500"'), "Mobile wordmark viewBox changed");
 assert((mobileBrand.match(/<LinearGradient\b/g) ?? []).length === 6, "Mobile symbol must contain six gradients");
 assert(
   (mobileBrand.match(/x1="0" y1="0" x2="1" y2="1"/g) ?? []).length === 6,

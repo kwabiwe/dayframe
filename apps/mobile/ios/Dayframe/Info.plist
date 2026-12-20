@@ -52,17 +52,17 @@
 		<true/>
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Dayframe reads sleep and workout summaries from Apple Health so they become reviewable activity events.</string>
+	<string>tocblocs reads sleep and workout summaries from Apple Health so they become reviewable activity events.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Dayframe does not write health data, but iOS requires this description when health data access is enabled.</string>
+	<string>tocblocs does not write health data, but iOS requires this description when health data access is enabled.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Dayframe records visits and significant location changes in the background so journeys become private, reviewable activity suggestions before they become time entries.</string>
+	<string>tocblocs records visits and significant location changes in the background so journeys become private, reviewable activity suggestions before they become time entries.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>Dayframe records background visits so journeys can be reviewed before they become time entries.</string>
+	<string>tocblocs records background visits so journeys can be reviewed before they become time entries.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Dayframe uses precise location to distinguish nearby saved places and show reviewable visit evidence.</string>
+	<string>tocblocs uses precise location to distinguish nearby saved places and show reviewable visit evidence.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Dayframe reads Motion &amp; Fitness activity (still, walking or driving) to time your journeys and find short drives that location missed. It stays with your private location evidence and never logs time by itself.</string>
+	<string>tocblocs reads Motion &amp; Fitness activity (still, walking or driving) to time your journeys and find short drives that location missed. It stays with your private location evidence and never logs time by itself.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).expo.index_route</string>

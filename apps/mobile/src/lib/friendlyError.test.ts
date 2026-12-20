@@ -35,8 +35,8 @@ describe("friendly mobile error messages (staging feedback B2)", () => {
   });
 
   it("says a slow connection for a deadline and uses the fallback for a busy server", () => {
-    expect(friendlyMobileErrorMessage(new MobileRequestTimeoutError("Dayframe is taking too long"), "x")).toBe(SLOW_CONNECTION_MESSAGE);
-    expect(friendlyMobileErrorMessage(new MobileHttpResponseError(503, "Unable to load Dayframe API"), "Couldn't save. Try again.")).toBe(
+    expect(friendlyMobileErrorMessage(new MobileRequestTimeoutError("tocblocs is taking too long"), "x")).toBe(SLOW_CONNECTION_MESSAGE);
+    expect(friendlyMobileErrorMessage(new MobileHttpResponseError(503, "Unable to load tocblocs API"), "Couldn't save. Try again.")).toBe(
       "Couldn't save. Try again."
     );
     expect(friendlyMobileErrorMessage(new MobileApiResponseError(500, "relation \"places\" does not exist", true), "fallback")).toBe("fallback");
