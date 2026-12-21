@@ -177,7 +177,7 @@ Log in offers "Forgot password?" in provider mode. `POST /api/auth/password-rese
 
 In each Supabase project's Authentication › URL Configuration, allow the exact reset URL for each supported web host. Production needs `https://tocblocs.com/reset-password` and `https://dayframe-web.vercel.app/reset-password`. Staging needs `https://staging.tocblocs.com/reset-password` and `https://dayframe-staging.vercel.app/reset-password`. An unlisted redirect falls back to the project's Site URL. Test from each supported login hostname because the sending project can deliver a valid email that lands on the homepage.
 
-Staging uses Zoho ZeptoMail EU for Supabase Auth emails. Production uses the built-in sender pending the Staging invitation and recovery checks. [Account email templates and rollout](tocblocs-launch.md#supabase-account-emails)
+Staging and production use separate Zoho ZeptoMail EU send credentials for Supabase Auth emails. Both projects allow their own branded reset path and their existing Vercel fallback. [Account email templates and rollout](tocblocs-launch.md#supabase-account-emails)
 
 ## Eight-hour timer reminders
 

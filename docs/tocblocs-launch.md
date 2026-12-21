@@ -19,4 +19,6 @@ A future public release would need its own approval, public support contact, pri
 
 The [six account email templates](tocblocs-auth-email.json) contain subjects and message bodies only. Links use the URL issued by the sending Supabase project. Reauthentication uses the provider’s one-time code. Before applying a template, compare its placeholders with the active template to preserve the existing flow.
 
-Staging sends these emails from `accounts@tocblocs.com` through Zoho ZeptoMail EU. Replies reach the accounts alias in Zoho Mail. Before enabling production delivery, use a disposable Staging user to accept an invitation, set a first password and sign in. Separately request recovery from the branded Staging login and verify the delivered link, password change and subsequent sign-in.
+Staging and production send these emails from `accounts@tocblocs.com` through Zoho ZeptoMail EU. Each Supabase project has a separate send credential. Replies reach the accounts alias in Zoho Mail.
+
+Dashboard invitations return to the issuing project’s Site URL. The homepage sends a verified invitation to the first-password form on the same host. Password resets requested at either branded login return to that environment’s exact `/reset-password` URL. When changing mail delivery, test both flows with a disposable Staging user and verify a fresh sign-in after each password change.
