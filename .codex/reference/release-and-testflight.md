@@ -38,13 +38,15 @@ Do not conclude a fix failed until all relevant surfaces are checked.
 
 The lane configuration is stable, but the build record is only a dated repository fact. `docs/feature-fix-tracker.md` must say when main contains later mobile code.
 
-- App: Dayframe Time Tracker
+- App: tocblocs
 - App Store Connect app id: `6787881096`
 - Bundle id: `com.layereight.dayframe`
 - Team: `65M773ZG6M`
 - Version: `0.1.0`
-- Last repository-recorded verified build: `0.1.0 (162)` (2026-12-10)
+- Last repository-recorded verified build: `0.1.0 (173)` (2026-12-21)
 - Group: `Internal Health Debug`
+- Build 173 from `41e6dc00edfa9568278886466cf3a7ccdd968d4b` brings invite-only account screens and Apple and Google sign-in to tocblocs. Apple delivery `048b227e-edeb-4c4a-b46c-f44b8f9e19ad`, VALID, INTERNAL_ONLY, Internal Health Debug IN_BETA_TESTING. Export compliance, en-GB notes and group membership verified. Signed app, Watch, complication and Live Activity checked.
+- Hosting PASS testflight 41e6dc00e vs 00fbc1dc5. Matched replay 4956 ms CPU (repeat 4920) vs fresh control 5112, estimated 130874 DB bytes, 435 queries, 22 requests, zero polls, one deliberate retry and silent idle. Historical control flagged timer bootstrap and Health. Fresh control measured 224 and 490 ms vs repeat 273 and 480 ms. Keep watching bootstrap. Also passed against the previous release. Staging 173 on iPhone 17 Pro, 318 s after warm-up, 3.9% CPU and -0.68 MiB/min vs 3.9% and +0.45.
 - Build 162 from `ee92024b6c4e60d1f6233c023e0e4d206391eb55` brings saved-place capture and opt-in trips to production. Home can be a trip endpoint with visits off. Apple delivery `9edcd240-5c74-4214-88f4-a6b45f3f0451` is VALID, INTERNAL_ONLY and IN_BETA_TESTING in Internal Health Debug with en-GB notes and export compliance verified. Signed Staging 169 on iPhone 17 Pro passed the 314-second warmed Today check at 4.0% CPU and +1.58 MiB/min, against the build 119 baseline of 6.8% and about +1.3 MiB/min. Warm-up was 3.9% and +0.28 MiB/min. The Staging timer was stopped and removed. The owner waived the real-trip check for this release. Production migration and smoke passed.
 - Build 161 from `742f16be417a8b1aaf7f0703c6dbdbb4c8433efd` defaults Log automatically on when saving a new iPhone place. Both hosted lanes serve the same commit. Apple delivery `bfabc04b-49ff-431d-b9d3-296825422ab0` is VALID and IN_BETA_TESTING in Internal Health Debug, with en-GB notes and export compliance verified. Signed Staging 166 on iPhone 17 Pro measured 3.5% CPU and +0.48 MiB/min over 318 seconds after a warm-up of 3.7% CPU and +1.19 MiB/min. The same foreground test was below the 10% CPU and 2 MB/min budgets. Staging test blocks were stopped and removed. Workspace CI and both PostGIS profiles passed after validation-only follow-up `ab62335b`. This release left saved-place-only capture behind an isolated QA flag.
 - Build 158 from `505b630f67b346010418b65853383d3405bd6a2f` includes the approved iPad alignment changes across Today, Calendar and Reports. Apple delivery and build ID `b24dad54-a1e1-4a1c-b962-4f83e99cea35`. App Store Connect verified `VALID`, export compliance, en-GB notes and `IN_BETA_TESTING` in Internal Health Debug. Signed Staging 27 on the iPhone 17 Pro passed the warmed Today gate at 2.9846% CPU and +0.7991 MiB/min over 314.613 seconds, against build 157 at 4.6% and +1.23 MiB/min. Start, Stop, Calendar and Reports passed on Staging. Apple reported missing dSYMs for React, ReactNativeDependencies and Hermes.

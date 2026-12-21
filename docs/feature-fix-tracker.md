@@ -10,6 +10,8 @@ PR #197 reconciliation: current main verified at `a48abcc4ca55de68009b33a401f367
 
 ## Evidence snapshot
 
+- 21 Dec 2026. Production web and private TestFlight 173 on `41e6dc00e` include invite-only access and Apple and Google login. Owner verified Apple and Google login on Staging web and iPhone. Production registration denied and provider redirects checked. Production user consent, installed build and a full post-release UTC day of billed usage remain unverified.
+
 - Internal TestFlight 0.1.0 (158) from `505b630f6` was verified in Internal Health Debug on 3 Dec 2026. Today’s paired panels align, Calendar puts the date and view controls on one row, and Reports includes direct date ranges and matching analysis panels on iPad. The owner approved the iPad Simulator visuals. Signed Staging 27 passed Start, Stop, Calendar, Reports and the iPhone 17 Pro performance gate.
 - Internal TestFlight 0.1.0 (157) from `9f4c16ce6` was verified in Internal Health Debug on 1 Dec 2026. It adds today's date to the Watch rectangle complication, keeps the Watch connected after the iPhone app is closed, and relays timer changes to a backgrounded iPhone and Watch by silent push (production migration `202612010001_watch_sync_devices` applied first). Signed Staging build 26 on the wired iPhone 17 Pro passed the gate at 4.6% CPU and +1.23 MB/min over 324 seconds.
 - Internal TestFlight 0.1.0 (156) from `daf3c0bc4` was verified in Internal Health Debug on 30 Nov 2026. The release adds adaptive Calendar, Today and Reports layouts and shared pull-to-refresh. Signed Staging build 25 on the wired iPhone 17 Pro passed the warmed gate at 4.7164% CPU and +1.1306 MB/min over 386.925 seconds.
