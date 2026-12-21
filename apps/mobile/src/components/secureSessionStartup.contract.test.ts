@@ -17,7 +17,7 @@ describe("secure session startup contract", () => {
 
   it("uses one branded post-auth opening state and clears the password only after load", () => {
     const submitAuth = dashboardSource.slice(
-      dashboardSource.indexOf("async function submitAuth()"),
+      dashboardSource.indexOf("async function submitAuth("),
       dashboardSource.indexOf("const enteringStyle")
     );
     const openingIndex = submitAuth.indexOf('setAuthState("opening")');

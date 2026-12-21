@@ -20,7 +20,8 @@ export function readPasswordLink(hash: string): PasswordLink | null {
 }
 
 /** Set a password from an invitation or a recovery email. */
-export function PasswordResetForm() {
+export function PasswordResetForm({signedIn = false}: {signedIn?: boolean} = {}) {
+  const [bare] = useState(() => typeof window !== "undefined" && !window.location.hash);
   // PasswordResetClient mounts this form only in the browser.
   const [tokens, setTokens] = useState(() =>
     typeof window === "undefined" ? null : readPasswordLink(window.location.hash));
@@ -70,24 +71,30 @@ export function PasswordResetForm() {
     }
   }
 
+  if (bare) return <div className="auth-card-head">
+    <h1>{signedIn ? "You’re signed in" : "Forgot your password?"}</h1>
+    <p>{signedIn ? "You can change your password in Account settings." : "Request a link to choose a new password."}</p>
+    <Link className="account-action" href={signedIn ? "/settings" : "/login?reset=1"}>{signedIn ? "Go to Account settings" : "Request reset link"}</Link>
+    <Link className="auth-switch" href={signedIn ? "/" : "/login"}>{signedIn ? "Back to Today" : "Back to log in"}</Link>
+  </div>;
   return (
     <AuthCardMotion view={status === "done" || status === "invalid" ? status : "form"}>
     <section className="auth-card-view">
       <div className="auth-card-head">
         <h1 ref={headingRef} tabIndex={-1}>{status === "done"
           ? (invited ? "Password set" : "Password changed")
-          : (invited ? "Set your first password" : "New password")}</h1>
+          : status === "invalid" ? "This link has expired" : (invited ? "You’re invited" : "Set a new password")}</h1>
         <p aria-live="polite">
           {status === "done"
             ? (invited ? "Log in with your email and new password to open tocblocs." : "You're signed out everywhere. Log in with your new password, on the web and on your iPhone.")
             : status === "invalid"
               ? "This link has expired or was already used. Request a new invitation or use Forgot password from Log in."
-              : "Choose a new password for your tocblocs account."}
+              : invited ? "Create a password to start tracking your time." : "Choose a new password for your tocblocs account."}
         </p>
       </div>
       {status === "ready" || status === "saving" ? (
         <form className="auth-card-form" onSubmit={submit} aria-busy={status === "saving"}>
-          <Field htmlFor="reset-password" label="New password">
+          <Field htmlFor="reset-password" label={invited ? "Create a password" : "New password"}>
             <span className="ui-compound-control auth-password-field">
               <input
                 aria-describedby="reset-password-hint"
@@ -114,10 +121,11 @@ export function PasswordResetForm() {
           <p className="auth-hint" id="reset-password-hint">At least 8 characters.</p>
           {error ? <p className="auth-message is-error" role="alert">{error}</p> : null}
           <Button className="w-full" disabled={status === "saving"} type="submit" variant="primary">
-            {status === "saving" ? "Saving…" : "Set password"}
+            {status === "saving" ? "Saving…" : invited ? "Create account" : "Save new password"}
           </Button>
         </form>
       ) : null}
+      {status === "invalid" && <Link className="account-action" href={signedIn ? "/settings" : "/login?reset=1"}>{signedIn ? "Account settings" : "Request a new link"}</Link>}
       {status === "done" || status === "invalid" ? (
         <p className="auth-switch auth-switch--standalone">
           <Link href="/login">Log in</Link>

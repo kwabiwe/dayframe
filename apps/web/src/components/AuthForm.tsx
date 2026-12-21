@@ -1,5 +1,6 @@
 "use client";
 
+import { SocialLogin } from "./SocialLogin";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
@@ -12,16 +13,18 @@ type AuthMode = "login" | "signup";
 type AuthFormStatus = "idle" | "submitting" | "opening" | "error" | "email-confirmation";
 
 export function AuthForm({
+  requestReset = false,
   allowPasswordReset = false,
   mode,
   next = null
 }: {
   /** Hosted (provider) sign-in only: "Forgot password?" sends a Supabase reset email (UIA-317). */
+  requestReset?: boolean;
   allowPasswordReset?: boolean;
   mode: AuthMode;
   next?: string | null;
 }) {
-  const [resetting, setResetting] = useState(false);
+  const [resetting, setResetting] = useState(requestReset && allowPasswordReset);
   // Coming back from Reset password puts focus on this card's heading (not the page body).
   const [returnedFromReset, setReturnedFromReset] = useState(false);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
@@ -121,11 +124,11 @@ export function AuthForm({
     return (
       <section className="auth-card-view">
         <div className="auth-card-head">
-          <h1 ref={headingRef} tabIndex={-1}>{isSignup ? "Create account" : "Log in"}</h1>
+          <h1 ref={headingRef} tabIndex={-1}>{isSignup ? "Create account" : "Welcome back"}</h1>
           <p>
             {isSignup
               ? "Create your tocblocs account and personal workspace."
-              : "Use your tocblocs account to open your workspace."}
+              : "Log in to your tocblocs account."}
           </p>
         </div>
         <form className="auth-card-form" onSubmit={submit} aria-busy={status === "submitting"}>
@@ -212,6 +215,7 @@ export function AuthForm({
                 : isSignup ? "Create account" : "Log in"}
           </Button>
 
+          {allowPasswordReset && !isSignup && <SocialLogin next={next} disabled={formLocked} />}
           <p className="auth-switch">
             {isSignup ? "Already have an account?" : "New to tocblocs?"}{" "}
             <Link
@@ -224,7 +228,7 @@ export function AuthForm({
                 router.push(`${otherModeHref}${window.location.hash}`);
               }}
             >
-              {isSignup ? "Log in" : "Create one"}
+              {isSignup ? "Log in" : allowPasswordReset ? "Use an invitation" : "Create one"}
             </Link>
           </p>
         </form>
@@ -293,7 +297,7 @@ function PasswordResetRequest({ initialEmail, onBack }: { initialEmail: string; 
   return (
     <section className="auth-card-view">
       <div className="auth-card-head">
-        <h1 ref={headingRef} tabIndex={-1}>Reset password</h1>
+        <h1 ref={headingRef} tabIndex={-1}>Forgot your password?</h1>
         <p>We’ll email you a link to choose a new password.</p>
       </div>
       <form className="auth-card-form" onSubmit={send} aria-busy={status === "sending"}>

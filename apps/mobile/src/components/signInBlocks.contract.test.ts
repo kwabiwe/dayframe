@@ -36,7 +36,7 @@ describe("iPhone sign-in (A15)", () => {
 
   it("keeps a reply on the view that sent it: no view change while a request runs (Codex r1)", () => {
     const card = dashboard.slice(dashboard.indexOf('if (authState === "signedOut")'), dashboard.indexOf("function renderTodayTab("));
-    for (const label of [">Forgot password?</Text>", '{authView === "login" ? "Create one" : "Log in"}']) {
+    for (const label of [">Forgot password?</Text>", '{authView === "login" ? hostedAuth ? "Use an invitation" : "Create one" : "Log in"}']) {
       const control = card.slice(card.lastIndexOf("<Pressable", card.indexOf(label)), card.indexOf(label));
       expect(control).toContain("disabled={authSubmitting}");
       expect(control).toContain("accessibilityState={{ disabled: authSubmitting }}");

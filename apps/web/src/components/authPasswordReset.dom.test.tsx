@@ -34,7 +34,7 @@ describe("Forgot password and sign-up (UIA-317, UIA-318)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("someone@example.invalid");
     // Focus moves to the new card's heading, not the page body (Codex r1).
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Reset password" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Forgot your password?" }));
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Check your email"));
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/password-reset", expect.objectContaining({
@@ -42,7 +42,7 @@ describe("Forgot password and sign-up (UIA-317, UIA-318)", () => {
       body: JSON.stringify({ email: "someone@example.invalid" })
     }));
     fireEvent.click(screen.getByRole("button", { name: "Back to Log in" }));
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Log in" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Welcome back" }));
   });
 
   it("creates an account without a Workspace field and states the 8-character rule", () => {
@@ -59,11 +59,11 @@ describe("Forgot password and sign-up (UIA-317, UIA-318)", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(createElement(PasswordResetForm));
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "a new password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Too many tries"));
     // Still the form, so the same link can be tried again.
-    expect((screen.getByRole("button", { name: "Set password" }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+    expect((screen.getByRole("button", { name: "Save new password" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(JSON.parse(String((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body))).toMatchObject({ accessToken: "a", refreshToken: "r" });
   });
@@ -73,10 +73,10 @@ describe("Forgot password and sign-up (UIA-317, UIA-318)", () => {
     const send = vi.fn(async () => new Response(JSON.stringify({ ok: true })));
     vi.stubGlobal("fetch", send);
     render(<PasswordResetForm />);
-    expect(screen.getByRole("heading", { name: "Set your first password" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "You’re invited" })).toBeTruthy();
     expect(window.location.hash).toBe("");
-    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "a first password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+    fireEvent.change(screen.getByLabelText("Create a password"), { target: { value: "a first password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Password set" })).toBe(document.activeElement));
     expect(send).toHaveBeenCalledWith("/api/auth/password-reset/complete", expect.objectContaining({
       body: JSON.stringify({ accessToken: "a", refreshToken: "r", password: "a first password" })

@@ -34,7 +34,7 @@ import {
   type RecentActivitySuggestionCandidate,
   type TimerStateFingerprint
 } from "@dayframe/shared";
-import { DAYFRAME_API_BASE } from "./config";
+import { DAYFRAME_API_BASE, IS_DAYFRAME_STAGING } from "./config";
 import {
   MobileApiResponseError,
   MobileHttpResponseError,
@@ -820,6 +820,23 @@ export async function registerLiveActivity(input: {
   if (!response.ok) {
     throw await apiResponseError(response, "Unable to register Live Activity");
   }
+}
+
+export async function loginSocial(provider: "apple" | "google") {
+  const browser = await import("expo-web-browser");
+  const path = "/api/auth/social";
+  const response = await mobileFetchWithTimeout(DAYFRAME_API_BASE + path, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider, mobile: true })
+  }, { timeoutMilliseconds: MOBILE_OPENING_REQUEST_TIMEOUT_MS, timeoutMessage: "Sign-in timed out." });
+  const payload = await readJsonResponse<{url: string; verifier: string; error?: string}>(response);
+  if (!response.ok) throw new MobileApiResponseError(response.status, payload.error ?? "Use email to log in.", true);
+  const callback = (IS_DAYFRAME_STAGING ? "dayframe-staging" : "dayframe") + "://auth/callback";
+  const result = await browser.openAuthSessionAsync(payload.url, callback);
+  if (result.type !== "success") return null;
+  const code = result.url.startsWith(callback + "?") && new URL(result.url).searchParams.get("code");
+  if (!code) throw new MobileApiResponseError(403, "Use the email you joined with.", true);
+  return authenticate(path, { provider, mobile: true, exchange: { code, verifier: payload.verifier } });
 }
 
 export async function login(email: string, password: string) {

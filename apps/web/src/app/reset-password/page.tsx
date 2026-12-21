@@ -1,20 +1,18 @@
-import Link from "next/link";
+import {getOptionalPageSession} from "@/lib/auth/server";
+
 import { notFound } from "next/navigation";
 import { PasswordResetClient } from "@/components/PasswordResetClient";
-import { DayframeBrand } from "@/components/brand/DayframeBrand";
+import { AccountPage } from "@/components/AccountPage";
 import { getAuthMode } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 /** Where a Supabase recovery email returns (UIA-317); hosted (provider) sign-in only. */
-export default function ResetPasswordPage() {
+export default async function ResetPasswordPage() {
   if (getAuthMode() !== "provider") notFound();
   return (
-    <main className="auth-page bg-[var(--background)] px-5 py-10 text-[var(--foreground)]">
-      <Link href="/" className="auth-home-link" aria-label="tocblocs home">
-        <DayframeBrand decorative size="lg" />
-      </Link>
-      <PasswordResetClient />
-    </main>
+    <AccountPage>
+      <PasswordResetClient signedIn={Boolean(await getOptionalPageSession())} />
+    </AccountPage>
   );
 }

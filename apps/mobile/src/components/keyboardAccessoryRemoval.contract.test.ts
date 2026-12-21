@@ -17,7 +17,7 @@ describe("auth keyboard navigation contract", () => {
     expect(dashboard).not.toContain("authWorkspaceRef");
     expect(dashboard).toContain("onSubmitEditing={() => authEmailRef.current?.focus()}");
     expect(dashboard).toContain('onSubmitEditing={() => (authView === "reset" ? submitAuth() : authPasswordRef.current?.focus())}');
-    expect(dashboard).toContain("onSubmitEditing={submitAuth}");
+    expect(dashboard).toContain("onSubmitEditing={() => submitAuth()}");
     expect(dashboard).toContain('returnKeyType="done"');
     expect(dashboard).toContain('submitBehavior="submit"');
     expect(dashboard).toContain('submitBehavior="blurAndSubmit"');

@@ -603,11 +603,16 @@ function createStyles(theme: MobileTheme) {
     },
     // Sign in and sign up in Blocks (parity step 16b): one card, a display title, filled fields in
     // the system face, the coral pill and a plain switch line.
+    accountContainer: {
+      flexGrow: 1, justifyContent: "center", width: "100%", maxWidth: 500, alignSelf: "center", paddingHorizontal: 24
+    },
+    accountProvider: {
+      minHeight: 50, borderRadius: 25, flex: 1, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center",
+      backgroundColor: theme.surfaceInset
+    },
     authCard: {
-      backgroundColor: theme.surface,
-      borderRadius: DAYFRAME_BLOCKS.radius.phoneCard,
       gap: 12,
-      padding: 20
+      paddingVertical: 16
     },
     authTitle: {
       color: theme.textPrimary,

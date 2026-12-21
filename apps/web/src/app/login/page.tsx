@@ -1,7 +1,7 @@
-import Link from "next/link";
+
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/AuthForm";
-import { DayframeBrand } from "@/components/brand/DayframeBrand";
+import { AccountPage } from "@/components/AccountPage";
 import { getOptionalPageSession } from "@/lib/auth/server";
 import { safeNextPath } from "@/lib/auth/next-path";
 import { getAuthMode } from "@/lib/session";
@@ -19,11 +19,8 @@ export default async function LoginPage({
   if (session) redirect(next ?? "/");
 
   return (
-    <main className="auth-page bg-[var(--background)] px-5 py-10 text-[var(--foreground)]">
-      <Link href="/" className="auth-home-link" aria-label="tocblocs home">
-        <DayframeBrand decorative size="lg" />
-      </Link>
-      <AuthForm allowPasswordReset={getAuthMode() === "provider"} mode="login" next={next} />
-    </main>
+    <AccountPage>
+      <AuthForm requestReset={(await searchParams).reset === "1"} allowPasswordReset={getAuthMode() === "provider"} mode="login" next={next} />
+    </AccountPage>
   );
 }

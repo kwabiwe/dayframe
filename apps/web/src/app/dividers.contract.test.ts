@@ -52,6 +52,7 @@ function drawsLine({ selector, body }: Rule) {
 
 /** Full-width lines that are not row dividers, or rows already inset by their container's padding. */
 const EXEMPT: Record<string, string> = {
+  ".account-divider::before,.account-divider::after": "short decorative rules flanking the sign-in method label",
   ".df-shortcuts kbd": "a keycap's lower edge",
   ".landing-hero": "signed-out landing page: a section rule in the centred page column, not in a surface",
   ".landing-footer": "signed-out landing page: the footer rule in the centred page column",

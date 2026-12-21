@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 506 708" fill="#12182c" color="#12182c" font-family="Arial,sans-serif"><rect width="506" height="708" fill="#202945"/><g transform="rotate(-12 253 363) translate(-112 -104)">
+<g transform="translate(0 0)"><rect width="235" height="185" fill="#51dfbe" rx="26" opacity=".36"/></g>
+<g transform="translate(0 197)"><rect width="235" height="270" fill="#ffad9f" rx="26" opacity=".36"/></g>
+<g transform="translate(0 479)"><rect width="235" height="170" fill="#74b5ff" rx="26" opacity=".36"/></g>
+<g transform="translate(0 661)"><rect width="235" height="314" fill="#ab96ff" rx="26" opacity=".36"/></g>
+<g transform="translate(247 0)"><rect width="235" height="105" fill="#ffca54" rx="26" opacity=".36"/></g>
+<g transform="translate(247 117)"><rect width="235" height="184" fill="#ab96ff" rx="26" opacity="1"/><svg x="22" y="22" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></svg><text x="22" y="136" font-size="26" font-weight="bold">Deep work</text><text x="22" y="162" font-size="16">09:00 – 11:00</text></g>
+<g transform="translate(247 313)"><rect width="235" height="248" fill="#51dfbe" rx="26" opacity="1"/><svg x="22" y="22" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V7M6 10Q-1 7 7 2Q14-2 18 6Q26 12 18 16Q6 20 4 14Q2 12 6 10M12 14l5-5M12 11 9 8"/></svg><text x="22" y="200" font-size="26" font-weight="bold">Lunch walk</text><text x="22" y="226" font-size="16">12:30 – 13:15</text></g>
+<g transform="translate(247 573)"><rect width="235" height="185" fill="#ffca54" rx="26" opacity="1"/><svg x="22" y="22" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-2q0-5-6-5t-6 5v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 3 0 7M18 14q4 1 4 6"/></svg><text x="22" y="137" font-size="26" font-weight="bold">Family</text><text x="22" y="163" font-size="16">17:00 – 18:00</text></g>
+<g transform="translate(247 770)"><rect width="235" height="250" fill="#ff795b" rx="26" opacity=".36"/></g>
+<g transform="translate(494 0)"><rect width="235" height="244" fill="#ff795b" rx="26" opacity=".36"/></g>
+<g transform="translate(494 256)"><rect width="235" height="164" fill="#74b5ff" rx="26" opacity=".36"/></g>
+<g transform="translate(494 432)"><rect width="235" height="238" fill="#ffad9f" rx="26" opacity=".36"/></g>
+<g transform="translate(494 682)"><rect width="235" height="256" fill="#ab96ff" rx="26" opacity=".36"/></g></g></svg>

@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const shell = vi.hoisted(() => ({ inside: false }));
 vi.mock("@/components/AppShellRuntime", () => ({ useInsideAppShell: () => shell.inside }));
 
+vi.mock("@/lib/auth/server", () => ({ getOptionalPageSession: async () => shell.inside, isAuthenticatedPageSession: Boolean }));
 const { default: NotFound } = await import("@/app/not-found");
 const { default: AppError } = await import("@/app/error");
 const { default: SettingsError } = await import("@/app/settings/error");
@@ -29,9 +30,10 @@ const styles = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
 
 // Web UI audit P6a (WUI-039, WUI-047, WUI-048; owner 17 Oct 2026).
 describe("missing and failed pages (WUI-048)", () => {
-  it("shows a branded 404 with a way back to Today", () => {
-    render(<NotFound />);
-    expect(screen.getByRole("heading", { level: 1, name: "This page isn’t here" })).not.toBeNull();
+  it("shows a branded 404 with a way back to Today", async () => {
+    shell.inside = true;
+    render(await NotFound());
+    expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).not.toBeNull();
     expect(screen.getByRole("link", { name: "Go to Today" }).getAttribute("href")).toBe("/");
   });
 
@@ -59,12 +61,9 @@ describe("missing and failed pages (WUI-048)", () => {
 });
 
 describe("one main landmark (Codex r1 on #493)", () => {
-  it("is the page's main on a bare page and a plain section inside the shell", () => {
-    const bare = render(<NotFound />);
-    expect(document.querySelectorAll("main")).toHaveLength(1);
-    bare.unmount();
-    shell.inside = true;
-    render(<main><NotFound /></main>);
+  it("keeps a standalone main and sends signed-out users to log in", async () => {
+    render(await NotFound());
+    expect(screen.getByRole("link", {name:"Go to log in"}).getAttribute("href")).toBe("/login");
     expect(document.querySelectorAll("main")).toHaveLength(1);
   });
 });

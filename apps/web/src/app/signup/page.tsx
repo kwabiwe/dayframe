@@ -1,7 +1,8 @@
+import { getAuthMode } from "@/lib/session";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/AuthForm";
-import { DayframeBrand } from "@/components/brand/DayframeBrand";
+import { AccountPage } from "@/components/AccountPage";
 import { getOptionalPageSession } from "@/lib/auth/server";
 import { safeNextPath } from "@/lib/auth/next-path";
 
@@ -16,12 +17,17 @@ export default async function SignupPage({
   const session = await getOptionalPageSession();
   if (session) redirect(next ?? "/");
 
+  if (getAuthMode() === "provider") return <AccountPage>
+    <div className="auth-card-head">
+      <h1>Have an invitation?</h1>
+      <p>tocblocs is invite-only. Open the invitation in your email to create your account.</p>
+    </div>
+    <Link className="account-action" href={next ? "/login?next=" + encodeURIComponent(next) : "/login"}>Log in</Link>
+    <p className="auth-switch">Invitation expired? <a href="mailto:accounts@tocblocs.com">Get help</a></p>
+  </AccountPage>;
   return (
-    <main className="auth-page bg-[var(--background)] px-5 py-10 text-[var(--foreground)]">
-      <Link href="/" className="auth-home-link" aria-label="tocblocs home">
-        <DayframeBrand decorative size="lg" />
-      </Link>
+    <AccountPage>
       <AuthForm mode="signup" next={next} />
-    </main>
+    </AccountPage>
   );
 }

@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import "./globals.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { AppLoadingState } from "@/components/AppLoadingState";
-import { AppShell } from "@/components/AppShell";
+import { AccountBoundary } from "@/components/AccountBoundary";
 import { ClockFormatProvider } from "@/components/ClockFormat";
 import { KeyboardFocusMarks } from "@/components/KeyboardFocusMarks";
 import { getOptionalPageSession, isAuthenticatedPageSession } from "@/lib/auth/server";
@@ -53,7 +53,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         />
         <ClockFormatProvider serverFormat={serverClockFormat}>
           <Suspense fallback={<AppLoadingState />}>
-            {isAuthenticatedPageSession(session) ? <AppShell>{children}</AppShell> : children}
+            {isAuthenticatedPageSession(session) ? <AccountBoundary>{children}</AccountBoundary> : children}
           </Suspense>
         </ClockFormatProvider>
         <KeyboardFocusMarks />

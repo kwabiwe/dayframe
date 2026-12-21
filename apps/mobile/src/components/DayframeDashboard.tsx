@@ -1,3 +1,4 @@
+import { ProviderMark } from "./ProviderMark";
 import { calendarArchiveWeek } from "@/lib/calendarOverview";
 import { clearLocaleDateFormats, currentTimeZoneId, formatLocaleDate } from "@/lib/localeDateFormat";
 import { useAppForeground } from "@/lib/appForeground";
@@ -150,6 +151,7 @@ import {
   readTimerEntryIdCorrelations,
   resolveTimerEntryIdAfterQueueBarrier,
   requestPasswordReset,
+  loginSocial,
   signup,
   syncQueue,
   type MobileBootstrap,
@@ -162,7 +164,7 @@ import { handleDayframeUrl } from "@/lib/deepLinks";
 import { useShortcutStopHandoff } from "@/components/useShortcutStopHandoff";
 import { DAYFRAME_BACKEND_ID } from "@/lib/backendIdentity";
 import { resolveCalendarManualEntryRequest } from "@/lib/calendarManualEntry";
-import { IS_DAYFRAME_STAGING } from "@/lib/config";
+import { DAYFRAME_API_BASE, IS_DAYFRAME_STAGING } from "@/lib/config";
 import { useConnectivity } from "@/lib/connectivity";
 import { refreshConnectivity } from "@/lib/connectivityMonitor";
 import {
@@ -4135,7 +4137,10 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     }
   }
 
-  async function submitAuth() {
+  const hostedAuth = DAYFRAME_API_BASE.startsWith("https://");
+  const invitationOnly = hostedAuth && authView === "signup";
+  async function submitAuth(provider?: "apple" | "google") {
+    if (invitationOnly) return;
     if (authSubmittingRef.current) return;
     authSubmittingRef.current = true;
     setAuthError(null);
@@ -4147,9 +4152,10 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         setAuthNotice(await requestPasswordReset(authEmail.trim()));
         return;
       }
-      const auth = authView === "signup"
+      const auth = provider ? await loginSocial(provider) : authView === "signup"
         ? await signup(authEmail, authPassword, authName.trim() || undefined)
         : await login(authEmail, authPassword);
+      if (!auth) return;
       if ("requiresEmailConfirmation" in auth) {
         setAuthPassword("");
         setAuthPasswordVisible(false);
@@ -4215,7 +4221,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   if (authState === "signedOut") {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[styles.container, styles.accountContainer]} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
             <DashboardBrandLockup styles={styles} theme={theme} />
           </View>
@@ -4224,15 +4230,20 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
               the card. Reduce Motion: fades only, no movement. */}
           <Reanimated.View layout={localLayoutTransition(reduceMotion)} style={styles.authCard}>
             <Text accessibilityRole="header" style={styles.authTitle}>
-              {authView === "signup" ? "Create account" : authView === "reset" ? "Reset password" : "Log in"}
+              {invitationOnly ? "Have an invitation?" : authView === "signup" ? "Create account" : authView === "reset" ? "Forgot your password?" : "Welcome back"}
             </Text>
             <Text style={styles.authBody}>
-              {authView === "signup"
+              {invitationOnly ? "tocblocs is invite-only. Open the invitation in your email to create your account." : authView === "signup"
                 ? "Create your tocblocs account."
                 : authView === "reset"
                   ? "We'll email you a link to choose a new password."
                   : "Sign in to sync your blocks, places and Apple Health."}
             </Text>
+            {invitationOnly ? (
+              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL("mailto:accounts@tocblocs.com")} style={styles.authTextLink}>
+                <Text style={styles.authTextLinkText}>Invitation expired? Get help</Text>
+              </Pressable>
+            ) : <>
             {authView === "signup" ? (
               <Reanimated.View
                 entering={localPresenceEntering(reduceMotion)}
@@ -4303,7 +4314,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                   ]}
                   value={authPassword}
                   onChangeText={setAuthPassword}
-                  onSubmitEditing={submitAuth}
+                  onSubmitEditing={() => submitAuth()}
                   placeholder={authView === "signup" ? "At least 8 characters" : "Password"}
                   placeholderTextColor={theme.textSecondary}
                   autoCapitalize="none"
@@ -4393,7 +4404,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                 [styles.primaryButton, styles.authPrimaryButton, authSubmitting ? styles.buttonDisabled : null],
                 styles.buttonPressed
               )}
-              onPress={submitAuth}
+              onPress={() => submitAuth()}
             >
               <Text style={[styles.primaryButtonText, styles.authPrimaryButtonText]}>
                 {authSubmitting
@@ -4401,12 +4412,27 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                   : authView === "signup" ? "Create account" : authView === "reset" ? "Send reset link" : "Log in"}
               </Text>
             </Pressable>
+            {hostedAuth && authView === "login" && <>
+              <Text style={[styles.authBody, {textAlign:"center"}]}>or continue with</Text>
+              <View style={{flexDirection:"row", gap:12}}>
+                {(["apple","google"] as const).map(provider => (
+                  <Pressable key={provider} accessibilityRole="button" disabled={authSubmitting}
+                    style={pressable(styles.accountProvider, styles.buttonPressed)}
+                    onPress={() => void submitAuth(provider)}>
+                    <ProviderMark provider={provider} color={theme.textPrimary} />
+                    <Text style={{color:theme.textPrimary,fontSize:16,fontWeight:"600"}}>{provider === "apple" ? "Apple" : "Google"}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>}
+            </Reanimated.View>
+            </>}
             <View style={styles.authSwitchRow}>
               <Text style={styles.authSwitchText}>
                 {authView === "login" ? "New to tocblocs?" : authView === "reset" ? "Remembered it?" : "Already have an account?"}
               </Text>
               <Pressable
-                accessibilityLabel={authView === "login" ? "Create an account" : "Log in with an existing account"}
+                accessibilityLabel={authView === "login" ? hostedAuth ? "Use an invitation" : "Create an account" : "Log in with an existing account"}
                 accessibilityRole="button"
                 // A request in flight belongs to the view that sent it: the view cannot change under it.
                 accessibilityState={{ disabled: authSubmitting }}
@@ -4419,10 +4445,9 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
                   setAuthView(authView === "login" ? "signup" : "login");
                 }}
               >
-                <Text style={styles.authSwitchLinkText}>{authView === "login" ? "Create one" : "Log in"}</Text>
+                <Text style={styles.authSwitchLinkText}>{authView === "login" ? hostedAuth ? "Use an invitation" : "Create one" : "Log in"}</Text>
               </Pressable>
             </View>
-            </Reanimated.View>
           </Reanimated.View>
         </ScrollView>
       </SafeAreaView>

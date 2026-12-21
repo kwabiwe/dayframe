@@ -337,3 +337,52 @@ function toPublicUser(user: UserRow) {
     name: user.name
   };
 }
+
+// Check at initiation and redemption. Never start OAuth against an open registration project.
+export async function socialProvider(provider: "apple" | "google") {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL;
+  const apikey = getSupabasePublicApiKey();
+  if (!url || !apikey) throw new AuthError("Use email to log in.", 503);
+  const response = await fetch(new URL("/auth/v1/settings", url), {
+    headers: { apikey }, cache: "no-store", signal: AbortSignal.timeout(8000)
+  });
+  const settings = response.ok && await response.json();
+  if (settings?.disable_signup !== true || settings.external?.[provider] !== true) {
+    throw new AuthError("This sign-in option isn’t available yet. Use email instead.", 503);
+  }
+  return url;
+}
+
+export async function loginSocialAccount(base: string, provider: "apple" | "google",
+  exchange: { code: string; verifier: string }, agent: string | null) {
+  const authenticatedAt = await databaseNow();
+  const response = await fetch(new URL("/auth/v1/token?grant_type=pkce", base), {
+    method: "POST", cache: "no-store", signal: AbortSignal.timeout(10000),
+    headers: { apikey: getSupabasePublicApiKey()!, "Content-Type": "application/json" },
+    body: JSON.stringify({ auth_code: exchange.code, code_verifier: exchange.verifier })
+  });
+  const user: SupabaseUser | undefined = response.ok ? (await response.json()).user : undefined;
+  const denied = new AuthError("Use the email you joined with. If you’re new, open your invitation first.", 403);
+  if (!user?.email_confirmed_at || !user.email || !user.id ||
+      !user.identities?.some(i => i.provider === provider && i.identity_data?.email_verified === true &&
+        typeof i.identity_data.email === "string" && normalizeEmail(i.identity_data.email) === normalizeEmail(user.email!))) throw denied;
+
+  // No provisioning, email-only linking or profile changes through this path.
+  const account = await existingSocialAccount(user, denied);
+  return createProviderAppSession(account.user, account.workspace, agent, authenticatedAt);
+}
+
+async function existingSocialAccount(user: SupabaseUser, denied: AuthError) {
+  const client = await pool.connect();
+  try {
+    const { rows } = await client.query<UserRow>(
+      'select id, email, name from users where id = $1 and email = $2',
+      [user.id, normalizeEmail(user.email!)]);
+    if (!rows[0]) throw denied;
+    const workspace = await getDefaultWorkspaceForUserInTransaction(client, user.id);
+    if (!workspace) throw denied;
+    return { user: rows[0], workspace };
+  } finally {
+    client.release();
+  }
+}

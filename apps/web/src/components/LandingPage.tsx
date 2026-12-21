@@ -31,7 +31,7 @@ export function LandingPage() {
         <div>
           <Link href="/login">Log in</Link>
           <Link className="landing-nav-primary" href="/signup">
-            Create account
+            Use an invitation
           </Link>
         </div>
       </nav>
@@ -75,7 +75,7 @@ export function LandingPage() {
           </p>
           <div className="landing-hero-actions">
             <Link className="landing-primary-action" href="/signup">
-              Create account
+              Use an invitation
               <ArrowRight size={18} />
             </Link>
             <Link className="landing-secondary-action" href="/login">
