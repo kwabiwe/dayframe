@@ -10,7 +10,7 @@ vi.mock("next/link", () => ({
 }));
 
 const { AuthForm } = await import("./AuthForm");
-const { PasswordResetForm, readRecoveryTokens } = await import("./PasswordResetForm");
+const { PasswordResetForm, readPasswordLink } = await import("./PasswordResetForm");
 
 afterEach(() => {
   cleanup();
@@ -68,10 +68,26 @@ describe("Forgot password and sign-up (UIA-317, UIA-318)", () => {
     expect(JSON.parse(String((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body))).toMatchObject({ accessToken: "a", refreshToken: "r" });
   });
 
-  it("reads only a recovery link's tokens", () => {
-    expect(readRecoveryTokens("#access_token=a&refresh_token=r&type=recovery")).toEqual({ accessToken: "a", refreshToken: "r" });
-    expect(readRecoveryTokens("#access_token=a&refresh_token=r&type=signup")).toBeNull();
-    expect(readRecoveryTokens("#error=access_denied&error_description=expired")).toBeNull();
-    expect(readRecoveryTokens("")).toBeNull();
+  it("sets the first password using the verified invitation session", async () => {
+    window.history.replaceState(null, "", "/reset-password#access_token=a&refresh_token=r&type=invite");
+    const send = vi.fn(async () => new Response(JSON.stringify({ ok: true })));
+    vi.stubGlobal("fetch", send);
+    render(<PasswordResetForm />);
+    expect(screen.getByRole("heading", { name: "Set your first password" })).toBeTruthy();
+    expect(window.location.hash).toBe("");
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "a first password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Password set" })).toBe(document.activeElement));
+    expect(send).toHaveBeenCalledWith("/api/auth/password-reset/complete", expect.objectContaining({
+      body: JSON.stringify({ accessToken: "a", refreshToken: "r", password: "a first password" })
+    }));
+  });
+
+  it("accepts only invitation and recovery sessions with both tokens", () => {
+    expect(readPasswordLink("#access_token=a&refresh_token=r&type=recovery")).toEqual({ type: "recovery", accessToken: "a", refreshToken: "r" });
+    expect(readPasswordLink("#access_token=a&type=invite")).toBeNull();
+    expect(readPasswordLink("#access_token=a&refresh_token=r&type=signup")).toBeNull();
+    expect(readPasswordLink("#error=access_denied&error_description=expired")).toBeNull();
+    expect(readPasswordLink("")).toBeNull();
   });
 });

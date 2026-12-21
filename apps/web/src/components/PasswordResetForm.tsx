@@ -6,25 +6,26 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Field, IconButton } from "@/components/ui/Primitives";
 import { AuthCardMotion } from "@/components/AuthCardMotion";
 
-type RecoveryTokens = { accessToken: string; refreshToken: string };
-type Status = "reading" | "ready" | "saving" | "done" | "invalid";
+type PasswordLink = { type: "invite" | "recovery"; accessToken: string; refreshToken: string };
+type Status = "ready" | "saving" | "done" | "invalid";
 
-/** Reads the recovery session Supabase puts in the link's fragment, then forgets it from the URL. */
-export function readRecoveryTokens(hash: string): RecoveryTokens | null {
+/** The fragment type selects the wording. Supabase validates the session on submission. */
+export function readPasswordLink(hash: string): PasswordLink | null {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const accessToken = params.get("access_token");
   const refreshToken = params.get("refresh_token");
-  if (params.get("type") !== "recovery" || !accessToken || !refreshToken) return null;
-  return { accessToken, refreshToken };
+  const type = params.get("type");
+  if ((type !== "invite" && type !== "recovery") || !accessToken || !refreshToken) return null;
+  return { type, accessToken, refreshToken };
 }
 
-/** Set a new password from a reset email (UIA-317). */
+/** Set a password from an invitation or a recovery email. */
 export function PasswordResetForm() {
-  // Read once, on the client, from the link Supabase sent; the server render shows "reading".
-  const [tokens, setTokens] = useState<RecoveryTokens | null>(() =>
-    typeof window === "undefined" ? null : readRecoveryTokens(window.location.hash));
-  const [status, setStatus] = useState<Status>(() =>
-    typeof window === "undefined" ? "reading" : readRecoveryTokens(window.location.hash) ? "ready" : "invalid");
+  // PasswordResetClient mounts this form only in the browser.
+  const [tokens, setTokens] = useState(() =>
+    typeof window === "undefined" ? null : readPasswordLink(window.location.hash));
+  const [invited] = useState(tokens?.type === "invite");
+  const [status, setStatus] = useState<Status>(tokens ? "ready" : "invalid");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export function PasswordResetForm() {
       const response = await fetch("/api/auth/password-reset/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...tokens, password })
+        body: JSON.stringify({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, password })
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
@@ -73,12 +74,14 @@ export function PasswordResetForm() {
     <AuthCardMotion view={status === "done" || status === "invalid" ? status : "form"}>
     <section className="auth-card-view">
       <div className="auth-card-head">
-        <h1 ref={headingRef} tabIndex={-1}>{status === "done" ? "Password changed" : "New password"}</h1>
+        <h1 ref={headingRef} tabIndex={-1}>{status === "done"
+          ? (invited ? "Password set" : "Password changed")
+          : (invited ? "Set your first password" : "New password")}</h1>
         <p aria-live="polite">
           {status === "done"
-            ? "You're signed out everywhere. Log in with your new password, on the web and on your iPhone."
+            ? (invited ? "Log in with your email and new password to open tocblocs." : "You're signed out everywhere. Log in with your new password, on the web and on your iPhone.")
             : status === "invalid"
-              ? "This reset link has expired or was already used. Ask for a new one from Log in."
+              ? "This link has expired or was already used. Request a new invitation or use Forgot password from Log in."
               : "Choose a new password for your tocblocs account."}
         </p>
       </div>
