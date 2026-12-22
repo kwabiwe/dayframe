@@ -21,6 +21,7 @@ import { BLOCKS_SPRING, useBlockLanding, type LandingRequest } from "../../lib/b
 import { playHaptic } from "../../lib/haptics";
 import { LIVE_FLIGHT_NODE, flightNodeRef } from "../../lib/stopFlight";
 import { LIVE_SWIPE_COMMIT, liveSwipeOffset, liveSwipeRawFor } from "../../lib/todaySwitch";
+import { LiveBlockTags } from "./LiveBlockTags";
 import { LiveOdometer } from "./LiveOdometer";
 import { useLiveBlockElapsed } from "./liveBlockClock";
 import { TODAY_CARD, TODAY_CARD_ACTIONS_WIDTH, colorWithAlpha, spokenDuration } from "./todayBlocksLayout";
@@ -42,6 +43,7 @@ export type TodayLiveBlockPresentation = {
   hasLiveActiveTimer: boolean;
   startedLabel: string | null;
   title: string;
+  tagNames?: readonly string[];
   titleIsPlaceholder: boolean;
 };
 
@@ -49,7 +51,7 @@ const LIVE_LANDING_DISTANCE = 14;
 
 /**
  * The running entry as one solid activity block, laid out as the prototype's live card: activity
- * chip and Recording, the description, the rolling timer, then the start time beside Stop. Tap
+ * chip and Recording, the description, one reserved tag row, the rolling timer, then the start time beside Stop. Tap
  * edits it. Add past time stays beside Stop until the Play orb and entry sheet take it over. Only
  * this block carries the breathing ring. The landing moves the block's content only: the card,
  * its ring and the actions stay where they are.
@@ -95,6 +97,7 @@ export function TodayLiveBlock({
   const landingStyle = useBlockLanding({ distance: LIVE_LANDING_DISTANCE, reduceMotion, request: landing });
   const elapsed = useLiveBlockElapsed(active);
   const activityName = active.categoryLabel ?? "No activity";
+  const spokenTags = useMemo(() => active.tagNames?.length ? ` Tags: ${active.tagNames.join(", ")}.` : "", [active.tagNames]);
   const titleStyle = [styles.title, { color: colors.text }, active.titleIsPlaceholder ? styles.placeholder : null];
   const ghost = ghostContentStyle !== undefined;
   const swipe = useLiveSwipe({ enabled: active.hasLiveActiveTimer && !ghost, onSwitch, reduceMotion });
@@ -134,7 +137,7 @@ export function TodayLiveBlock({
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === "switch" && active.hasLiveActiveTimer) onSwitch();
         }}
-        accessibilityValue={{ text: `${activityName}. ${active.title}. ${spokenDuration(elapsed.seconds)} so far.` }}
+        accessibilityValue={{ text: `${activityName}. ${active.title}.${spokenTags} ${spokenDuration(elapsed.seconds)} so far.` }}
         disabled={!active.hasLiveActiveTimer}
         onPress={onOpen}
         style={({ pressed }) => [styles.main, stretch && styles.fill, pressed && active.hasLiveActiveTimer ? styles.pressed : null]}
@@ -158,13 +161,15 @@ export function TodayLiveBlock({
           </View>
           <Text
             {...mobileTextProps("itemTitle")}
-            numberOfLines={2}
+            numberOfLines={1}
+            ellipsizeMode="tail"
             onLayout={(event) => recordMobileLayout(diagnostic, "today.timer.title.frame", event)}
             onTextLayout={(event) => recordMobileTextLayout(diagnostic, "today.timer.title", event, "itemTitle", titleStyle)}
             style={titleStyle}
           >
             {active.title}
           </Text>
+          <LiveBlockTags names={active.tagNames} color={colors.text} />
           <Animated.View
             onLayout={(event) => recordMobileLayout(diagnostic, "today.timer.elapsed.frame", event)}
             style={[styles.time, detailsStyle]}

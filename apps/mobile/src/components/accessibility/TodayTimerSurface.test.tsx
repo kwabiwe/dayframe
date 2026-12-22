@@ -1,6 +1,7 @@
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { visibleTagCount } from "../today/LiveBlockTags";
 import { blockColorsFor, DAYFRAME_THEME } from "@dayframe/shared";
 
 vi.mock("react", async () => {
@@ -210,6 +211,45 @@ describe("TodayTimerSurface (Blocks)", () => {
     expect(style.fontVariant).toEqual(["tabular-nums"]);
     expect(style.color).toBe(blockColorsFor("moss", "dark", "Work").text);
     expect(text(running.title).props.maxFontSizeMultiplier).toBe(1.35);
+    act(() => tree.unmount());
+  });
+
+  it("budgets the actual counter digits and drops the counter when everything fits", () => {
+    expect(visibleTagCount(171, Array(12).fill(60), [34, 42])).toBe(1);
+    expect(visibleTagCount(174, Array(12).fill(60), [34, 42])).toBe(2);
+    expect(visibleTagCount(166, Array(11).fill(60), [34, 42])).toBe(2);
+    expect(visibleTagCount(90, [60, 24], [34])).toBe(2);
+  });
+
+  it("holds a single tag line across narrow layouts, switches and rollback", () => {
+    const { tree, text, byLabel } = render(props({ active: running }));
+    const row = () => tree.root.findByProps({ testID: "today-live-tags" });
+    const chips = () => row().findAllByType("Text" as never);
+    const layout = (node: ReactTestInstance, width: number) => node.props.onLayout({ nativeEvent: { layout: { width } } });
+    const height = flatStyle(row().props.style).height;
+    expect(height).toBeGreaterThan(0);
+    expect(chips()).toHaveLength(0);
+    act(() => layout(row(), 252));
+    const title = "Reviewing infrastructure changes across every production environment";
+    const tagNames = ["admin", "emails", "support", "infrastructure", "planning"];
+    act(() => tree.update(<TodayTimerSurface {...props({ active: { ...running, title, tagNames } })} />));
+    expect(text(title).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: "tail" });
+    const measure = () => act(() => chips().forEach((node, i) => layout(node, [62, 64, 73, 130, 72, 34][i])));
+    measure();
+    expect(chips().map((node) => node.children.join(""))).toEqual(["#admin", "#emails", "#support", "+2"]);
+    expect(byLabel("Edit running block").props.accessibilityValue.text).toContain(tagNames.join(", "));
+    act(() => layout(row(), 480));
+    measure();
+    expect(chips().map((node) => node.children.join(""))).toEqual(tagNames.map((name) => "#" + name));
+    const long = "very-long-tag".repeat(6);
+    act(() => tree.update(<TodayTimerSurface {...props({ active: { ...running, title: "BAU", tagNames: [long] } })} />));
+    act(() => chips().forEach((node, i) => layout(node, i ? 34 : 150)));
+    expect(text("#" + long).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: "tail" });
+    expect(flatStyle(text("#" + long).props.style).maxWidth).toBe(150);
+    expect(flatStyle(row().props.style).height).toBe(height);
+    act(() => tree.update(<TodayTimerSurface {...props({ active: running, reduceMotion: true })} />));
+    expect(chips()).toHaveLength(0);
+    expect(flatStyle(row().props.style).height).toBe(height);
     act(() => tree.unmount());
   });
 

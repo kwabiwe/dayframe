@@ -2009,6 +2009,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     startedAt: displayedActiveEntry.startedAt,
     startedLabel: `Started ${formatTimeOfDay(new Date(displayedActiveEntry.startedAt), clockFormat)}`,
     title: activeTitle,
+    tagNames: displayedActiveEntry.tagNames ?? displayedActiveEntry.tags?.map((tag) => tag.name),
     titleIsPlaceholder: activeTitleIsPlaceholder,
   } : null;
   // While a Stop flight's ghost holds the block's place (Stop being saved), the orb's ring holds the
