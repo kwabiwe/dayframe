@@ -26,6 +26,7 @@ vi.mock("./db", async (importOriginal) => {
 });
 
 const { getTaskSuggestionSets } = await import("./queries");
+const { getDashboardRevision } = await import("./dashboard-revision");
 
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
 
@@ -86,6 +87,37 @@ describeWithDatabase("typed Description candidate pool on disposable PostgreSQL 
     const elsewhere = await getTaskSuggestionSets({ ...session, workspaceId: otherWorkspaceId });
     // That workspace's correction part points at an event in the first workspace: not confirmed there.
     expect(elsewhere.taskSuggestionCandidates.map((candidate) => candidate.description)).toEqual(["Elsewhere typed"]);
+  });
+
+  it("changes the dashboard revision for owner edits, shared catalogues and date changes", async () => {
+    const db = database!;
+    const context = "2026-12-25";
+    const initial = await getDashboardRevision(session, context);
+    expect(await getDashboardRevision(session, context)).toBe(initial);
+    expect(await getDashboardRevision(session, "2026-12-26")).not.toBe(initial);
+    expect(await getDashboardRevision({ ...session, workspaceId: otherWorkspaceId }, context)).not.toBe(initial);
+
+    // Another user's completed block in the same workspace has no bearing on this owner's dashboard.
+    await db.query("update time_entries set description = 'Their edit' where workspace_id = $1 and user_id = $2",
+      [workspaceId, otherUserId]);
+    expect(await getDashboardRevision(session, context)).toBe(initial);
+
+    await db.query("update time_entries set description = 'My edit' where workspace_id = $1 and user_id = $2",
+      [workspaceId, userId]);
+    const edited = await getDashboardRevision(session, context);
+    expect(edited).not.toBe(initial);
+
+    const tag = await db.query<{ id: string }>(
+      "insert into tags (workspace_id, name, normalized_name) values ($1, 'New', 'new') returning id", [workspaceId]
+    );
+    const tagged = await getDashboardRevision(session, context);
+    expect(tagged).not.toBe(edited);
+    await db.query("delete from tags where id = $1", [tag.rows[0].id]);
+    expect(await getDashboardRevision(session, context)).toBe(edited);
+
+    await db.query("update review_items set title = 'Revised place' where workspace_id = $1 and user_id = $2",
+      [workspaceId, userId]);
+    expect(await getDashboardRevision(session, context)).not.toBe(edited);
   });
 });
 

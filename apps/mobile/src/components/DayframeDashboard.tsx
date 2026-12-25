@@ -48,6 +48,7 @@ import {
   paletteColorFor,
   previousEndOffer,
   REVIEW_PRESENTATION_MAX_IDS,
+  DASHBOARD_RECOVERY_INTERVAL_MS,
   TIMER_STATE_RECONCILE_INTERVAL_MS,
   completedEntriesChanged,
   timerStateChanged,
@@ -141,6 +142,7 @@ import {
   createTag,
   enqueueEvent,
   fetchBootstrap,
+  fetchBootstrapIfChanged,
   fetchLocationTimeline,
   fetchOwnedTimeEntry,
   fetchTimerState,
@@ -342,6 +344,7 @@ type TimeEntry = MobileBootstrap["entries"][number];
 type AuthView = "login" | "signup" | "reset";
 type AuthState = "checking" | "opening" | "authenticated" | "signedOut";
 type DashboardLoadOptions = {
+  onlyIfChanged?: boolean;
   preserveAuthFormOnAuthRequired?: boolean;
   silent?: boolean;
   throwOnError?: boolean;
@@ -419,6 +422,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   // brings it is "quiet", so Today's "Where today went" strip never fades in on hydration or a
   // refresh (motion.md), only when it appears mid-session.
   const loadedBootstrap = useRef<MobileBootstrap | null>(null);
+  const lastDashboardReadAt = useRef(0);
   const previousTodayData = useRef<MobileBootstrap | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   // Today's "Where today went" opens Reports on Today: a tokenised, in-memory request that
@@ -560,8 +564,9 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const dashboardReadOrder = useRef(createDashboardReadOrder());
   const loadRef = useRef<(options?: DashboardLoadOptions) => Promise<boolean>>(async () => false);
   const todayKey = useMemo(() => formatDateKey(new Date(now)), [now]);
-  const archiveWeek = useMemo(() => calendarOnScreen ? calendarArchiveWeek(selectedDayKey, todayKey) : null,
-    [calendarOnScreen, selectedDayKey, todayKey]);
+  const historyDays = data?.historyDays;
+  const archiveWeek = useMemo(() => calendarOnScreen ? calendarArchiveWeek(selectedDayKey, todayKey, historyDays) : null,
+    [calendarOnScreen, selectedDayKey, todayKey, historyDays]);
   const archiveTimeZone = archiveWeek ? currentTimeZoneId(now) : null;
   const calendarArchiveRequest = useRef<Parameters<typeof fetchBootstrap>[0]>(undefined);
   calendarArchiveRequest.current = archiveWeek && archiveTimeZone
@@ -686,6 +691,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     queuedTimerStartRecoveryRequested.current = false;
     latestData.current = null;
     loadedBootstrap.current = null;
+    lastDashboardReadAt.current = 0;
     lastStopServerBootstrap.current = null;
     timerStateRef.current = null;
     setData(null);
@@ -810,6 +816,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     if (!dashboardReadOrder.current.accept(requestedAt)) return;
     refreshQueued.current = false;
     lastStopServerBootstrap.current = serverBootstrap;
+    lastDashboardReadAt.current = requestedAt;
     loadedBootstrap.current = next;
     publishDashboardData(next);
     // A server bootstrap landed (a recovered refresh): a completed load (Codex r6 on #615).
@@ -1104,7 +1111,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       return false;
     }
     if (refreshInFlight.current || timerMutationCount.current > 0) {
-      refreshQueued.current = true;
+      if (!options?.onlyIfChanged) refreshQueued.current = true;
       if (options?.throwOnError) {
         throw new Error("tocblocs is already refreshing. Please try again.");
       }
@@ -1120,12 +1127,22 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     if (options?.visibleRefresh) setRefreshing(true);
     try {
       const date = formatDateKey(new Date());
-      await readPendingTimerStops();
+      const stops = await readPendingTimerStops();
       await hydrateTimerEntryIdCorrelations();
+      // Local durable work still gets its usual delivery path. Only the server
+      // read can be skipped, and only when the server confirms this snapshot.
+      const revision = options?.onlyIfChanged &&
+        Date.now() - lastDashboardReadAt.current < DASHBOARD_RECOVERY_INTERVAL_MS &&
+        !stops.length && pendingNativeShortcutLocalIds.current.size === 0
+        ? lastStopServerBootstrap.current?.dashboardRevision : undefined;
+      const drained = revision ? await drainNativeShortcutQueue() : undefined;
       let readStartedAt = Date.now();
       const request = { date, ...calendarArchiveRequest.current };
-      let serverBootstrap = await fetchBootstrap(request);
-      const nativeDrain = await drainNativeShortcutQueue();
+      let serverBootstrap = revision && !drained?.transferredCount
+        ? await fetchBootstrapIfChanged(request, revision)
+        : await fetchBootstrap(request);
+      if (!serverBootstrap) return generation === noticeSessionGeneration.current;
+      const nativeDrain = drained ?? await drainNativeShortcutQueue();
       for (const localId of nativeDrain.transferredLocalIds) {
         pendingNativeShortcutLocalIds.current.add(localId);
       }
@@ -1176,6 +1193,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       }
       lastStopServerBootstrap.current = serverBootstrap;
       loadedBootstrap.current = bootstrap;
+      lastDashboardReadAt.current = readStartedAt;
       // A discarded or stale read cannot settle local projections.
       for (const listener of appliedServerDataListeners.current) listener(readStartedAt, serverBootstrap);
       publishDashboardData(bootstrap);
@@ -1418,7 +1436,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     if (authState !== "authenticated") return;
     try {
       await syncQueuedEvents();
-      await load({ silent: true });
+      await load({ silent: true, onlyIfChanged: true });
     } catch (error) {
       if (error instanceof AuthRequiredError) {
         transitionToSignedOut();
@@ -1441,7 +1459,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     try {
       await syncQueuedEvents();
       await reprocessExistingHealthReviewItems(undefined, { force: reason === "observer" });
-      await load({ silent: true });
+      await load({ silent: true, onlyIfChanged: true });
     } catch (error) {
       if (error instanceof AuthRequiredError) transitionToSignedOut();
     }
@@ -1569,7 +1587,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         authState === "authenticated" &&
         AppState.currentState === "active"
       ) {
-        void load({ silent: true });
+        void load({ silent: true, onlyIfChanged: true });
       }
     }, TIMER_STATE_RECONCILE_INTERVAL_MS);
     return () => clearInterval(interval);

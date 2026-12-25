@@ -17,7 +17,7 @@ function completedEntryWindows(data: MobileBootstrap) {
   const range = data.dateRange;
   const day = range ? [{ from: Date.parse(range.dayStart), until: Date.parse(range.dayEnd) }] : [];
   const week = range ? [{ from: Date.parse(range.weekStart), until: Date.parse(range.weekEnd) }] : [];
-  const history = day.map(({ from, until }) => ({ from: from - 59 * DAY_MS, until }));
+  const history = day.map(({ from, until }) => ({ from: from - ((data.historyDays ?? 60) - 1) * DAY_MS, until }));
   if (data.calendarArchive) {
     history.push({ from: Date.parse(data.calendarArchive.start), until: Date.parse(data.calendarArchive.end) });
   }

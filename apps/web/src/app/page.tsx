@@ -24,7 +24,7 @@ export default async function TodayPage({
 
   const params = searchParams ? await searchParams : {};
   const date = Array.isArray(params.date) ? params.date[0] : params.date;
-  const data = await getBootstrapData(session, { selectedDate: date, timeZone: await getViewerTimeZoneIfSent() });
+  const data = await getBootstrapData(session, { selectedDate: date, compactHistory: true, timeZone: await getViewerTimeZoneIfSent() });
 
   return (
     <>

@@ -10,6 +10,8 @@ describe("Calendar overview", () => {
     expect(calendarArchiveWeek("2026-10-11", "2026-12-03")).toBe("2026-10-05");
     expect(calendarArchiveWeek("2026-10-05", "2026-12-03")).toBe("2026-10-05");
     expect(calendarArchiveWeek("2026-10-12", "2026-12-03")).toBeNull();
+    expect(calendarArchiveWeek("2026-11-24", "2026-12-03", 14)).toBeNull();
+    expect(calendarArchiveWeek("2026-11-22", "2026-12-03", 14)).toBe("2026-11-16");
   });
 
   it("gives an entire Monday-based week across month boundaries", () => {

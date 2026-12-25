@@ -266,6 +266,8 @@ export type DashboardSeriesPoint = {
 
 export type BootstrapData = {
   completedEntryRevision?: string;
+  dashboardRevision?: string;
+  historyDays?: number;
   authMode?: RequestSession["authMode"];
   /**
    * The zone whose midnights built `dateRange` and the series: the web viewer's (`dayframe_tz`)
@@ -392,12 +394,17 @@ export async function runBootstrapReads<const Reads extends readonly (() => Prom
   return results as { -readonly [Index in keyof Reads]: Awaited<ReturnType<Reads[Index]>> };
 }
 
-function bootstrapEntryScopes(dateRange: DashboardDateRange, capturedNow: string) {
+const COMPACT_BOOTSTRAP_HISTORY_DAYS = 14;
+const LEGACY_BOOTSTRAP_HISTORY_DAYS = 60;
+
+function bootstrapEntryScopes(
+  dateRange: DashboardDateRange, capturedNow: string, historyDays = LEGACY_BOOTSTRAP_HISTORY_DAYS
+) {
   return {
     recent: { capturedNow, limit: 100 },
     history: {
       capturedNow,
-      overlappingFrom: addDays(new Date(dateRange.dayStart), -59).toISOString(),
+      overlappingFrom: addDays(new Date(dateRange.dayStart), 1 - historyDays).toISOString(),
       startedBefore: dateRange.dayEnd,
       limit: 2000
     },
@@ -435,6 +442,7 @@ export async function getBootstrapData(
   options: {
     selectedDate?: string | Date | null;
     mobileView?: boolean;
+    compactHistory?: boolean;
     calendarArchive?: Pick<NonNullable<BootstrapData["calendarArchive"]>, "week" | "timeZone">;
     /**
      * The web viewer's zone (the `dayframe_tz` cookie), when the browser sent it: days, weeks and
@@ -450,7 +458,8 @@ export async function getBootstrapData(
   const dateRange = buildDashboardDateRange(options.selectedDate, options.timeZone);
   const timeZone = options.timeZone ?? null;
   const capturedNow = new Date().toISOString();
-  const entryScopes = bootstrapEntryScopes(dateRange, capturedNow);
+  const historyDays = options.compactHistory ? COMPACT_BOOTSTRAP_HISTORY_DAYS : LEGACY_BOOTSTRAP_HISTORY_DAYS;
+  const entryScopes = bootstrapEntryScopes(dateRange, capturedNow, historyDays);
   const archiveRequest = options.calendarArchive;
   // Pad by two days because the iPad's three-day overview can keep its anchor after selecting a day.
   const archive = archiveRequest && {
@@ -534,6 +543,7 @@ export async function getBootstrapData(
   return {
     authMode: session.authMode,
     completedEntryRevision,
+    ...(options.compactHistory && { historyDays }),
     viewerTimeZone: timeZone,
     user,
     workspace: workspaces.find((workspace) => workspace.id === session.workspaceId) ?? workspaces[0],
@@ -1320,10 +1330,8 @@ type TaskSuggestionInput = {
 const taskSuggestionInputs = new Map<string, {
   fingerprint: string;
   rows: TaskSuggestionInput[];
-  expiresAt: number;
 }>();
 const TASK_SUGGESTION_INPUT_OWNER_LIMIT = 4;
-const TASK_SUGGESTION_INPUT_RETENTION_MS = 5 * 60_000;
 
 // A cached input set is owner-scoped and validated by the same Postgres snapshot that reads
 // fresh rows on a miss. The revision covers completed blocks and their tag links. The event's
@@ -1342,8 +1350,9 @@ const taskSuggestionFingerprintSql = `select md5(jsonb_build_array(
 
 async function getTaskSuggestionInputs(session: RequestSession) {
   const ownerKey = JSON.stringify([session.workspaceId, session.userId]);
-  const cached = taskSuggestionInputs.get(ownerKey);
-  const retained = cached && cached.expiresAt > Date.now() ? cached : undefined;
+  // The bounded cache is revalidated against Postgres on every use. Expiring
+  // unchanged inputs would only make background reconciliation read them again.
+  const retained = taskSuggestionInputs.get(ownerKey);
   const statement = buildTaskSuggestionInputQuery(session, retained?.fingerprint ?? null);
   const result = await query<{ fingerprint: string; inputs: TaskSuggestionInput[] | null }>(statement.text, statement.values);
   const version = result.rows[0];
@@ -1353,8 +1362,7 @@ async function getTaskSuggestionInputs(session: RequestSession) {
       ...row,
       startedAt: timestampIso(row.startedAt) ?? row.startedAt,
       stoppedAt: timestampIso(row.stoppedAt)
-    })),
-    expiresAt: Date.now() + TASK_SUGGESTION_INPUT_RETENTION_MS
+    }))
   };
   if (!record || record.fingerprint !== version.fingerprint) throw new Error("Unable to load activity suggestions");
   taskSuggestionInputs.delete(ownerKey);

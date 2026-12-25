@@ -41,7 +41,7 @@ export default async function TimelinePage({
   if (currentHref !== canonicalHref) redirect(canonicalHref);
   // The week's and day's ranges follow the viewer's midnights when the browser sent its zone, so a
   // block just after local midnight is never cut from a past week (UTC server; follow-up to #367).
-  const data = await getBootstrapData(session, { selectedDate: state.date, timeZone: await getViewerTimeZoneIfSent() });
+  const data = await getBootstrapData(session, { selectedDate: state.date, compactHistory: true, timeZone: await getViewerTimeZoneIfSent() });
 
   return (
     <div className="timeline-page">

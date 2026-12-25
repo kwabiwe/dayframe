@@ -1,5 +1,8 @@
 export const TIMER_STATE_POLL_INTERVAL_MS = 3_000;
 export const TIMER_STATE_RECONCILE_INTERVAL_MS = 5 * 60_000;
+export const DASHBOARD_SCOPE_HEADER = "x-dayframe-dashboard-scope";
+export const DASHBOARD_REVISION_HEADER = "x-dayframe-dashboard-revision";
+export const DASHBOARD_RECOVERY_INTERVAL_MS = 60 * 60_000;
 
 export type TimerStateFingerprint = {
   activeEntryId: string | null;

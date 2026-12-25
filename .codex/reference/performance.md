@@ -83,6 +83,8 @@ Before every TestFlight upload, take the 5-minute Today reading (foreground meth
 
 ## Hosting efficiency gate
 
+The periodic dashboard read on web and iOS sends the applied snapshot's revision. It returns no body when the owner, workspace, date, and data still match. Day changes, requested archive weeks and a bounded hourly recovery read still load data. Timer polls and explicit mutations keep their own reconciliation. New clients get two weeks of dashboard history and request older Calendar weeks as needed. The bounded suggestion input cache revalidates its fingerprint on every use.
+
 Required before **every** TestFlight upload, independent backend rollout, job (including Mac) or integration activation. Use the same pinned source and release record. No second approval, billing wait, background monitor or production probe. Check before pushing if a push can deploy. Existing device, security, staging and owner gates still apply.
 
 1. Use a clean pinned checkout and an isolated Ready Preview with Staging auth/database. Enable `DAYFRAME_MEASURE_HOSTING=1` **only on that measurement Preview**. Verify deployment source, signed Staging identity/build and API destination against the release record. No unrelated clients or cron traffic. Restore the same disposable representative fixture before each pass (same history, activity mix, saved places, queued events, device, network, warm state). Use a stable fixture version/hash in `dataset` and a versioned action sequence in `workload`. Never put user data, SQL, credentials or raw logs in evidence.

@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { DASHBOARD_REVISION_HEADER, DASHBOARD_SCOPE_HEADER } from "@dayframe/shared";
 import { serverBuildMetadata } from "@/lib/build-metadata";
 import { authErrorResponse } from "@/lib/api-errors";
 import { isMissingRequiredColumnError } from "@/lib/db";
 import { resolveRequestSession } from "@/lib/ingest-auth";
 import { getBootstrapData, getPlacesBootstrap } from "@/lib/queries";
-import { mondayOfDateKey, normalizeViewerTimeZone } from "@/lib/viewer-time-zone";
+import { getDashboardRevision } from "@/lib/dashboard-revision";
+import { mondayOfDateKey, normalizeViewerTimeZone, zonedDateKey } from "@/lib/viewer-time-zone";
 import { viewerTimeZoneIfSentForRequest } from "@/lib/viewer-time-zone-server";
 import { getServerLocationRolloutMode, savedPlaceVisitsOnlyEnabled } from "@/lib/location/location-rollout";
 import { scheduleLiveActivityRetry } from "@/lib/live-activity-post-response";
@@ -27,19 +29,39 @@ export async function GET(request: Request) {
       week: mondayOfDateKey(archiveWeek.data),
       timeZone: normalizeViewerTimeZone(url.searchParams.get("calendarTz"))
     } : undefined;
+    const selectedDate = url.searchParams.get("date");
+    const timeZone = viewerTimeZoneIfSentForRequest(request);
+    const compactDashboard = request.headers.get(DASHBOARD_SCOPE_HEADER) === "1";
+    const savedPlaceVisitsOnly = savedPlaceVisitsOnlyEnabled();
+    const locationRolloutMode = getServerLocationRolloutMode();
+    const serverBuild = serverBuildMetadata();
+    const dashboardRevision = compactDashboard ? await getDashboardRevision(session, JSON.stringify({
+      selectedDate, timeZone, today: zonedDateKey(new Date(), timeZone ?? "UTC"), mobileView, calendarArchive,
+      savedPlaceVisitsOnly, locationRolloutMode, serverBuild
+    })) : undefined;
+    if (dashboardRevision && dashboardRevision === request.headers.get(DASHBOARD_REVISION_HEADER)) {
+      // Delivery can become due independently of any dashboard change. Keep this
+      // repair path for Lock Screen activities even when no snapshot is needed.
+      scheduleLiveActivityRetry(session);
+      return new NextResponse(null, {
+        status: 204, headers: { ...PRIVATE_BOOTSTRAP_HEADERS, [DASHBOARD_REVISION_HEADER]: dashboardRevision }
+      });
+    }
     const data = await getBootstrapData(session, {
-      selectedDate: url.searchParams.get("date"),
+      selectedDate,
       ...(mobileView && { mobileView }),
+      ...(compactDashboard && { compactHistory: true }),
       ...(calendarArchive && { calendarArchive }),
       // Only the web sends the zone cookie; the iPhone's ranges are unchanged.
-      timeZone: viewerTimeZoneIfSentForRequest(request)
+      timeZone
     });
     scheduleLiveActivityRetry(session);
     return NextResponse.json({
       ...data,
-      savedPlaceVisitsOnly: savedPlaceVisitsOnlyEnabled(),
-      serverBuild: serverBuildMetadata(),
-      locationRolloutMode: getServerLocationRolloutMode()
+      ...(dashboardRevision && { dashboardRevision }),
+      savedPlaceVisitsOnly,
+      serverBuild,
+      locationRolloutMode
     }, { headers: PRIVATE_BOOTSTRAP_HEADERS });
   } catch (error) {
     const response = authErrorResponse(error);

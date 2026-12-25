@@ -122,6 +122,7 @@ const {
   fetchBootstrap,
   fetchLocationReviewEvidence,
   fetchTimerState,
+  fetchBootstrapIfChanged,
   getQueueDiagnostics,
   getSessionToken,
   ignoreLearnedPlace,
@@ -656,10 +657,32 @@ describe("mobile API client", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "https://dayframe.test/api/bootstrap?date=2026-07-06",
       expect.objectContaining({
-        headers: { Authorization: "Bearer session-token", "x-dayframe-bootstrap-scope": "mobile" }
+        headers: {
+          Authorization: "Bearer session-token",
+          "x-dayframe-bootstrap-scope": "mobile",
+          "x-dayframe-dashboard-scope": "1"
+        }
       })
     );
     expect(bootstrap.places[0].defaultActivityDescription).toBe("School drop-off/pickup");
+  });
+
+  it("acknowledges an unchanged dashboard without binding or replacing the account", async () => {
+    storeBoundSession("session-token");
+    const revision = "same-snapshot";
+    const fetchMock = vi.fn(async () => new Response(null, {
+      status: 204, headers: { "x-dayframe-dashboard-revision": revision }
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchBootstrapIfChanged({ date: "2026-07-06" }, revision)).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://dayframe.test/api/bootstrap?date=2026-07-06",
+      expect.objectContaining({ headers: expect.objectContaining({
+        Authorization: "Bearer session-token", "x-dayframe-dashboard-revision": revision
+      }) })
+    );
+    await expect(getSessionToken()).resolves.toBe("session-token");
   });
 
   it("requests a no-store timer fingerprint with the bearer session", async () => {

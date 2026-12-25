@@ -3,6 +3,9 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  DASHBOARD_RECOVERY_INTERVAL_MS,
+  DASHBOARD_REVISION_HEADER,
+  DASHBOARD_SCOPE_HEADER,
   TIMER_STATE_RECONCILE_INTERVAL_MS,
   TIME_ENTRY_CLIENT_COMMAND_ID_HEADER,
   completedEntriesChanged,
@@ -278,6 +281,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   const isDateLoadingRef = useRef(false);
   const optimisticIdRef = useRef(0);
   const lastCommitAtRef = useRef(0);
+  const lastFullBootstrapAtRef = useRef(0);
   const mutationGateRef = useRef(createTimerMutationGate());
   const timerStateRef = useRef<TimerStateFingerprint | null>(null);
 
@@ -347,6 +351,9 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       : null;
     dataRef.current = nextData;
     lastCommitAtRef.current = nextData ? Date.now() : 0;
+    if (!nextData || source === "canonical" || source === "hydrate") {
+      lastFullBootstrapAtRef.current = nextData ? Date.now() : 0;
+    }
     // Every server copy of the goals joins the tab's goal record (kept only if its revision is
     // newer), whether or not Settings is open, so a later stale snapshot never wins (UIA-309).
     if (nextData?.user && typeof nextData.user.goalsRevision === "number") {
@@ -440,7 +447,9 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     const date = selectedDateRef.current;
     const generation = workspaceGenerationRef.current;
     try {
-      const response = await clientFetch(`/api/bootstrap?date=${date}`, { cache: "no-store", ...(signal ? { signal } : {}) });
+      const response = await clientFetch(`/api/bootstrap?date=${date}`, {
+        cache: "no-store", headers: { [DASHBOARD_SCOPE_HEADER]: "1" }, ...(signal ? { signal } : {})
+      });
       if (!response.ok || requestId !== refreshRequestRef.current) return dataRef.current;
       const payload = (await response.json()) as BootstrapData;
       // A newer load (or a mutation's own data) may have landed while this body was read, or the
@@ -464,13 +473,21 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
    * when it committed, so the poll keeps its old fingerprint otherwise and the next poll retries
    * (Codex r3 on #637).
    */
-  const reconcileFromPoll = useCallback(async (stale: () => boolean, signal: AbortSignal): Promise<boolean> => {
+  const reconcileFromPoll = useCallback(async (
+    stale: () => boolean, signal: AbortSignal, revision?: string
+  ): Promise<boolean> => {
     if (mutationGateRef.current.isActive()) return false;
     const baseline = refreshRequestRef.current;
     const date = selectedDateRef.current;
     const generation = workspaceGenerationRef.current;
     try {
-      const response = await clientFetch(`/api/bootstrap?date=${date}`, { cache: "no-store", signal });
+      const response = await clientFetch(`/api/bootstrap?date=${date}`, {
+        cache: "no-store", signal, headers: {
+          [DASHBOARD_SCOPE_HEADER]: "1",
+          ...(revision && { [DASHBOARD_REVISION_HEADER]: revision })
+        }
+      });
+      if (response.status === 204) return !stale() && !signal.aborted;
       if (!response.ok) return false;
       const payload = (await response.json()) as BootstrapData;
       if (
@@ -512,7 +529,9 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     setDateLoadError(null);
     try {
       const payload = await runRequestWithDeadline(async (signal) => {
-        const response = await clientFetch(`/api/bootstrap?date=${date}`, { cache: "no-store", signal });
+        const response = await clientFetch(`/api/bootstrap?date=${date}`, {
+          cache: "no-store", signal, headers: { [DASHBOARD_SCOPE_HEADER]: "1" }
+        });
         if (!response.ok) throw new Error(`Unable to load period: ${response.status}`);
         return (await response.json()) as BootstrapData;
       }, CALENDAR_PERIOD_READ_LIMIT_MS);
@@ -552,6 +571,9 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   }, [commitData, selectedDate]);
 
   useEffect(() => {
+    let cancelled = false;
+    let pending: AbortController | null = null;
+    let lastCheckAt = 0;
     const initialRefresh = window.setTimeout(() => {
       const current = dataRef.current;
       const currentFits = current?.dateRange.selectedDate === selectedDate &&
@@ -563,22 +585,41 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       }
     }, 0);
     const reconcileIfVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
+      const now = Date.now();
+      if (document.visibilityState !== "visible" || pending || now - lastCheckAt < BOOTSTRAP_FOCUS_RECONCILE_MIN_AGE_MS ||
+        !dataRef.current || hasCurrentTimerAction() || mutationGateRef.current.isActive()) return;
+      lastCheckAt = now;
+      const request = new AbortController();
+      pending = request;
+      const deadline = window.setTimeout(() => request.abort(), TIMER_POLL_READ_LIMIT_MS);
+      const revision = now - lastFullBootstrapAtRef.current < DASHBOARD_RECOVERY_INTERVAL_MS
+        ? dataRef.current.dashboardRevision : undefined;
+      void reconcileFromPoll(
+        () => cancelled || document.visibilityState !== "visible", request.signal, revision
+      ).finally(() => {
+        window.clearTimeout(deadline);
+        pending = null;
+      });
     };
     const interval = window.setInterval(reconcileIfVisible, BOOTSTRAP_RECONCILE_INTERVAL_MS);
     const handleFocus = () => {
-      if (Date.now() - lastCommitAtRef.current >= BOOTSTRAP_FOCUS_RECONCILE_MIN_AGE_MS) void refresh();
+      if (Date.now() - lastCommitAtRef.current >= BOOTSTRAP_FOCUS_RECONCILE_MIN_AGE_MS) reconcileIfVisible();
     };
-    const handleVisibilityChange = () => reconcileIfVisible();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") pending?.abort();
+      else reconcileIfVisible();
+    };
     window.addEventListener("focus", handleFocus);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
+      cancelled = true;
+      pending?.abort();
       window.clearTimeout(initialRefresh);
       window.clearInterval(interval);
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [cachedDateData, commitData, refresh, selectedDate]);
+  }, [cachedDateData, hasCurrentTimerAction, reconcileFromPoll, refresh, selectedDate]);
 
   // One poll chain for the provider's life (`refresh` is stable): a period change never restarts
   // it. The in-flight flag belongs to this chain, and a chain torn down mid-request discards its

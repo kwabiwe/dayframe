@@ -32,7 +32,9 @@ import {
   type PlaceRole,
   type RecentActivitySuggestion,
   type RecentActivitySuggestionCandidate,
-  type TimerStateFingerprint
+  type TimerStateFingerprint,
+  DASHBOARD_REVISION_HEADER,
+  DASHBOARD_SCOPE_HEADER
 } from "@dayframe/shared";
 import { DAYFRAME_API_BASE, IS_DAYFRAME_STAGING } from "./config";
 import {
@@ -280,6 +282,8 @@ export type MobileBootstrap = {
   /** Device-only watermark captured before the authenticated server read. */
   timerCacheAcknowledgementRevision?: number;
   completedEntryRevision?: string;
+  dashboardRevision?: string;
+  historyDays?: number;
   openTrip?: MobileOpenTrip | null;
   serverBuild?: {sourceSha:string|null;deploymentId:string|null;backendId:string|null;environment:string;syncContractVersion:number;loggedVisitPlaceCorrections?:boolean;completedEntryCopy?:boolean;runningEntrySplit?:boolean};
   user: {
@@ -684,10 +688,18 @@ type MobileBootstrapRequest = {
 };
 
 export function fetchBootstrap(options: MobileBootstrapRequest = {}): Promise<MobileBootstrap> {
-  return withJsTask("bootstrap", () => fetchBootstrapNow(options));
+  return withJsTask("bootstrap", async () => {
+    const bootstrap = await fetchBootstrapNow(options);
+    if (!bootstrap) throw new InvalidMobileAcknowledgementError();
+    return bootstrap;
+  });
 }
 
-async function fetchBootstrapNow(options: MobileBootstrapRequest): Promise<MobileBootstrap> {
+export function fetchBootstrapIfChanged(options: MobileBootstrapRequest, revision: string) {
+  return withJsTask("bootstrap", () => fetchBootstrapNow(options, revision));
+}
+
+async function fetchBootstrapNow(options: MobileBootstrapRequest, revision?: string): Promise<MobileBootstrap | null> {
   const logoutAllowsResponse = captureBootstrapLogoutGuard();
   const requireLogoutAllowsResponse = () => { if (!logoutAllowsResponse()) throw new StaleMobileSessionResponseError(); };
   requireLogoutAllowsResponse();
@@ -713,6 +725,8 @@ async function fetchBootstrapNow(options: MobileBootstrapRequest): Promise<Mobil
       signal: options.signal,
       headers: {
         "x-dayframe-bootstrap-scope": "mobile",
+        [DASHBOARD_SCOPE_HEADER]: "1",
+        ...(revision && requestOwner ? { [DASHBOARD_REVISION_HEADER]: revision } : {}),
         ...(sessionRead.status === "authenticated" ? { Authorization: `Bearer ${sessionRead.snapshot.token}` } : {})
       }
     },
@@ -721,6 +735,8 @@ async function fetchBootstrapNow(options: MobileBootstrapRequest): Promise<Mobil
       isCurrent: () => logoutAllowsResponse() && (sessionRead.status !== "authenticated" || isAuthenticatedSessionSnapshotCurrent(sessionRead.snapshot)),
       validate: (body, response) => {
         if (!response.ok) return null;
+        if (response.status === 204 && revision && requestOwner &&
+          response.headers.get(DASHBOARD_REVISION_HEADER) === revision) return null;
         const value = body as MobileBootstrap | null;
         if (!value?.user?.id || !value.workspace?.id) throw new InvalidMobileAcknowledgementError();
         return value;
@@ -744,6 +760,13 @@ async function fetchBootstrapNow(options: MobileBootstrapRequest): Promise<Mobil
       response.status,
       "Unable to load tocblocs API"
     );
+  }
+  requireLogoutAllowsResponse();
+  if (response.status === 204) {
+    const reviewStore = await reviewSyncStore();
+    requireLogoutAllowsResponse();
+    void reviewStore?.synchroniseReviewMutations().catch(() => undefined);
+    return null;
   }
   if (!body) throw new InvalidMobileAcknowledgementError();
   const bootstrap = { ...body, timerCacheAcknowledgementRevision };

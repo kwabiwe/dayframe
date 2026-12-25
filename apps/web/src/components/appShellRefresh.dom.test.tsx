@@ -10,9 +10,16 @@ vi.mock("next/navigation", () => ({
 
 // Each bootstrap request waits for the test to hand it a body (`answers`), in request order.
 const answers: Array<(body: BootstrapData | null) => void> = [];
+const conditionalChecks: string[] = [];
+let unchanged = false;
 vi.mock("@/lib/client-auth-fetch", () => ({
-  clientFetch: vi.fn(async (url: string) => {
+  clientFetch: vi.fn(async (url: string, init?: RequestInit) => {
     if (!url.startsWith("/api/bootstrap")) return { ok: false, json: async () => ({}) };
+    const revision = new Headers(init?.headers).get("x-dayframe-dashboard-revision");
+    if (revision) {
+      conditionalChecks.push(revision);
+      if (unchanged) return { ok: true, status: 204 };
+    }
     let release: (body: BootstrapData | null) => void = () => undefined;
     const body = new Promise<BootstrapData | null>((resolve) => { release = resolve; });
     answers.push(release);
@@ -32,10 +39,39 @@ const { AppShellRuntimeProvider, useAppShellRuntime } = await import("./AppShell
 afterEach(() => {
   cleanup();
   answers.length = 0;
+  conditionalChecks.length = 0;
+  unchanged = false;
+  vi.restoreAllMocks();
   document.cookie = "dayframe_tz=; Max-Age=0; Path=/";
 });
 
 describe("AppShellRuntime refresh", () => {
+  it("uses the loaded revision on resume, and only replaces the dashboard when there is a body", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    render(<AppShellRuntimeProvider><Harness /></AppShellRuntimeProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Hydrate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]?.({ ...bootstrap(500), dashboardRevision: "first" }));
+    unchanged = true;
+    clock.mockReturnValue(120_000);
+    await act(async () => {
+      fireEvent.focus(window);
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(conditionalChecks).toEqual(["first"]);
+    expect(answers).toHaveLength(1);
+    expect(screen.getByTestId("goal").textContent).toBe("500");
+
+    unchanged = false;
+    clock.mockReturnValue(150_000);
+    fireEvent.focus(window);
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]?.({ ...bootstrap(530, 2), dashboardRevision: "second" }));
+    expect(conditionalChecks).toEqual(["first", "first"]);
+    expect(screen.getByTestId("goal").textContent).toBe("530");
+  });
+
   it("never lets an older answer replace a newer one (Codex r6)", async () => {
     render(<AppShellRuntimeProvider><Harness /></AppShellRuntimeProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Hydrate" }));

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   resolveRequestSession: vi.fn(),
   getBootstrapData: vi.fn(),
   getPlacesBootstrap: vi.fn(),
+  getDashboardRevision: vi.fn(),
   scheduleLiveActivityRetry: vi.fn()
 }));
 
@@ -27,6 +28,10 @@ vi.mock("@/lib/live-activity-post-response", () => ({
   scheduleLiveActivityRetry: mocks.scheduleLiveActivityRetry
 }));
 
+vi.mock("@/lib/dashboard-revision", () => ({
+  getDashboardRevision: mocks.getDashboardRevision
+}));
+
 const { GET } = await import("./route");
 
 describe("/api/bootstrap", () => {
@@ -34,6 +39,7 @@ describe("/api/bootstrap", () => {
     vi.resetAllMocks();
     process.env.DAYFRAME_LOCATION_ROLLOUT_MODE = "v2_shadow";
     mocks.resolveRequestSession.mockResolvedValue(session);
+    mocks.getDashboardRevision.mockResolvedValue("current-revision");
     mocks.getBootstrapData.mockResolvedValue({
       user: { id: session.userId },
       tags: [
@@ -61,6 +67,36 @@ describe("/api/bootstrap", () => {
         }
       ]
     });
+  });
+
+  it("keeps Live Activity repair available without loading an unchanged dashboard", async () => {
+    const response = await GET(new Request("https://dayframe.test/api/bootstrap?date=2026-10-21", {
+      headers: { "x-dayframe-dashboard-scope": "1", "x-dayframe-dashboard-revision": "current-revision" }
+    }));
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("x-dayframe-dashboard-revision")).toBe("current-revision");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(mocks.getDashboardRevision).toHaveBeenCalledWith(session, expect.stringContaining("2026-10-21"));
+    expect(mocks.getBootstrapData).not.toHaveBeenCalled();
+    expect(mocks.scheduleLiveActivityRetry).toHaveBeenCalledWith(session);
+  });
+
+  it("loads compact recent history and the requested archive when the marker changes", async () => {
+    const response = await GET(new Request("https://dayframe.test/api/bootstrap?date=2026-10-21&calendarWeek=2026-06-12&calendarTz=Europe%2FLondon", {
+      headers: {
+        "x-dayframe-bootstrap-scope": "mobile", "x-dayframe-dashboard-scope": "1",
+        "x-dayframe-dashboard-revision": "old-revision"
+      }
+    }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ dashboardRevision: "current-revision" });
+    expect(mocks.getBootstrapData).toHaveBeenCalledWith(session, expect.objectContaining({
+      compactHistory: true, mobileView: true, calendarArchive: { week: "2026-06-08", timeZone: "Europe/London" }
+    }));
+    expect(mocks.getDashboardRevision.mock.invocationCallOrder[0])
+      .toBeLessThan(mocks.getBootstrapData.mock.invocationCallOrder[0]);
   });
 
   it("skips timeline reads and timer push work for the places scope", async () => {
