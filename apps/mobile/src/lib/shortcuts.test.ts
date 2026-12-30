@@ -250,23 +250,16 @@ describe("native Shortcut bridge", () => {
     expect(mocks.removeShortcutEvents).toHaveBeenCalledWith(["owned"]);
   });
 
-  it("adopts legacy unscoped native events into the active account queue", async () => {
+  it("removes native events without an account instead of sending them for whoever is signed in", async () => {
     mocks.pendingShortcutEvents.mockResolvedValue([{
       localId: "legacy-unscoped",
       type: "shortcut_action",
       occurredAt: "2026-07-12T03:50:00.000Z"
     }]);
 
-    await expect(getNativeShortcutPendingCount(OWNER)).resolves.toBe(1);
-    await expect(drainNativeShortcutQueue(OWNER)).resolves.toEqual({
-      transferredCount: 1,
-      transferredLocalIds: ["legacy-unscoped"]
-    });
-    expect(mocks.enqueueEvent).toHaveBeenCalledWith(expect.objectContaining({
-      localId: "legacy-unscoped",
-      owner: OWNER,
-      source: "shortcut"
-    }));
+    await expect(getNativeShortcutPendingCount(OWNER)).resolves.toBe(0);
+    await expect(drainNativeShortcutQueue(OWNER)).resolves.toEqual({ transferredCount: 0, transferredLocalIds: [] });
+    expect(mocks.enqueueEvent).not.toHaveBeenCalled();
     expect(mocks.removeShortcutEvents).toHaveBeenCalledWith(["legacy-unscoped"]);
   });
 
@@ -291,7 +284,7 @@ describe("native Shortcut bridge", () => {
       transferredLocalIds: []
     });
     expect(mocks.enqueueEvent).not.toHaveBeenCalled();
-    expect(mocks.removeShortcutEvents).not.toHaveBeenCalled();
+    expect(mocks.removeShortcutEvents).toHaveBeenCalledExactlyOnceWith(["missing-workspace"]);
   });
 
   it("clears owned and legacy events at logout without deleting another account's work", async () => {

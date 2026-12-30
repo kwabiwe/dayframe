@@ -317,6 +317,19 @@ describe("Health mapping writer (UIA-085)", () => {
     expect(t.writes).toEqual([]);
   });
 
+  it("never shows a late answer for the account that left to the one signed in now", async () => {
+    const t = setup({ sleep: { categoryId: "saved" } });
+    await t.writer.refresh();
+    t.hold();
+    const pending = t.writer.patch("walking", { categoryId: "a-category" });
+    await tick();
+    t.switchAccount("B");
+    await tick();
+    t.holds[0].release();
+    await pending;
+    expect(t.writer.shown()).toEqual({ sleep: { categoryId: "saved" } });
+  });
+
   it("Codex r7 (2b): a write that fails after the account changed neither alerts nor restores", async () => {
     const t = setup({ walking: { description: "Old" } });
     const restore = vi.fn();

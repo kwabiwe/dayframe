@@ -10,7 +10,8 @@ import {
 import { createDeletionCoordinator } from "./historyDeletion";
 
 const locationLifecycle = vi.hoisted(() => ({bind:vi.fn(async()=>true),end:vi.fn(async()=>undefined)}));
-vi.mock("./location/runtime",()=>({bindLocationCaptureOwner:locationLifecycle.bind,endLocationCaptureOwnership:locationLifecycle.end,beginLocationLogout:()=>()=>undefined,isLocationLogoutCurrent:()=>false}));
+vi.mock("./location/runtime",()=>({bindLocationCaptureOwner:locationLifecycle.bind,endLocationCaptureOwnership:locationLifecycle.end,beginLocationLogout:()=>()=>undefined,isLocationLogoutCurrent:()=>false,
+  deleteLocationHistoryFor:async()=>({deletedCount:0})}));
 // Queue tests here exercise delivery outcomes with an eligible capture session. The real
 // permission, revocation and retained-work behavior runs in locationSession.sqlite.test.ts.
 vi.mock("./location/store", () => ({
@@ -131,6 +132,7 @@ const {
   logout,
   normaliseLocationReviewRequestError,
   readQueue,
+  deleteRecentLocationEvidence,
   readTimerEntryIdCorrelations,
   recordTimerEntryIdCorrelation,
   HealthReprocessCancelledError,
@@ -742,6 +744,7 @@ describe("mobile API client", () => {
       "dayframe.offlineQueue.v1",
       JSON.stringify([
         {
+          ...TIMER_STOP_OWNER,
           source: "mobile_app",
           type: "timer_stop",
           occurredAt: "2026-07-06T08:15:00.000Z",
@@ -1019,6 +1022,31 @@ describe("mobile API client", () => {
     expect(await deliverPendingTimerStop(retained, TIMER_STOP_OWNER)).toMatchObject({ status: "delivered" });
     expect(fetchMock.mock.calls[1][1].body).toBe(fetchMock.mock.calls[0][1].body);
     expect(await readPendingTimerStops()).toEqual([]);
+  });
+
+  it("removes waiting location readings with Clear history and keeps everything else", async () => {
+    storeBoundSession("session-token");
+    const event = (localId: string, source: string, type: string, rawPayload: Record<string, unknown>) =>
+      storedQueuedEvent({ localId, source, type, rawPayload });
+    asyncStore.set("dayframe.offlineQueue.v1", JSON.stringify([
+      event("learned", "location_learning", "learned_place_visit", { latitude: 51.5, longitude: -0.1 }),
+      event("trip", "location_learning", "commute_detected", { fromPlaceId: "a", toPlaceId: "b" }),
+      event("start", "mobile_app", "timer_start", {}),
+      { ...event("other", "location_learning", "learned_place_visit", { latitude: 1, longitude: 1 }), userId: "someone-else" }
+    ]));
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true, deletedEvidenceCount: 0 }, 200)));
+    await deleteRecentLocationEvidence();
+    expect((JSON.parse(asyncStore.get("dayframe.offlineQueue.v1")!) as { localId: string }[]).map((item) => item.localId))
+      .toEqual(["trip", "start", "other"]);
+  });
+
+  it("never gives queued work without an account to whoever is signed in, and keeps it aside", async () => {
+    const { userId: _user, workspaceId: _workspace, ...unowned } = storedQueuedEvent({ localId: "unowned" });
+    asyncStore.set("dayframe.offlineQueue.v1", JSON.stringify([unowned, storedQueuedEvent({ localId: "owned" })]));
+
+    expect((await readQueue()).map((item) => item.localId)).toEqual(["owned"]);
+    await vi.waitFor(() => expect(JSON.parse(asyncStore.get("dayframe.offlineQueue.v1")!)).toHaveLength(1));
+    expect([...asyncStore.values()].some((value) => value.includes("Queued records had no account."))).toBe(true);
   });
 
   it("migrates stale queue workspace fields without losing Health payload details", async () => {
@@ -4346,6 +4374,7 @@ function htmlResponse(body: string, status = 200) {
 
 function storedQueuedEvent(overrides: Record<string, unknown> = {}) {
   const item = {
+    ...TIMER_STOP_OWNER,
     source: "mobile_app",
     type: "timer_stop",
     occurredAt: "2026-07-06T08:15:00.000Z",

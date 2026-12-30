@@ -83,7 +83,7 @@ export async function clearActiveOwnerNativeShortcutQueue(owner: MobileAccountOw
 
   const localIds = parseNativeShortcutQueue(await nativeShortcutQueue.pendingShortcutEvents())
     .filter((event) =>
-      nativeEventBelongsToOwner(event, owner) || (!event.userId && !event.workspaceId)
+      nativeEventBelongsToOwner(event, owner) || isUnownedNativeEvent(event)
     )
     .map((event) => event.localId);
   if (!localIds.length) return 0;
@@ -93,7 +93,7 @@ export async function clearActiveOwnerNativeShortcutQueue(owner: MobileAccountOw
 export async function getNativeShortcutPendingCount(owner: MobileAccountOwner) {
   if (Platform.OS !== "ios" || !nativeShortcutQueue?.pendingShortcutEvents) return 0;
   const events = parseNativeShortcutQueue(await nativeShortcutQueue.pendingShortcutEvents());
-  return events.filter((event) => nativeEventCanTransferToOwner(event, owner)).length;
+  return events.filter((event) => nativeEventBelongsToOwner(event, owner)).length;
 }
 
 export async function drainNativeShortcutQueue(requestedOwner?: MobileAccountOwner) {
@@ -104,8 +104,11 @@ export async function drainNativeShortcutQueue(requestedOwner?: MobileAccountOwn
 
   const owner = requestedOwner ?? await readActiveMobileAccount();
   if (!owner) return { transferredCount: 0, transferredLocalIds: [] as string[] };
-  const events = parseNativeShortcutQueue(await nativeShortcutQueue.pendingShortcutEvents())
-    .filter((event) => nativeEventCanTransferToOwner(event, owner));
+  const pending = parseNativeShortcutQueue(await nativeShortcutQueue.pendingShortcutEvents());
+  // An action saved without an account can't be shown to be this one's, so it is removed, never sent.
+  const unowned = pending.filter(isUnownedNativeEvent).map((event) => event.localId);
+  if (unowned.length) await nativeShortcutQueue.removeShortcutEvents(unowned).catch(() => 0);
+  const events = pending.filter((event) => nativeEventBelongsToOwner(event, owner));
   if (!events.length) return { transferredCount: 0, transferredLocalIds: [] as string[] };
 
   // One queue write for the whole native backlog (stability audit 22 Oct 2026, iphone-timer-sync-8).
@@ -206,12 +209,8 @@ function nativeEventBelongsToOwner(
   return mobileAccountOwnersEqual(event as MobileAccountOwner, owner);
 }
 
-function nativeEventCanTransferToOwner(
-  event: Pick<NativeShortcutQueuedEvent, "userId" | "workspaceId">,
-  owner: MobileAccountOwner
-) {
-  const isLegacyUnscopedEvent = !event.userId && !event.workspaceId;
-  return isLegacyUnscopedEvent || nativeEventBelongsToOwner(event, owner);
+function isUnownedNativeEvent(event: Pick<NativeShortcutQueuedEvent, "userId" | "workspaceId">) {
+  return !event.userId || !event.workspaceId;
 }
 
 function nativeShortcutEventType(value: unknown): NativeShortcutEventType | null {

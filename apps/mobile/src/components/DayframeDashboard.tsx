@@ -2970,7 +2970,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       setStopFlight((current) => (current?.token === flightToken ? null : current));
     };
     const generation = noticeSessionGeneration.current;
-    void stopActiveTimer().then((accepted) => {
+    // Only the block that was pressed: another one running by the time the Stop is taken keeps running.
+    void stopActiveTimer(entryId).then((accepted) => {
       // Signed out or switched account meanwhile: the flight and its feedback were already cleared.
       if (generation !== noticeSessionGeneration.current) return;
       if (!accepted || !entryId) {
@@ -3788,11 +3789,15 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   /** `requestedStoppedAt`: a Stop pressed earlier (on the Watch while the iPhone was out of reach). */
   async function stopActiveTimer(expectedEntryId?: string, requestedStoppedAt?: string) {
     const generation = noticeSessionGeneration.current;
+    const splitBeingUndone = runningSplit.current();
     const undoInFlight = runningSplit.undoInFlight();
-    if (undoInFlight) await undoInFlight;
+    const undone = undoInFlight ? await undoInFlight : false;
     if (generation !== noticeSessionGeneration.current) return false;
     const activeEntry = latestData.current?.activeEntry;
-    if (!activeEntry || (expectedEntryId && activeEntry.id !== expectedEntryId)) return false;
+    // Undoing a split joins the pressed half back into the block it came from: that is the same Stop.
+    const expected = undone && splitBeingUndone && splitBeingUndone.secondId === expectedEntryId
+      ? splitBeingUndone.firstId : expectedEntryId;
+    if (!activeEntry || (expected && timerEntryIdentity(activeEntry.id) !== timerEntryIdentity(expected))) return false;
     if (!optimisticTimerStartReconciler.current.canRunDependentMutation(activeEntry.id)) return false;
     const bootstrap = latestData.current;
     if (!bootstrap) return false;

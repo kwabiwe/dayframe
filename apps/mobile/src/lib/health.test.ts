@@ -16,9 +16,10 @@ vi.mock("expo-sqlite",()=>({openDatabaseAsync:async()=>{
   };return adapter;
 }}));
 vi.mock("./backendIdentity",()=>({requireBackendIdentity:()=>"staging-fixture"}));
+const healthSession = vi.hoisted(() => ({ generation: 1 }));
 vi.mock("./secure-session",()=>({readOwnedAuthenticatedSessionSnapshot:async()=>({status:"authenticated",snapshot:{}}),isAuthenticatedSessionSnapshotCurrent:()=>true,
-  currentSessionGeneration:()=>1,subscribeAuthenticatedSession:()=>()=>undefined,
-  readAuthenticatedSessionSnapshot:async()=>({status:"authenticated",snapshot:{generation:1,owner:{userId:"health-user",workspaceId:"health-workspace"},token:"synthetic"}})}));
+  currentSessionGeneration:()=>healthSession.generation,subscribeAuthenticatedSession:()=>()=>undefined,
+  readAuthenticatedSessionSnapshot:async()=>({status:"authenticated",snapshot:{generation:healthSession.generation,owner:{userId:"health-user",workspaceId:"health-workspace"},token:"synthetic"}})}));
 afterAll(()=>captureDb.close());
 afterEach(()=>vi.useRealTimers());
 
@@ -742,7 +743,7 @@ describe("HealthKit mapping", () => {
         strength_training: false,
         swimming: false
       }),
-      { limit: 25, force: true, mappings: {}, cursor: null, deadlineAt: expect.any(Number), signal: expect.any(AbortSignal), beforeSend: expect.any(Function) }
+      { limit: 25, force: true, mappings: {}, cursor: null, deadlineAt: expect.any(Number), signal: expect.any(AbortSignal), beforeSend: expect.any(Function), session: expect.any(Object) }
     );
   });
 
@@ -769,7 +770,7 @@ describe("HealthKit mapping", () => {
     expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledWith(
       expect.objectContaining({ walking: true }),
       {
-        cursor: null, deadlineAt: expect.any(Number), signal: expect.any(AbortSignal), beforeSend: expect.any(Function),
+        cursor: null, deadlineAt: expect.any(Number), signal: expect.any(AbortSignal), beforeSend: expect.any(Function), session: expect.any(Object),
         limit: 25,
         force: true,
         mappings: {
@@ -780,6 +781,33 @@ describe("HealthKit mapping", () => {
         }
       }
     );
+  });
+
+  it("keeps both of two Health switches changed at once", async () => {
+    await Promise.all([setHealthImportPreference("walking", false), setHealthImportPreference("swimming", true)]);
+    expect(await getHealthImportPreferences()).toMatchObject({ walking: false, swimming: true });
+  });
+
+  it("stops a pass when the account changes, and never holds the next account back", async () => {
+    apiMocks.reprocessHealthReviewItems.mockReset();
+    let release!: () => void;
+    apiMocks.reprocessHealthReviewItems.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      return MORE_HEALTH_WORK;
+    });
+    const first = reprocessExistingHealthReviewItems(undefined, { force: true });
+    await vi.waitFor(() => expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledTimes(1));
+    healthSession.generation += 1;
+    apiMocks.reprocessHealthReviewItems.mockResolvedValueOnce({ ...MORE_HEALTH_WORK, hasMore: false, partial: false, nextCursor: null });
+    const second = reprocessExistingHealthReviewItems();
+    expect(second).not.toBe(first);
+    await second;
+    release();
+    await first;
+    // The first account's second batch was never sent; the second account's own pass ran at once.
+    expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledTimes(2);
+    expect(apiMocks.reprocessHealthReviewItems.mock.calls.map((call) => (call as unknown as [unknown, { session: { generation: number } }])[1].session.generation))
+      .toEqual([healthSession.generation - 1, healthSession.generation]);
   });
 
   it("drains partial Health review reprocess batches during one refresh", async () => {
@@ -821,12 +849,12 @@ describe("HealthKit mapping", () => {
     expect(apiMocks.reprocessHealthReviewItems).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ walking: true }),
-      { limit: 25, force: true, mappings: {}, cursor: null, deadlineAt: expect.any(Number), signal: expect.any(AbortSignal), beforeSend: expect.any(Function) }
+      { limit: 25, force: true, mappings: {}, cursor: null, deadlineAt: expect.any(Number), signal: expect.any(AbortSignal), beforeSend: expect.any(Function), session: expect.any(Object) }
     );
     expect(apiMocks.reprocessHealthReviewItems).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ walking: true }),
-      { limit: 25, force: true, mappings: {}, cursor: null, deadlineAt: expect.any(Number), signal: expect.any(AbortSignal), beforeSend: expect.any(Function) }
+      { limit: 25, force: true, mappings: {}, cursor: null, deadlineAt: expect.any(Number), signal: expect.any(AbortSignal), beforeSend: expect.any(Function), session: expect.any(Object) }
     );
     expect(result).toMatchObject({
       checkedCount: 33,

@@ -42,7 +42,9 @@ import {
 import { requireBackendIdentity } from "./backendIdentity";
 import {
   currentSessionGeneration,
+  readAuthenticatedSessionSnapshot,
   readOwnedAuthenticatedSessionSnapshot,
+  type AuthenticatedSessionSnapshot,
   isAuthenticatedSessionSnapshotCurrent,
 } from "./secure-session";
 import {
@@ -93,17 +95,22 @@ const HEALTH_REPROCESS_MAX_DURATION_MS = 25_000;
 const HEALTH_DEBUG_LOOKBACK_DAYS = 14;
 const HEALTH_DEBUG_SAMPLE_LIMIT = 100;
 
-let healthReprocessInFlight: Promise<HealthReviewReprocessResult> | null = null;
 /**
  * Every caller's guards on the pass in flight, its starter's and those that joined it (Codex r3 on #615): before each
  * further batch every one is checked, so a caller that asked only while in front (Calendar › List) stops a pass it
  * joined when it leaves the front, instead of riding along without its guards.
  */
 type HealthReprocessGuard = { signal?: AbortSignal; beforeRequest?: () => Promise<boolean>; isWanted?: () => boolean };
-/** Adds a caller's guard to the pass in flight (its abort joined to the pass's own), or null with none in flight. */
-let joinHealthReprocess: ((guard: HealthReprocessGuard) => void) | null = null;
-let lastHealthReprocessAt = 0;
-let healthReprocessBackoffUntil = 0;
+/** One sign-in's pass, throttle and backoff: another account never joins, waits for or is held back by them. */
+type HealthReprocessState = {
+  generation: number;
+  inFlight: Promise<HealthReviewReprocessResult> | null;
+  /** Adds a caller's guard to the pass in flight (its abort joined to the pass's own), or null with none in flight. */
+  join: ((guard: HealthReprocessGuard) => void) | null;
+  lastAt: number;
+  backoffUntil: number;
+};
+let healthReprocess: HealthReprocessState = { generation: -1, inFlight: null, join: null, lastAt: 0, backoffUntil: 0 };
 
 export const HEALTH_IMPORT_PREFERENCE_OPTIONS =
   SHARED_HEALTH_IMPORT_PREFERENCE_OPTIONS;
@@ -713,17 +720,25 @@ export async function getHealthImportPreferences(): Promise<HealthImportPreferen
   }
 }
 
-export async function setHealthImportPreference(
+let importPreferencesTail: Promise<unknown> = Promise.resolve();
+
+/** One switch at a time: every type lives in one stored object, which each change reads and writes whole. */
+export function setHealthImportPreference(
   type: HealthImportPreferenceKey,
   enabled: boolean,
-) {
-  const current = await getHealthImportPreferences();
-  const next = { ...current, [type]: enabled };
-  await AsyncStorage.setItem(
-    HEALTHKIT_IMPORT_PREFERENCES_KEY,
-    JSON.stringify(next),
-  );
-  return next;
+): Promise<HealthImportPreferences> {
+  const save = async () => {
+    const current = await getHealthImportPreferences();
+    const next = { ...current, [type]: enabled };
+    await AsyncStorage.setItem(
+      HEALTHKIT_IMPORT_PREFERENCES_KEY,
+      JSON.stringify(next),
+    );
+    return next;
+  };
+  const saved = importPreferencesTail.then(save, save);
+  importPreferencesTail = saved.catch(() => undefined);
+  return saved;
 }
 
 let mappingsTail: Promise<unknown> = Promise.resolve();
@@ -816,15 +831,20 @@ export async function reprocessExistingHealthReviewItems(
   const now = Date.now();
   const guard: HealthReprocessGuard | null = options.signal || options.beforeRequest || options.isWanted
     ? { signal: options.signal, beforeRequest: options.beforeRequest, isWanted: options.isWanted } : null;
-  if (healthReprocessInFlight) {
-    if (guard) joinHealthReprocess?.(guard);
-    return healthReprocessInFlight;
+  const generation = currentSessionGeneration();
+  if (healthReprocess.generation !== generation) {
+    healthReprocess = { generation, inFlight: null, join: null, lastAt: 0, backoffUntil: 0 };
   }
-  if (!options.force && now < healthReprocessBackoffUntil)
+  const state = healthReprocess;
+  if (state.inFlight) {
+    if (guard) state.join?.(guard);
+    return state.inFlight;
+  }
+  if (!options.force && now < state.backoffUntil)
     return skippedHealthReprocessResult("Backoff active.");
   if (
     !options.force &&
-    now - lastHealthReprocessAt < HEALTH_REPROCESS_THROTTLE_MS
+    now - state.lastAt < HEALTH_REPROCESS_THROTTLE_MS
   ) {
     return skippedHealthReprocessResult("Recently checked.");
   }
@@ -839,9 +859,9 @@ export async function reprocessExistingHealthReviewItems(
     else each.signal?.addEventListener("abort", () => passAbort.abort(), { once: true });
   };
   if (guard) join(guard);
-  joinHealthReprocess = join;
+  state.join = join;
   // Every caller's abort and synchronous predicate, read at the transport immediately before a request is sent.
-  const everyCallerWants = () => !passAbort.signal.aborted
+  const everyCallerWants = () => !passAbort.signal.aborted && currentSessionGeneration() === generation
     && guards.every((each) => !each.signal?.aborted && (each.isWanted?.() ?? true));
   // The live set (Codex r4 on #615): a caller joining while another guard is awaited is checked too, and every abort
   // signal is read again after the last await, immediately before the batch is sent.
@@ -856,28 +876,32 @@ export async function reprocessExistingHealthReviewItems(
     checkedGuards = count;
     return everyCallerWants();
   };
-  healthReprocessInFlight = (async () => {
+  state.inFlight = (async () => {
     try {
+      // The whole pass, its settings and every batch belong to the sign-in that asked for it.
+      const session = await readAuthenticatedSessionSnapshot();
+      if (session.status !== "authenticated" || session.snapshot.generation !== generation)
+        return skippedHealthReprocessResult("Signed out or switched account.");
       const result = await reprocessHealthReviewItemBatches(
         preferences ?? (await getHealthImportPreferences()),
         options.mappings ?? (await getHealthAutoLogMappings()),
         options.force === true,
         { ...options, signal: passAbort.signal, beforeRequest: everyGuardWants, isAborted: () => !everyCallerWants(),
-          beforeSend: everyCallerWants, guardsPending: () => checkedGuards < guards.length },
+          beforeSend: everyCallerWants, guardsPending: () => checkedGuards < guards.length, session: session.snapshot },
       );
-      lastHealthReprocessAt = result.hasMore ? 0 : Date.now();
-      healthReprocessBackoffUntil = 0;
+      state.lastAt = result.hasMore ? 0 : Date.now();
+      state.backoffUntil = 0;
       return result;
     } catch (error) {
-      lastHealthReprocessAt = Date.now();
-      healthReprocessBackoffUntil = Date.now() + HEALTH_REPROCESS_BACKOFF_MS;
+      state.lastAt = Date.now();
+      state.backoffUntil = Date.now() + HEALTH_REPROCESS_BACKOFF_MS;
       return failedHealthReprocessResult(error);
     } finally {
-      healthReprocessInFlight = null;
-      if (joinHealthReprocess === join) joinHealthReprocess = null;
+      state.inFlight = null;
+      state.join = null;
     }
   })();
-  return healthReprocessInFlight;
+  return state.inFlight;
 }
 
 async function reprocessHealthReviewItemBatches(
@@ -894,6 +918,7 @@ async function reprocessHealthReviewItemBatches(
     guardsPending?: () => boolean;
     /** Handed to the transport, read after its session read immediately before sending. */
     beforeSend?: () => boolean;
+    session?: AuthenticatedSessionSnapshot;
   } = {},
 ) {
   const startedAt = Date.now();
@@ -930,6 +955,7 @@ async function reprocessHealthReviewItemBatches(
         signal: options.signal,
         deadlineAt,
         beforeSend: options.beforeSend,
+        session: options.session,
       });
     } catch (error) {
       // Stopped by a caller at the transport (before sending, or in flight): what was done stands, the rest waits.

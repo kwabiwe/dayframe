@@ -73,7 +73,7 @@ describe("primary mobile timer action geometry", () => {
     expect(todayLayout).toContain("secondaryActionSize: 44");
     expect(dashboard).toContain("<TodayTimerSurface");
     expect(dashboard).toContain("onStop={stopFromToday}");
-    expect(dashboard).toMatch(/function stopFromToday\(\) \{[\s\S]*?void stopActiveTimer\(\)/);
+    expect(dashboard).toMatch(/function stopFromToday\(\) \{[\s\S]*?void stopActiveTimer\(entryId\)/);
     expect(dashboard).toContain('onOpenActiveTimer={() => presentActiveEditor("existing_active_timer")}' );
   });
 });

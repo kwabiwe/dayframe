@@ -1,24 +1,20 @@
 diff --git a/node_modules/expo-location/ios/TaskConsumers/EXGeofencingTaskConsumer.m b/node_modules/expo-location/ios/TaskConsumers/EXGeofencingTaskConsumer.m
-index 7e6482e..e6afb97 100644
+index 7e6482e..d3b8069 100644
 --- a/node_modules/expo-location/ios/TaskConsumers/EXGeofencingTaskConsumer.m
 +++ b/node_modules/expo-location/ios/TaskConsumers/EXGeofencingTaskConsumer.m
-@@ -1,5 +1,6 @@
- // Copyright 2018-present 650 Industries. All rights reserved.
- 
-+#import <UIKit/UIKit.h>
- #import <CoreLocation/CLCircularRegion.h>
- #import <CoreLocation/CLLocationManager.h>
- #import <CoreLocation/CLErrorDomain.h>
-@@ -14,6 +15,8 @@
+@@ -14,6 +14,11 @@
  @property (nonatomic, strong) CLLocationManager *locationManager;
  @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *regionStates;
  @property (nonatomic, assign) BOOL backgroundOnly;
 +// Dayframe patch: the regions this consumer asked iOS to monitor, as requested (identifier → region).
 +@property (nonatomic, strong) NSMutableDictionary<NSString *, CLCircularRegion *> *registeredRegions;
++// Dayframe patch: regions whose state was asked for and not answered yet, and answers waiting to be reported.
++@property (nonatomic, strong) NSMutableSet<NSString *> *requestedStates;
++@property (nonatomic, strong) NSMutableDictionary<NSString *, NSUUID *> *pendingAnswers;
  
  @end
  
-@@ -31,15 +34,17 @@
+@@ -31,15 +36,17 @@
    return @"geofencing";
  }
  
@@ -39,7 +35,7 @@ index 7e6482e..e6afb97 100644
  }
  
  - (void)didUnregister
-@@ -51,58 +56,158 @@
+@@ -51,58 +58,162 @@
  
  - (void)reset
  {
@@ -47,6 +43,8 @@ index 7e6482e..e6afb97 100644
    [EXUtilities performSynchronouslyOnMainThread:^{
 +    [self stopOwnedRegions];
 +    self->_registeredRegions = nil;
++    self->_requestedStates = nil;
++    self->_pendingAnswers = nil;
      self->_locationManager = nil;
      self->_task = nil;
    }];
@@ -77,16 +75,18 @@ index 7e6482e..e6afb97 100644
 +      self->_locationManager = locationManager;
 +      self->_regionStates = [NSMutableDictionary new];
 +      self->_registeredRegions = [NSMutableDictionary new];
++      self->_requestedStates = [NSMutableSet new];
++      self->_pendingAnswers = [NSMutableDictionary new];
 +    }
      self->_task = task;
 -    self->_locationManager = locationManager;
 -    self->_regionStates = regionStates;
-+    CLLocationManager *locationManager = self->_locationManager;
- 
+-
 -    locationManager.delegate = self;
 -    locationManager.allowsBackgroundLocationUpdates = YES;
 -    locationManager.pausesLocationUpdatesAutomatically = NO;
--
++    CLLocationManager *locationManager = self->_locationManager;
+ 
 -    for (NSDictionary *regionDict in regions) {
 +    NSMutableDictionary<NSString *, CLCircularRegion *> *wanted = [NSMutableDictionary new];
 +    for (NSDictionary *regionDict in [task options][@"regions"]) {
@@ -120,7 +120,7 @@ index 7e6482e..e6afb97 100644
 +          continue;
 +        }
 +        [locationManager stopMonitoringForRegion:existing];
-+        [self->_regionStates removeObjectForKey:existing.identifier];
++        [self forgetStateForIdentifier:existing.identifier];
 +      }
 +    } else {
 +      for (NSString *identifier in [self->_registeredRegions allKeys]) {
@@ -132,7 +132,7 @@ index 7e6482e..e6afb97 100644
 +        }
 +        [locationManager stopMonitoringForRegion:registered];
 +        [self->_registeredRegions removeObjectForKey:identifier];
-+        [self->_regionStates removeObjectForKey:identifier];
++        [self forgetStateForIdentifier:identifier];
 +      }
 +    }
  
@@ -142,14 +142,15 @@ index 7e6482e..e6afb97 100644
 +      if ([kept containsObject:identifier]) {
 +        if (fresh) {
 +          [self->_regionStates setObject:@(CLRegionStateUnknown) forKey:identifier];
-+          [locationManager requestStateForRegion:region];
++          [self askStateOfRegion:region];
 +        }
 +        continue;
 +      }
 +      self->_registeredRegions[identifier] = region;
 +      [self->_regionStates setObject:@(CLRegionStateUnknown) forKey:identifier];
        [locationManager startMonitoringForRegion:region];
-       [locationManager requestStateForRegion:region];
+-      [locationManager requestStateForRegion:region];
++      [self askStateOfRegion:region];
      }
 +    [self persistOwnedIdentifiers:[NSSet setWithArray:[self->_registeredRegions allKeys]]];
    }];
@@ -224,7 +225,7 @@ index 7e6482e..e6afb97 100644
  {
    if ([region isKindOfClass:[CLCircularRegion class]]) {
      CLCircularRegion *circularRegion = (CLCircularRegion *)region;
-@@ -110,6 +215,7 @@
+@@ -110,6 +221,7 @@
      NSDictionary *data = @{
                             @"eventType": @(eventType),
                             @"region": [[self class] exportRegion:circularRegion withState:regionState],
@@ -232,7 +233,23 @@ index 7e6482e..e6afb97 100644
                             };
  
      [_task executeWithData:data withError:nil];
-@@ -146,10 +252,14 @@
+@@ -124,6 +236,7 @@
+ 
+ - (void)locationManager:(CLLocationManager *)manager didEnterRegion:(CLRegion *)region
+ {
++  [_pendingAnswers removeObjectForKey:region.identifier];
+   if ([self regionStateForIdentifier:region.identifier] != CLRegionStateInside) {
+     [self setRegionState:CLRegionStateInside forIdentifier:region.identifier];
+     [self executeTaskWithRegion:region eventType:EXGeofencingEventTypeEnter];
+@@ -132,6 +245,7 @@
+ 
+ - (void)locationManager:(CLLocationManager *)manager didExitRegion:(CLRegion *)region
+ {
++  [_pendingAnswers removeObjectForKey:region.identifier];
+   if ([self regionStateForIdentifier:region.identifier] != CLRegionStateOutside) {
+     [self setRegionState:CLRegionStateOutside forIdentifier:region.identifier];
+     [self executeTaskWithRegion:region eventType:EXGeofencingEventTypeExit];
+@@ -146,25 +260,61 @@
  - (void)locationManager:(CLLocationManager *)manager monitoringDidFailForRegion:(CLRegion *)region withError:(NSError *)error
  {
    if (error && error.domain == kCLErrorDomain) {
@@ -246,21 +263,58 @@ index 7e6482e..e6afb97 100644
 +    if (registered == nil) return;
 +    // This error might happen when the device is not able to find out the location. Try to restart monitoring this region.
 +    [_locationManager startMonitoringForRegion:registered];
-+    [_locationManager requestStateForRegion:registered];
++    [self askStateOfRegion:registered];
    }
  }
  
-@@ -158,8 +268,12 @@
-   if ([self regionStateForIdentifier:region.identifier] != state) {
-     EXGeofencingEventType eventType = state == CLRegionStateInside ? EXGeofencingEventTypeEnter : EXGeofencingEventTypeExit;
- 
-+    // Dayframe patch: the first state after monitoring starts again with the app opened by hand says where the
-+    // phone is, not when it crossed. Launched in the background it is the crossing that iOS woke the app for.
-+    BOOL initialState = [self regionStateForIdentifier:region.identifier] == CLRegionStateUnknown
-+      && [UIApplication sharedApplication].applicationState != UIApplicationStateBackground;
-     [self setRegionState:state forIdentifier:region.identifier];
--    [self executeTaskWithRegion:region eventType:eventType];
-+    [self executeTaskWithRegion:region eventType:eventType initialState:initialState];
++// Dayframe patch: the answer to a state this consumer asked for says where the phone is, not when it crossed,
++// whether the app was opened by hand or iOS woke it. iOS reports a crossing that woke the app through
++// didEnterRegion/didExitRegion as well, sometimes just after that answer, so the answer waits a moment and a
++// real crossing replaces it. A state nobody asked for is a crossing.
+ - (void)locationManager:(CLLocationManager *)manager didDetermineState:(CLRegionState)state forRegion:(CLRegion *)region
+ {
+-  if ([self regionStateForIdentifier:region.identifier] != state) {
+-    EXGeofencingEventType eventType = state == CLRegionStateInside ? EXGeofencingEventTypeEnter : EXGeofencingEventTypeExit;
+-
+-    [self setRegionState:state forIdentifier:region.identifier];
++  NSString *identifier = region.identifier;
++  BOOL requested = [_requestedStates containsObject:identifier];
++  [_requestedStates removeObject:identifier];
++  [_pendingAnswers removeObjectForKey:identifier];
++  if (state == CLRegionStateUnknown || [self regionStateForIdentifier:identifier] == state) return;
++  EXGeofencingEventType eventType = state == CLRegionStateInside ? EXGeofencingEventTypeEnter : EXGeofencingEventTypeExit;
++  if (!requested) {
++    [self setRegionState:state forIdentifier:identifier];
+     [self executeTaskWithRegion:region eventType:eventType];
++    return;
    }
++  NSUUID *answer = [NSUUID UUID];
++  _pendingAnswers[identifier] = answer;
++  __weak typeof(self) weakSelf = self;
++  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++    __strong typeof(weakSelf) strongSelf = weakSelf;
++    if (!strongSelf || ![strongSelf->_pendingAnswers[identifier] isEqual:answer]) return;
++    [strongSelf->_pendingAnswers removeObjectForKey:identifier];
++    [strongSelf setRegionState:state forIdentifier:identifier];
++    [strongSelf executeTaskWithRegion:region eventType:eventType initialState:YES];
++  });
  }
  
+ # pragma mark - helpers
+ 
++- (void)askStateOfRegion:(CLRegion *)region
++{
++  [_requestedStates addObject:region.identifier];
++  [_locationManager requestStateForRegion:region];
++}
++
++- (void)forgetStateForIdentifier:(NSString *)identifier
++{
++  [_regionStates removeObjectForKey:identifier];
++  [_requestedStates removeObject:identifier];
++  [_pendingAnswers removeObjectForKey:identifier];
++}
++
+ - (CLRegionState)regionStateForIdentifier:(NSString *)identifier
+ {
+   return [_regionStates[identifier] integerValue];

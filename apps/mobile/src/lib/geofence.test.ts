@@ -235,6 +235,38 @@ describe("mobile geofence visit candidates", () => {
       expect(queued.map(({ placeId, rawPayload }) => [placeId, rawPayload?.uncertain])).toEqual([[place.id, "exit_not_observed"]]);
     });
 
+    it("starts no trip from an arrival it only found on opening the app", async () => {
+      captureState.logTripsAutomatically = true;
+      at("00"); await boundary(1, region);
+      at("20"); await boundary(2, region);
+      at("40"); await boundary(1, homeRegion, true);
+      at("55"); await boundary(2, homeRegion);
+      expect((await readQueue()).map(({ type }) => type)).toEqual(["geofence_exit", "geofence_exit"]);
+    });
+
+    it("ignores a late callback for the circle a place had before it was moved", async () => {
+      at("00"); await boundary(1, region);
+      at("20"); await boundary(2, { ...region, latitude: region.latitude + 0.01 });
+      expect(await visits()).toEqual([]);
+      at("30"); await boundary(2, region);
+      expect(await visits()).toEqual([[place.id, undefined]]);
+    });
+
+    it("asks about a visit whose place was resized while it was open", async () => {
+      at("00"); await boundary(1, region);
+      captureState.savedPlaces = [{ ...optedIn(place), radiusMeters: place.radiusMeters + 100 }, optedIn(homePlace)];
+      at("30"); await boundary(2, { ...region, radius: region.radius + 100 });
+      expect(await visits()).toEqual([[place.id, "place_moved"]]);
+    });
+
+    it("drops the draft of a place iOS stopped watching for a nearer one", async () => {
+      at("00"); await boundary(1, region);
+      asyncStore.set("dayframe.location.geofenceRegistration.v1:account:https%3A%2F%2Fdayframe.test:workspace-geofence:user-geofence", JSON.stringify([{ ...homeRegion, identifier: `capture-test:${homePlace.id}` }]));
+      at("05"); await boundary(1, homeRegion);
+      at("30"); await boundary(2, homeRegion);
+      expect(await visits()).toEqual([[homePlace.id, undefined]]);
+    });
+
     it("drops the draft of a place no longer watched, so it is never the other place", async () => {
       at("00"); await boundary(1, region);
       captureState.savedPlaces = [optedIn(homePlace)];

@@ -141,7 +141,9 @@ export function createHealthMappingWriter<A>(deps: HealthMappingWriterDeps<A>) {
     publish();
   }
 
-  function remember(saved: HealthAutoLogMappings) {
+  /** An answer that lands after the account changed is not the new account's: it changes nothing shown. */
+  function remember(saved: HealthAutoLogMappings, entry: Entry<A>) {
+    if (entry.stale) return;
     readSeq += 1;
     cache = saved;
   }
@@ -166,14 +168,14 @@ export function createHealthMappingWriter<A>(deps: HealthMappingWriterDeps<A>) {
       try {
         const authority = (await entry.authority) as A;
         const saving = await deps.readSaved(authority);
-        remember(saving);
+        remember(saving, entry);
         if (entry.kind === "name") attempted = entry.name.trim();
         if (await current(entry)) {
           if (entry.kind === "patch") {
-            remember(await deps.write(type, merge(saving[type], entry.patch), authority));
+            remember(await deps.write(type, merge(saving[type], entry.patch), authority), entry);
             landed = true;
           } else if (attempted !== nameOf(saving[type])) {
-            remember(await deps.write(type, merge(saving[type], { description: attempted || null }), authority));
+            remember(await deps.write(type, merge(saving[type], { description: attempted || null }), authority), entry);
             landed = true;
           }
           ok = true;

@@ -192,10 +192,12 @@ type SavedPlaceVisitDraft = {
   enteredAt: string;
   radiusMeters: number;
   confirmedInside: boolean;
+  /** The place's circle when the visit opened. */
+  geometry?: string;
   tripOnly?: boolean;
   arrivingTrip?: SavedPlaceTrip;
   /** Why this visit is asked, never logged by itself. */
-  uncertain?: "competing_place" | "exit_not_observed";
+  uncertain?: "competing_place" | "exit_not_observed" | "place_moved";
 };
 type SavedPlaceVisitJournal = {
   open: Record<string, SavedPlaceVisitDraft>;
@@ -819,6 +821,7 @@ async function registerGeofenceSelectionUnsafe(
     if (!await getLocationLearningEnabled() || !isLocationCaptureSnapshotCurrent(capture)) return 0;
     await Location.startGeofencingAsync(DAYFRAME_GEOFENCE_TASK, regions);
     await writeLocationCache(GEOFENCE_REGISTRATION_KEY, registrationFingerprint, capture);
+    if (capture.context?.savedPlaceVisitsOnly) await reconcileStoredDrafts(capture, regions);
   }
   if (used) await noteSelectionPosition(capture, used.timestamp);
   const watchedNames = selection.places.map((place) => monitoredPlaceFromInput(place).name);
@@ -1351,11 +1354,15 @@ async function recordSavedPlaceBoundary(
   const context = capture.context!;
   const place = context.savedPlaces.find(saved => saved.id === placeId);
   if (!place || !monitorSavedPlace(place, context)) return;
+  // A late callback for the circle this place had before it was moved or resized says nothing about it now.
+  if (!regionIsCurrentCircle(region, place)) return;
   const visitsEnabled = savedPlaceVisitsEnabled(place);
 
   const journal = await readSavedPlaceVisitJournal(capture);
   if (!isLocationCaptureSnapshotCurrent(capture)) return;
-  dropUnwatchedDrafts(journal, capture);
+  const registered = await readRegisteredPlaceIds(capture);
+  if (!isLocationCaptureSnapshotCurrent(capture)) return;
+  reconcileDrafts(journal, capture, registered);
   const now = new Date();
   const active = journal.open[placeId];
   if (transition === "enter") {
@@ -1366,11 +1373,13 @@ async function recordSavedPlaceBoundary(
       (evidence.distanceMeters ?? Infinity) + (evidence.accuracyMeters ?? Infinity) <= place.radiusMeters;
     const departure = journal.departure;
     delete journal.departure;
-    const canJoin = context.logTripsAutomatically === true && departure?.bindingId === capture.binding!.id &&
+    // A trip needs the minute the phone arrived, which nobody saw when the app only found itself here.
+    const canJoin = crossingObserved && context.logTripsAutomatically === true && departure?.bindingId === capture.binding!.id &&
       departure.fromPlaceId !== placeId && !Object.keys(journal.open).length &&
       now.getTime() - Date.parse(departure.startedAt) <= MAX_SAVED_PLACE_TRIP_MS;
     journal.open[placeId] = {
       bindingId: capture.binding!.id, enteredAt: now.toISOString(), radiusMeters: place.radiusMeters, confirmedInside,
+      geometry: placeGeometry(place),
       ...(!visitsEnabled && { tripOnly: true }),
       ...(canJoin && { arrivingTrip: { ...departure, toPlaceId: placeId, stoppedAt: now.toISOString() } })
     };
@@ -1403,16 +1412,52 @@ async function recordSavedPlaceBoundary(
   if (transition === "exit") await drainSavedPlaceVisits(capture, journal);
 }
 
-/** A place archived, no longer watched or from an earlier sign-in never gets its exit: its draft must not hold up later trips. */
-function dropUnwatchedDrafts(journal: SavedPlaceVisitJournal, capture: LocationCaptureSnapshot) {
+type PlaceCircle = Pick<GeofencePlaceInput, "latitude" | "longitude" | "radiusMeters">;
+
+function placeGeometry(place: PlaceCircle) {
+  return [place.latitude, place.longitude, normalizedGeofenceRadius(place.radiusMeters)].join(",");
+}
+
+/** iOS keeps a circle's centre and radius to the metre; a callback for any other circle is an old one's. */
+function regionIsCurrentCircle(region: DayframeRegion, place: PlaceCircle) {
+  return Math.abs(region.latitude - (place.latitude as number)) < 1e-5 &&
+    Math.abs(region.longitude - (place.longitude as number)) < 1e-5 &&
+    Math.abs(region.radius - normalizedGeofenceRadius(place.radiusMeters)) < 1;
+}
+
+/** The places iOS is watching now (at most 20 regions), or null when no registration was recorded. */
+async function readRegisteredPlaceIds(capture: LocationCaptureSnapshot) {
+  const raw = await readLocationCache(GEOFENCE_REGISTRATION_KEY, capture);
+  if (raw === null) return null;
+  const regions = parseJson<DayframeRegion[]>(raw, []);
+  return new Set(Array.isArray(regions) ? regions.map((region) => region?.identifier?.split(":").at(-1)) : []);
+}
+
+/**
+ * A place archived, no longer registered or from an earlier sign-in never gets its exit: its draft must not
+ * hold up later trips. A place moved or resized during a visit keeps the visit, which is then asked.
+ */
+function reconcileDrafts(journal: SavedPlaceVisitJournal, capture: LocationCaptureSnapshot,
+  registered: ReadonlySet<string | undefined> | null) {
+  const savedPlace = (placeId: string) => capture.context!.savedPlaces.find(saved => saved.id === placeId);
   const watched = (placeId: string) => {
-    const place = capture.context!.savedPlaces.find(saved => saved.id === placeId);
-    return Boolean(place && monitorSavedPlace(place, capture.context!));
+    const place = savedPlace(placeId);
+    return Boolean(place && monitorSavedPlace(place, capture.context!) && (!registered || registered.has(placeId)));
   };
   for (const [placeId, visit] of Object.entries(journal.open)) {
     if (visit.bindingId !== capture.binding!.id || !watched(placeId)) delete journal.open[placeId];
+    else if (visit.geometry && visit.geometry !== placeGeometry(savedPlace(placeId)!)) visit.uncertain = "place_moved";
   }
   if (journal.departure && !watched(journal.departure.fromPlaceId)) delete journal.departure;
+}
+
+/** A new registration settles the drafts at once: a place dropped now and watched again later starts a new visit. */
+async function reconcileStoredDrafts(capture: LocationCaptureSnapshot, regions: DayframeRegion[]) {
+  const journal = await readSavedPlaceVisitJournal(capture);
+  const before = JSON.stringify(journal);
+  reconcileDrafts(journal, capture, new Set(regions.map((region) => region.identifier?.split(":").at(-1))));
+  const after = JSON.stringify(journal);
+  if (after !== before) await writeLocationCache(SAVED_PLACE_VISITS_KEY, after, capture);
 }
 
 async function readSavedPlaceVisitJournal(capture: LocationCaptureSnapshot) {

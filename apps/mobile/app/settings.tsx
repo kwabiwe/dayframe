@@ -584,6 +584,7 @@ export default function SettingsScreen() {
     });
   }, []);
 
+  const healthImportPresses = useRef<Partial<Record<HealthImportPreferenceKey, number>>>({});
   const setHealthImportPreferencesAndCache = useCallback((action: SetStateAction<HealthImportPreferences | null>) => {
     setHealthImportPreferences((current) => {
       const next = resolveStateAction(action, current);
@@ -2040,24 +2041,42 @@ export default function SettingsScreen() {
     }
   }
 
-  async function updateHealthImportPreference(type: HealthImportPreferenceKey, enabled: boolean) {
+  /** One number per switch press: an earlier press that finishes late never replaces a newer choice. */
+  function pressHealthImport(type: HealthImportPreferenceKey) {
+    const press = (healthImportPresses.current[type] ?? 0) + 1;
+    healthImportPresses.current[type] = press;
+    return () => healthImportPresses.current[type] === press;
+  }
+
+  async function updateHealthImportPreference(
+    type: HealthImportPreferenceKey,
+    enabled: boolean
+  ) {
+    const isNewest = pressHealthImport(type);
+    const showOnly = (value: boolean) =>
+      setHealthImportPreferencesAndCache((shown) => (shown ? { ...shown, [type]: value } : shown));
+    showOnly(enabled);
     const startedFor = await beginRememberedSettingsRead();
-    const current = healthImportPreferences ?? await getHealthImportPreferences();
-    const optimistic = { ...current, [type]: enabled };
-    setHealthImportPreferencesAndCache(optimistic);
+    const stillWanted = () => isNewest() && isRememberedSettingsBindingCurrent(startedFor);
     try {
       if (enabled) {
         await ensureAutomaticLoggingCategories([
           type === "sleep" ? "sleep" : "health"
         ]);
       }
+      if (!stillWanted()) return;
       const saved = await setHealthImportPreference(type, enabled);
-      setHealthImportPreferencesAndCache(saved);
+      if (!stillWanted()) return;
+      setHealthImportPreferencesAndCache((shown) => (shown ? { ...shown, [type]: saved[type] } : saved));
       recordSettingsLastKnown({ healthImportPreferences: saved }, startedFor);
       await reprocessExistingHealthReviewItems(saved, { force: true, mappings: healthAutoLogMappings });
       await load({ silent: true });
     } catch (error) {
-      setHealthImportPreferencesAndCache(current);
+      if (!stillWanted()) return;
+      // Back to what this iPhone has saved for this switch; the others keep their own changes.
+      const saved = await getHealthImportPreferences().catch(() => null);
+      if (!stillWanted()) return;
+      showOnly(saved ? saved[type] : !enabled);
       Alert.alert("Apple Health", error instanceof Error ? error.message : "Unable to save Health preference.");
     }
   }
@@ -2096,6 +2115,7 @@ export default function SettingsScreen() {
   // Settings › Apple Health › Sleep: the first switch-on asks for Apple Health access, so the
   // switch never reads "on" while nothing can be imported.
   async function setSleepImport(enabled: boolean) {
+    const pressesBefore = healthImportPresses.current.sleep;
     if (enabled && healthPermissionStatus?.status !== "available") {
       try {
         const permissions = await requestHealthKitPermissions();
@@ -2109,6 +2129,8 @@ export default function SettingsScreen() {
         return;
       }
     }
+    // Pressed again while Apple Health's sheet was up: that press decides.
+    if (healthImportPresses.current.sleep !== pressesBefore) return;
     await updateHealthImportPreference("sleep", enabled);
   }
 

@@ -21,6 +21,8 @@ describe("savedPlaceTripMode", () => {
   it("uses an intermediate stop or missing motion to leave a trip unlogged", () => {
     expect(savedPlaceTripMode([motion(0, "automotive"), motion(4, "stationary"), motion(9, "automotive")], 0, 20 * minute))
       .toBeNull();
+    expect(savedPlaceTripMode([motion(0, "automotive"), motion(4, "stationary"), motion(7, "automotive")], 0, 20 * minute))
+      .toBeNull();
     expect(savedPlaceTripMode([motion(5, "walking")], 0, 20 * minute)).toBeNull();
     expect(savedPlaceTripMode([], 0, 20 * minute)).toBeNull();
   });

@@ -34,6 +34,30 @@ describe("account and block ownership in the iPhone screens", () => {
   it("tells a state found on opening the app from a crossing iOS saw", () => {
     const patch = read("../../patches/expo-location+56.0.23.patch");
     expect(patch).toContain('+                           @"initialState": @(initialState),');
-    expect(patch).toContain("applicationState != UIApplicationStateBackground;");
+    // An answer the app asked for waits, and a crossing iOS reports replaces it, in the background as well.
+    expect(patch).toContain("BOOL requested = [_requestedStates containsObject:identifier];");
+    expect(patch).toContain("eventType:eventType initialState:YES];");
+    expect(patch).not.toContain("UIApplicationStateBackground");
+    for (const crossing of ["didEnterRegion", "didExitRegion"]) {
+      expect(patch).toMatch(new RegExp(`${crossing}:\\(CLRegion \\*\\)region\\n.*\\n\\+\\s+\\[_pendingAnswers removeObjectForKey`));
+    }
+  });
+
+  it("rejects a Visit iOS delivers after monitoring stopped", () => {
+    const service = read("modules/dayframe-location-visits/ios/DayframeLocationVisitService.swift");
+    for (const callback of ["didVisit visit: CLVisit) {", "didUpdateLocations locations: [CLLocation]) {"]) {
+      expect(service.split(callback)[1].trimStart()).toMatch(/^guard admitsLocations else \{ return \}/);
+    }
+  });
+
+  it("sends the moment Stop was pressed on the Watch", () => {
+    expect(read("ios/DayframeWatch/DayframeWatchApp.swift"))
+      .toContain('if case .stop(_, let at) = kind { message["stoppedAt"] = formatter.string(from: at) }');
+  });
+
+  it("lets only the newest press of an Apple Health switch change what is shown or saved", () => {
+    const update = read("app/settings.tsx").split("async function updateHealthImportPreference(")[1].split("/** Saves a Health type's mapping")[0];
+    expect(update.indexOf("showOnly(enabled)")).toBeLessThan(update.indexOf("await "));
+    expect(update).toMatch(/if \(!stillWanted\(\)\) return;\s+const saved = await setHealthImportPreference/);
   });
 });

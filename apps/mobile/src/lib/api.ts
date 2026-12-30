@@ -55,6 +55,7 @@ import {
   clearSessionToken,
   getSessionToken,
   isAuthenticatedSessionSnapshotCurrent,
+  type AuthenticatedSessionSnapshot,
   readAuthenticatedSessionSnapshot,
   readOwnedAuthenticatedSessionSnapshot,
   setSessionToken,
@@ -977,6 +978,8 @@ export async function logout() {
       requireCurrent();
       await clearTimelineCorrectionsForOwner(activeOwner);
       requireCurrent();
+      await removeQueuedLocationReadings(activeOwner);
+      requireCurrent();
     }
     const token = session.status === "authenticated" ? session.snapshot.token : null;
     if (token) {
@@ -1085,7 +1088,7 @@ function enqueueActivityEvents(inputs: readonly ActivityEventDraft[]) {
           occurredAt: input.occurredAt ?? new Date(),
           rawPayload: eventInput.rawPayload ?? {}
         });
-        all ??= await readAllQueue(owner);
+        all ??= await readAllQueue();
         const queuedIds = ownedIdsFor(all, owner);
         const queuedLocalId = normalizeLocalId(localId) ?? generatedLocalId();
         const reserve = requestImmediateDelivery && isExplicitTimerMutationEventType(parsed.type);
@@ -1191,14 +1194,14 @@ function queuedEventMatchesOwner(item: QueuedEvent, owner: MobileAccountOwner) {
 export async function readQueue(owner?: MobileAccountOwner): Promise<QueuedEvent[]> {
   const resolvedOwner = owner ?? await readActiveMobileAccount();
   if (!resolvedOwner) return [];
-  return (await readAllQueue(resolvedOwner, { unlocked: true }))
+  return (await readAllQueue({ unlocked: true }))
     .filter((item) => queuedEventMatchesOwner(item, resolvedOwner));
 }
 
 export async function readTimerEntryIdCorrelations(owner?: MobileAccountOwner) {
   const resolvedOwner = owner ?? await readActiveMobileAccount();
   if (!resolvedOwner) return new Map<string, string>();
-  const records = await readAllTimerEntryIdCorrelations(resolvedOwner);
+  const records = await readAllTimerEntryIdCorrelations();
   return new Map(
     records
       .filter((record) => mobileAccountOwnersEqual(record, resolvedOwner))
@@ -1215,7 +1218,7 @@ export async function recordTimerEntryIdCorrelation(
   return withTimerEntryIdCorrelationMutation(async () => {
     const resolvedOwner = owner ?? await readActiveMobileAccount();
     if (!resolvedOwner) return false;
-    const records = await readAllTimerEntryIdCorrelations(resolvedOwner, { forWrite: true });
+    const records = await readAllTimerEntryIdCorrelations({ forWrite: true });
     const next = records.filter((record) =>
       !mobileAccountOwnersEqual(record, resolvedOwner) || record.localId !== localId
     );
@@ -1232,7 +1235,7 @@ export async function removeTimerEntryIdCorrelation(
   return withTimerEntryIdCorrelationMutation(async () => {
     const resolvedOwner = owner ?? await readActiveMobileAccount();
     if (!resolvedOwner) return false;
-    const records = await readAllTimerEntryIdCorrelations(resolvedOwner, { forWrite: true });
+    const records = await readAllTimerEntryIdCorrelations({ forWrite: true });
     const next = records.filter((record) =>
       !mobileAccountOwnersEqual(record, resolvedOwner) || record.localId !== localId
     );
@@ -1263,7 +1266,7 @@ export async function pruneTimerEntryIdCorrelations(input: {
   const nowMs = (input.now ?? new Date()).getTime();
   void sweepStorageQuarantine().catch(() => undefined);
   return withTimerEntryIdCorrelationMutation(async () => {
-    const stored = await readAllTimerEntryIdCorrelations(input.owner, { forWrite: true });
+    const stored = await readAllTimerEntryIdCorrelations({ forWrite: true });
     let stamped = false;
     const records = stored.map((record) => {
       if (record.recordedAt || !mobileAccountOwnersEqual(record, input.owner)) return record;
@@ -1389,7 +1392,7 @@ export async function updateQueuedTimerStart(
   return withQueueMutation(async () => {
     const owner = await readActiveMobileAccount();
     if (!owner) return false;
-    const all = await readAllQueue(owner);
+    const all = await readAllQueue();
     let updated = false;
     const next = all.map((item) => {
       if (
@@ -1425,7 +1428,7 @@ export async function removeQueuedEvent(localId: string) {
   return withQueueMutation(async () => {
     const owner = await readActiveMobileAccount();
     if (!owner) return false;
-    const all = await readAllQueue(owner);
+    const all = await readAllQueue();
     const target = all.find((item) => queuedEventMatchesOwner(item, owner) && item.localId === localId);
     if (!target) return false;
     // A refused Start leaves only once what waits on it is settled (Codex r2 on #532).
@@ -1507,7 +1510,7 @@ export async function clearFailedQueuedEvents() {
     if (!owner) {
       return { removed: [], remaining: [], removedCount: 0, remainingCount: 0, heldCount: 0 };
     }
-    const all = await readAllQueue(owner);
+    const all = await readAllQueue();
     const queue = all.filter((item) => queuedEventMatchesOwner(item, owner));
     // A refused Start leaves only once its Stops are removed and its Edits and Deletes settled; if
     // that storage write fails it stays (and the next pass or Clear settles it), so its Edit can never
@@ -1635,7 +1638,7 @@ async function ownedQueueForScope(
   owner: MobileAccountOwner,
   scope: NonNullable<SyncQueueOptions["eventScope"]>
 ) {
-  const all = await withQueueMutation(() => readAllQueue(owner));
+  const all = await withQueueMutation(() => readAllQueue());
   return all.filter((item) =>
     queuedEventMatchesOwner(item, owner) && queueEventMatchesScope(item, scope)
   );
@@ -1672,7 +1675,7 @@ async function syncQueueUnlocked(
   owner: MobileAccountOwner
 ): Promise<SyncQueueResult> {
   const diagnosticScope = options.eventScope === "health" ? undefined : captureSyncDiagnosticScope(owner);
-  const all = await withQueueMutation(() => readAllQueue(owner));
+  const all = await withQueueMutation(() => readAllQueue());
   const queue = all.filter((item) =>
     queuedEventMatchesOwner(item, owner) && queueEventMatchesScope(item, options.eventScope)
   );
@@ -2450,7 +2453,7 @@ export class ManualEntryAlreadySavedError extends Error {
 
 /** `commandId` names one draft: the server answers a repeat with the block it already saved. */
 export async function createManualTimeEntry(input: ManualTimeEntryInput, commandId: string) {
-  const response = await mobileFetchWithTimeout(`${DAYFRAME_API_BASE}/api/time-entries`, {
+  return mobileResponseWithTimeout(`${DAYFRAME_API_BASE}/api/time-entries`, {
     method: "POST",
     headers: {
       [TIME_ENTRY_CLIENT_COMMAND_ID_HEADER]: commandId,
@@ -2465,13 +2468,13 @@ export async function createManualTimeEntry(input: ManualTimeEntryInput, command
       startedAt: input.startedAt,
       stoppedAt: input.stoppedAt
     })
-  }, { timeoutMilliseconds: MOBILE_TIME_ENTRY_REQUEST_TIMEOUT_MS, timeoutMessage: "Adding this block is taking too long." });
-  if (response.status === 401) {
-    throw new AuthRequiredError();
-  }
-  if (response.status === 409) throw new ManualEntryAlreadySavedError();
-  if (!response.ok) throw await apiResponseError(response, "Couldn't add the block");
-  return readJsonResponse(response);
+  }, { timeoutMilliseconds: MOBILE_TIME_ENTRY_REQUEST_TIMEOUT_MS, timeoutMessage: "Adding this block is taking too long." }, async (response) => {
+    // The answer is read inside the deadline too: a reply cut off half-way ends like a lost one.
+    if (response.status === 401) throw new AuthRequiredError();
+    if (response.status === 409) throw new ManualEntryAlreadySavedError();
+    if (!response.ok) throw await apiResponseError(response, "Couldn't add the block");
+    return readJsonResponse(response);
+  });
 }
 
 export async function resolveReviewItem(id: string, action: ReviewItemAction) {
@@ -2615,7 +2618,26 @@ export async function deleteRecentLocationEvidence() {
   const local = await import("./location/runtime").then(({ deleteLocationHistoryFor }) =>
     deleteLocationHistoryFor(owner)
   );
+  await removeQueuedLocationReadings(owner);
   return { ...server, localDeletedEvidenceCount: local.deletedCount };
+}
+
+/** Learned visits and trips still waiting to be sent carry where the phone was; they go with the readings. */
+function removeQueuedLocationReadings(owner: MobileAccountOwner) {
+  return withQueueMutation(async () => {
+    const all = await readAllQueue();
+    const kept = all.filter((item) =>
+      !mobileAccountOwnersEqual(item, owner) || item.source !== "location_learning" || !carriesCoordinates(item.rawPayload)
+    );
+    if (kept.length !== all.length) await writeAllQueue(kept);
+  });
+}
+
+function carriesCoordinates(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(carriesCoordinates);
+  return isRecord(value) && Object.entries(value).some(([key, item]) =>
+    (/(latitude|longitude)$/i.test(key) && typeof item === "number") || carriesCoordinates(item)
+  );
 }
 
 export function confirmReviewItem(id: string) {
@@ -2643,10 +2665,15 @@ export async function reprocessHealthReviewItems(
      * (every caller's abort and foreground predicate; Codex r5 on #615). `signal` cancels it in flight.
      */
     beforeSend?: () => boolean;
+    /** The session the whole pass belongs to: a later batch never goes to whoever signed in meanwhile. */
+    session?: AuthenticatedSessionSnapshot;
   } = {}
 ): Promise<HealthReviewReprocessResult> {
-  const session = await readAuthenticatedSessionSnapshot();
+  const session = options.session
+    ? { status: "authenticated" as const, snapshot: options.session }
+    : await readAuthenticatedSessionSnapshot();
   if(session.status!=="authenticated") throw new AuthRequiredError();
+  if(!isAuthenticatedSessionSnapshotCurrent(session.snapshot)) throw new HealthReprocessCancelledError();
   if(options.signal?.aborted || (options.beforeSend && !options.beforeSend())) throw new HealthReprocessCancelledError();
   const {response,body} = await mobileJsonRequest<Record<string,unknown> | null>(`${DAYFRAME_API_BASE}/api/review/reprocess-health`, {
     method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.snapshot.token}`},signal:options.signal,
@@ -3178,8 +3205,7 @@ export function isNetworkTimerError(error: unknown) {
 
 function migrateQueuedEvent(
   item: StoredQueuedEvent,
-  index: number,
-  legacyOwner?: MobileAccountOwner
+  index: number
 ): QueuedEvent | null {
   const queueItem = { ...item };
   delete queueItem.workspaceId;
@@ -3187,8 +3213,8 @@ function migrateQueuedEvent(
   delete queueItem.clientEventId;
   delete queueItem.afterRunningSplitIds;
   delete queueItem.runningSplitPredecessorId;
-  const userId = optionalQueueOwnerText(item.userId) ?? legacyOwner?.userId;
-  const workspaceId = optionalQueueOwnerText(item.workspaceId) ?? legacyOwner?.workspaceId;
+  const userId = optionalQueueOwnerText(item.userId);
+  const workspaceId = optionalQueueOwnerText(item.workspaceId);
   if (!userId || !workspaceId) return null;
 
   const queuedAt = validIsoString(item.queuedAt) ?? new Date().toISOString();
@@ -3445,7 +3471,7 @@ function reconcileActivityQueueDrain(input: {
   diagnosticScope: ReturnType<typeof captureSyncDiagnosticScope>;
 }) {
   return withQueueMutation(async () => {
-    const current = await readAllQueue(input.owner);
+    const current = await readAllQueue();
     const previousById = new Map(input.processed.map((item) => [item.localId, item]));
     const syncedIds = new Set(input.synced);
     const remainingById = new Map(input.remaining.map((item) => [item.localId, item]));
@@ -3571,11 +3597,11 @@ function withTimerEntryIdCorrelationMutation<Result>(operation: () => Promise<Re
 }
 
 /**
- * `unlocked` readers (`readQueue`) never change an unreadable queue themselves: they schedule its
- * quarantine under the queue lock, so it cannot race a locked writer's fresh queue.
+ * `unlocked` readers (`readQueue`) never write the queue themselves: they schedule the quarantine of an
+ * unreadable queue, or of records without an account, under the queue lock, which reads it again, so it
+ * cannot race a locked writer's fresh queue.
  */
 async function readAllQueue(
-  legacyOwner?: MobileAccountOwner,
   options: { unlocked?: boolean } = {}
 ): Promise<QueuedEvent[]> {
   const raw = await AsyncStorage.getItem(QUEUE_KEY);
@@ -3590,7 +3616,7 @@ async function readAllQueue(
   }
   if (unreadable) {
     if (options.unlocked) {
-      void withQueueMutation(() => readAllQueue(legacyOwner)).catch(() => undefined);
+      void withQueueMutation(() => readAllQueue()).catch(() => undefined);
       return [];
     }
     // Kept before the queue starts again: if the copy cannot be written, this throws and nothing
@@ -3602,13 +3628,17 @@ async function readAllQueue(
   }
   const parsed = value as StoredQueuedEvent[];
   const migrated = parsed.flatMap((item, index) => {
-    const event = migrateQueuedEvent(item, index, legacyOwner);
+    const event = migrateQueuedEvent(item, index);
     return event ? [event] : [];
   });
-  if (
-    migrated.length !== parsed.length ||
-    parsed.some((item) => !optionalQueueOwnerText(item.userId) || !optionalQueueOwnerText(item.workspaceId))
-  ) {
+  if (migrated.length !== parsed.length) {
+    if (options.unlocked) {
+      void withQueueMutation(() => readAllQueue()).catch(() => undefined);
+      return migrated;
+    }
+    // Whose they are can't be shown, so they are kept aside and never sent for whoever is signed in now.
+    const unowned = parsed.filter((item) => !hasQueueOwner(item));
+    await quarantineStorageContainer("activity_queue", JSON.stringify(unowned), "Queued records had no account.");
     await writeAllQueue(migrated);
   }
   return migrated;
@@ -3655,7 +3685,6 @@ let timerEntryIdCorrelationCache: { raw: string; records: TimerEntryIdCorrelatio
  * one must be copied aside first, or they throw. Plain readers never change it.
  */
 async function readAllTimerEntryIdCorrelations(
-  legacyOwner?: MobileAccountOwner,
   options: { forWrite?: boolean } = {}
 ): Promise<TimerEntryIdCorrelationRecord[]> {
   const raw = await AsyncStorage.getItem(TIMER_ENTRY_ID_CORRELATIONS_KEY);
@@ -3695,28 +3724,20 @@ async function readAllTimerEntryIdCorrelations(
     timerEntryIdCorrelationCache = { raw, records };
     return records;
   }
-  if (!isRecord(parsed) || !legacyOwner) {
-    // Valid JSON of a shape this build cannot read is kept aside like unparseable text (Codex r1 on #552).
-    try {
-      await quarantineStorageContainer(
-        "timer_entry_id_correlations",
-        raw,
-        "The correlation container had an unsupported shape."
-      );
-    } catch (error) {
-      if (options.forWrite) throw error;
-      return [];
-    }
-    timerEntryIdCorrelationCache = { raw, records: [] };
+  // Valid JSON of a shape this build cannot read, or an old map without accounts, is kept aside like
+  // unparseable text (Codex r1 on #552).
+  try {
+    await quarantineStorageContainer(
+      "timer_entry_id_correlations",
+      raw,
+      "The correlation container had an unsupported shape."
+    );
+  } catch (error) {
+    if (options.forWrite) throw error;
     return [];
   }
-  const migrated = Object.entries(parsed).flatMap(([localId, timeEntryId]) =>
-    localId && typeof timeEntryId === "string" && timeEntryId
-      ? [{ ...legacyOwner, localId, timeEntryId }]
-      : []
-  );
-  await writeAllTimerEntryIdCorrelations(migrated);
-  return migrated;
+  timerEntryIdCorrelationCache = { raw, records: [] };
+  return [];
 }
 
 async function writeAllTimerEntryIdCorrelations(records: TimerEntryIdCorrelationRecord[]) {
@@ -3910,6 +3931,10 @@ export function watchStorageQuarantineAccountChanges() {
 }
 watchStorageQuarantineAccountChanges();
 
+function hasQueueOwner(item: unknown) {
+  return isRecord(item) && Boolean(optionalQueueOwnerText(item.userId) && optionalQueueOwnerText(item.workspaceId));
+}
+
 function optionalQueueOwnerText(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
@@ -3930,7 +3955,7 @@ export class AuthRequiredError extends Error {
 }
 
 async function authenticate(path: string, body: Record<string, unknown>): Promise<MobileAuthResult> {
-  const response = await mobileFetchWithTimeout(
+  const { response, payload } = await mobileResponseWithTimeout(
     `${DAYFRAME_API_BASE}${path}`,
     {
       method: "POST",
@@ -3940,9 +3965,9 @@ async function authenticate(path: string, body: Record<string, unknown>): Promis
     {
       timeoutMilliseconds: MOBILE_OPENING_REQUEST_TIMEOUT_MS,
       timeoutMessage: `${path.endsWith("/login") ? "Login" : "Account creation"} is taking too long. Check your connection and try again.`
-    }
+    },
+    async (response) => ({ response, payload: await readJsonResponse<MobileAuthResult & { error?: string }>(response) })
   );
-  const payload = await readJsonResponse<MobileAuthResult & { error?: string }>(response);
   // Already plain words (UIA-320), so they are shown as they are.
   if (!response.ok) throw new MobileApiResponseError(response.status, plainAuthError(payload.error, response.status), true);
   if ("requiresEmailConfirmation" in payload) return payload;

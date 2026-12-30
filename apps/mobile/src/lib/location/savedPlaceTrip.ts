@@ -3,7 +3,8 @@ import type { DayframeMotionActivityRecord } from "../../../modules/dayframe-mot
 
 const MINUTE_MS = 60_000;
 export const MAX_SAVED_PLACE_TRIP_MS = 90 * MINUTE_MS;
-const MAX_SAVED_PLACE_TRIP_STOP_MS = 4 * MINUTE_MS;
+/** A pause of 3 minutes or more is a stop (PRD D19), and a trip with a stop never logs itself. */
+const MAX_SAVED_PLACE_TRIP_STOP_MS = 3 * MINUTE_MS;
 export const MAX_PENDING_TRIPS_PER_PASS = 3;
 const MAX_MOTION_RECORDS = 200;
 

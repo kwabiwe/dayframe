@@ -188,7 +188,7 @@ export function useRunningSplit(input: {
     if (current?.secondId === entryId && isCurrentOwner(current.owner, current.generation)) commit(current);
   }
 
-  return { held, split, undo, undoInFlight: () => undoFlight.current, finishBeforeTimerChange };
+  return { held, current: () => heldRef.current, split, undo, undoInFlight: () => undoFlight.current, finishBeforeTimerChange };
 }
 
 /** The first part takes its running end again. Edits to the discarded second part leave with it. */

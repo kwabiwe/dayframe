@@ -725,6 +725,8 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
       "action": snapshot.entryId == nil ? "start" : "stop"
     ]
     if let entryId = snapshot.entryId { message["entryId"] = entryId }
+    // The block ends when Stop was pressed, not when the iPhone gets round to it.
+    if case .stop(_, let at) = kind { message["stoppedAt"] = formatter.string(from: at) }
     session.sendMessage(message) { [weak self] reply in
       Task { @MainActor in
         guard let self else { return }

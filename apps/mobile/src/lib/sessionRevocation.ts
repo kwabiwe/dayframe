@@ -8,8 +8,6 @@ import { mobileJsonRequest } from "./mobile-network";
 const PENDING_REVOCATIONS_KEY = "dayframe.pendingSessionRevocations.v1";
 const OPTIONS: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 const REVOCATION_TIMEOUT_MS = 6_000;
-/** Keychain items stay small: a phone never signs out this often without reaching the server. */
-const MAX_PENDING = 16;
 
 let tail: Promise<unknown> = Promise.resolve();
 let delivery: Promise<void> | null = null;
@@ -37,11 +35,14 @@ async function writePending(tokens: string[]) {
   mayHavePending = tokens.length > 0;
 }
 
-/** Records a session to end on the server; rejects when it could not be kept. */
+/**
+ * Records a session to end on the server; rejects when it could not be kept. An unconfirmed one is never
+ * dropped to make room: signing in again needs the server, so the list stays short.
+ */
 export function recordSessionRevocation(token: string) {
   return serialised(async () => {
     const pending = await readPending();
-    if (!pending.includes(token)) await writePending([...pending, token].slice(-MAX_PENDING));
+    if (!pending.includes(token)) await writePending([...pending, token]);
     mayHavePending = true;
   });
 }

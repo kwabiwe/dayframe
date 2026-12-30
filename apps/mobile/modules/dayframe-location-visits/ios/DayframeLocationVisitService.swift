@@ -47,6 +47,10 @@ public final class DayframeLocationVisitService: NSObject, @preconcurrency CLLoc
     startMonitoring(restoredForRelaunch: locationRelaunch)
   }
 
+  /// iOS can still deliver a Visit or a location change queued before monitoring stopped. Signing out and
+  /// turning Location off clear the journal right after stopping, so nothing late may be written back.
+  private var admitsLocations: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
+
   static func shouldRestoreMonitoring(enabled: Bool) -> Bool {
     enabled
   }
@@ -103,6 +107,7 @@ public final class DayframeLocationVisitService: NSObject, @preconcurrency CLLoc
   }
 
   public func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+    guard admitsLocations else { return }
     guard let timing = DayframeSignalTime.visit(arrival: visit.arrivalDate, departure: visit.departureDate) else { return }
     // An averaged Visit coordinate can predate this account's capture binding
     // when its arrival is unknown. Only the reported departure crosses the journal.
@@ -117,6 +122,7 @@ public final class DayframeLocationVisitService: NSObject, @preconcurrency CLLoc
   }
 
   public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    guard admitsLocations else { return }
     for location in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
       appendSignal(
         kind: "significant_change",
