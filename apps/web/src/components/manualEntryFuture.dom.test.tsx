@@ -99,6 +99,8 @@ function runtimeFixture(selectedDate: string) {
     categories: [{ id: "focus", name: "Focus", color: "mint", isPinned: true }],
     categoryUsage: [],
     dateRange: { selectedDate },
+    user: { id: "user" },
+    workspace: { id: "workspace" },
     entries: [],
     tags: [],
     taskSuggestions: []

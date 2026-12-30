@@ -173,7 +173,7 @@ describe("Calendar click-to-create DOM interactions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add block" }));
 
     await waitFor(() => expect(runtime.createManualEntry).toHaveBeenCalledOnce());
-    expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({ tagNames: ["New tag"] }), expect.stringMatching(/^web-manual-/));
+    expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({ tagNames: ["New tag"] }), expect.stringMatching(/^web-manual-/), expect.any(String));
   });
 
   it("does not reset or replace a dirty editor when the selected block is double-clicked", async () => {
@@ -611,7 +611,7 @@ describe("Calendar drag-to-create and 5-minute resize (W13)", () => {
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 9, 0).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 9, 45).toISOString()
-    }), expect.stringMatching(/^web-manual-/));
+    }), expect.stringMatching(/^web-manual-/), expect.any(String));
   });
 
   it("starts the ghost and the draft slot right of a bracketed day's rail, as its blocks do (location v3 PR 14b)", async () => {
@@ -820,10 +820,22 @@ describe("Calendar drag-to-create and 5-minute resize (W13)", () => {
     await waitFor(() => expect(fetchMock.clientFetch).toHaveBeenCalledOnce());
     const body = JSON.parse(fetchMock.clientFetch.mock.calls[0][1].body as string);
     expect(body.stoppedAt).toBe(new Date(2026, 7, 2, 9, 25).toISOString());
-    expect(body.startedAt).toBe(entry.startedAt);
-    // Times only: this tab's activity, place and description may be older than another device's edit,
+    // Only the dragged edge, against the version dragged: the other may have been corrected on another device.
+    // No other field either: this tab's activity, place and description may be older than another device's edit,
     // and the PATCH applies every field it is sent (stability audit WEB-UI-1).
-    expect(Object.keys(body).sort()).toEqual(["startedAt", "stoppedAt"]);
+    expect(body).toEqual({ stoppedAt: expect.any(String), expectedUpdatedAt: new Date(entry.updatedAt).toISOString() });
+  });
+
+  it("says a block changed elsewhere instead of resizing it", async () => {
+    fetchMock.clientFetch.mockResolvedValueOnce(new Response("{}", { status: 409 }));
+    renderCalendar([entryAt(new Date(2026, 7, 2, 8, 0).toISOString(), new Date(2026, 7, 2, 9, 0).toISOString(), { id: "resize-stale" })]);
+    const handle = document.querySelector<HTMLElement>(".swiss-resize-handle.bottom") as HTMLElement;
+    await act(async () => {
+      fireEvent.pointerDown(handle, pointer(43, y(9 * 60)));
+      window.dispatchEvent(new PointerEvent("pointermove", pointer(43, y(9 * 60 + 23))));
+      window.dispatchEvent(new PointerEvent("pointerup", pointer(43, y(9 * 60 + 23))));
+    });
+    expect(await screen.findByText(/changed somewhere else, so it was not resized/)).toBeDefined();
   });
 
   it("keeps a 5-minute minimum and Escape aborts a resize without saving", async () => {
@@ -988,7 +1000,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 11, 0).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 12, 0).toISOString()
-    }), expect.stringMatching(/^web-manual-/));
+    }), expect.stringMatching(/^web-manual-/), expect.any(String));
   });
 
   it("keeps a ghost that ends at now above the now line, even at its 12px minimum (Codex r1 on #369)", async () => {
@@ -1013,7 +1025,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 11, 55).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 12, 0).toISOString()
-    }), expect.stringMatching(/^web-manual-/));
+    }), expect.stringMatching(/^web-manual-/), expect.any(String));
   });
 
   it("keeps a short ghost ending just before now above the now line (Codex r2 on #369)", async () => {
@@ -1071,7 +1083,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 11, 0).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 12, 0).toISOString()
-    }), expect.stringMatching(/^web-manual-/));
+    }), expect.stringMatching(/^web-manual-/), expect.any(String));
   });
 
   it("keeps an ordinary past drag working on today", async () => {
@@ -1092,7 +1104,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 9, 0).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 9, 45).toISOString()
-    }), expect.stringMatching(/^web-manual-/));
+    }), expect.stringMatching(/^web-manual-/), expect.any(String));
     expect(toast()).toBeNull();
   });
 
@@ -1121,7 +1133,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 11, 45).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 12, 0).toISOString()
-    }), expect.stringMatching(/^web-manual-/));
+    }), expect.stringMatching(/^web-manual-/), expect.any(String));
   });
 
   it("cancels a future press quietly on Escape or pointer cancel", async () => {

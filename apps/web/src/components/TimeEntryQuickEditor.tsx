@@ -94,7 +94,9 @@ export type TimeEntryQuickEditorProps = TimeEntryQuickEditorBaseProps & (
       allowLaterToday?: boolean;
       source: CalendarEntryCompactCreateSource;
       onDraftChange: (plan: CalendarEntryCompactCreatePlan | null) => void;
-      onSave: (plan: CalendarEntryCompactCreatePlan, commandId: string) => Promise<TimeEntryQuickEditorMutationOutcome>;
+      /** The signed-in `userId:workspaceId`. The one the editor opened with is the only one its block is saved for. */
+      owner: string;
+      onSave: (plan: CalendarEntryCompactCreatePlan, commandId: string, owner: string) => Promise<TimeEntryQuickEditorMutationOutcome>;
     }
 );
 
@@ -152,6 +154,7 @@ export function useTimeEntryQuickEditor(props: TimeEntryQuickEditorProps) {
   const timesEdited = calendarEntryCompactTimesEdited(dirty, draft);
   // One save, retried or not, is one block.
   const [createCommandId] = useState(() => newBlockCommandId("manual"));
+  const [createOwner] = useState(props.mode === "create" ? props.owner : "");
   const selectedCategory = props.categories.find((category) => category.id === draft.categoryId) ?? null;
   const taskSuggestions = useMemo(() => props.taskSuggestions ?? [], [props.taskSuggestions]);
   const taskSuggestionCandidates = props.taskSuggestionCandidates;
@@ -553,7 +556,8 @@ export function useTimeEntryQuickEditor(props: TimeEntryQuickEditorProps) {
       return;
     }
     const payload = props.mode === "entry" ? (plan as CalendarEntryCompactSavePlan).payload : null;
-    const timesVersion = Date.parse(timesBaseRef.current?.updatedAt ?? "");
+    // The first page's blocks carry `Date` values: `new Date` keeps their milliseconds, `Date.parse` does not.
+    const timesVersion = new Date(timesBaseRef.current?.updatedAt ?? "").getTime();
     if (payload && entry?.stoppedAt && (payload.startedAt || payload.stoppedAt) && Number.isFinite(timesVersion)) {
       payload.expectedUpdatedAt = new Date(timesVersion).toISOString();
     }
@@ -562,7 +566,7 @@ export function useTimeEntryQuickEditor(props: TimeEntryQuickEditorProps) {
     try {
       outcome = props.mode === "entry"
         ? await props.onSave(plan as CalendarEntryCompactSavePlan)
-        : await props.onSave(plan as CalendarEntryCompactCreatePlan, createCommandId);
+        : await props.onSave(plan as CalendarEntryCompactCreatePlan, createCommandId, createOwner);
     } catch {
       outcome = { ok: false, error: "Unable to save this block. Check your connection and try again." };
     }

@@ -402,7 +402,7 @@ export async function runTimerStartMutation({
    * returned notice (its edits were refused, 409) stays shown through the switch instead of being
    * cleared with the Start's error.
    */
-  beforeStart?: () => Promise<{ notice?: string } | void>;
+  beforeStart?: () => Promise<{ notice?: string; refused?: string } | void>;
   /**
    * A quick start for exactly the block that is running when this Start runs (not when it was
    * asked for) changes nothing instead of stopping and restarting it.
@@ -424,6 +424,8 @@ export async function runTimerStartMutation({
 }): Promise<TimerStartOutcome> {
   const result = await gate.runLatest(async (): Promise<TimerStartOutcome> => {
     const carried = beforeStart ? await beforeStart() : undefined;
+    // The replaced block's edits are not saved: it keeps running with them, and with its own notice.
+    if (carried?.refused) return { ok: false, error: carried.refused } as const;
     const notice = carried ? carried.notice ?? null : null;
     const acceptedSnapshot = getCurrentSnapshot?.() ?? snapshot;
     const refusal = guard?.(acceptedSnapshot);
@@ -666,26 +668,33 @@ export function applyOptimisticActiveEntryCompactPatch(
   plan: CalendarEntryCompactSavePlan
 ) {
   if (!data.activeEntry) return data;
-  const category = data.categories.find((item) => item.id === plan.resolved.categoryId) ?? null;
+  const { payload, resolved } = plan;
+  const category = data.categories.find((item) => item.id === resolved.categoryId) ?? null;
   const entry: TimeEntryRow = {
     ...data.activeEntry,
-    categoryId: category?.id ?? null,
-    categoryName: category?.name ?? null,
-    categoryColor: category?.color ?? null,
-    description: plan.resolved.description,
-    startedAt: plan.resolved.startedAt,
-    stoppedAt: plan.resolved.stoppedAt,
-    durationSeconds: plan.durationSeconds,
-    tagNames: [...plan.resolved.tagNames],
-    tags: plan.resolved.tagNames.map((name) => {
-      const normalizedName = normalizeTagName(name).normalizedName;
-      const existing = data.tags.find((tag) => tag.normalizedName === normalizedName);
-      return {
-        id: existing?.id ?? `optimistic-tag:${normalizedName}`,
-        name: existing?.name ?? name,
-        normalizedName
-      };
-    })
+    ...("categoryId" in payload ? {
+      categoryId: category?.id ?? null,
+      categoryName: category?.name ?? null,
+      categoryColor: category?.color ?? null
+    } : {}),
+    ...("description" in payload ? { description: resolved.description } : {}),
+    ...("startedAt" in payload || "stoppedAt" in payload ? {
+      startedAt: resolved.startedAt,
+      stoppedAt: resolved.stoppedAt,
+      durationSeconds: plan.durationSeconds
+    } : {}),
+    ...("tagNames" in payload ? {
+      tagNames: [...resolved.tagNames],
+      tags: resolved.tagNames.map((name) => {
+        const normalizedName = normalizeTagName(name).normalizedName;
+        const existing = data.tags.find((tag) => tag.normalizedName === normalizedName);
+        return {
+          id: existing?.id ?? `optimistic-tag:${normalizedName}`,
+          name: existing?.name ?? name,
+          normalizedName
+        };
+      })
+    } : {})
   };
   return replaceEntryCollections({ ...data, activeEntry: entry }, entry);
 }
@@ -721,10 +730,14 @@ export async function runActiveEntryCompactMutation({
 }): Promise<TimerMutationOutcome> {
   if (!snapshot.activeEntry) return { ok: false, error: "There is no running block to edit." };
   const activeEntry = snapshot.activeEntry;
+  // The plan resolves every field from when the editor opened. Only what it changes is applied: the rest stays as
+  // it is now, or the bar would save the editor's older copy over a newer change.
+  const { payload, resolved } = input.plan;
+  const shown = getCurrentDraft();
   const nextDraft: TimerDraft = {
-    categoryId: input.plan.resolved.categoryId ?? "",
-    description: input.plan.resolved.description ?? "",
-    tagNames: [...input.plan.resolved.tagNames]
+    categoryId: "categoryId" in payload ? resolved.categoryId ?? "" : shown.categoryId,
+    description: "description" in payload ? resolved.description ?? "" : shown.description,
+    tagNames: "tagNames" in payload ? [...resolved.tagNames] : [...shown.tagNames]
   };
   const result = await gate.run(async () => {
     setBusy(true);

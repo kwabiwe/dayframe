@@ -148,6 +148,27 @@ describe("Timeline inline entry editing", () => {
       .toEqual({});
   });
 
+  it("moves only the edited edge of a block clipped to the days shown", () => {
+    const entry = timeEntry({
+      startedAt: localIso("2026-08-02T23:00"),
+      stoppedAt: localIso("2026-08-03T07:00"),
+      durationSeconds: 28_800
+    });
+    const opened = createTimelineInlineEditDraft(entry, "time", {
+      startedAt: localIso("2026-08-03T00:00"),
+      stoppedAt: localIso("2026-08-03T07:00")
+    });
+    const edit = updateTimelineInlineTime(opened, entry, "finish", "07:30");
+    // The first page's blocks hold `Date` values.
+    const loaded = { ...entry, startedAt: new Date(entry.startedAt), stoppedAt: new Date(entry.stoppedAt!) } as unknown as TimeEntryRow;
+    for (const shown of [entry, loaded]) {
+      expect(buildTimelineInlineSavePlan(edit, shown, localDate("2026-08-04T00:00")).payload)
+        .toEqual({ expectedUpdatedAt: expect.any(String), stoppedAt: localIso("2026-08-03T07:30") });
+    }
+    expect(() => buildTimelineInlineSavePlan(edit, { ...entry, startedAt: localIso("2026-08-02T22:30") }, localDate("2026-08-04T00:00")))
+      .toThrow("changed somewhere else");
+  });
+
   it("emits no patch after a clipped time is changed and restored", () => {
     const entry = timeEntry({
       startedAt: localIso("2026-08-02T17:33"),

@@ -384,7 +384,8 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
       const stoppedAt = new Date();
       stoppedAt.setSeconds(0, 0);
       const startedAt = new Date(stoppedAt.getTime() - command.durationSeconds * 1000);
-      const key = JSON.stringify([data!.user.id, data!.workspace.id, submitted]);
+      const owner = `${data!.user.id}:${data!.workspace.id}`;
+      const key = JSON.stringify([owner, submitted]);
       const save = unconfirmedCommandRef.current?.key === key ? unconfirmedCommandRef.current : {
         key, commandId: newBlockCommandId("manual"), startedAt: startedAt.toISOString(), stoppedAt: stoppedAt.toISOString()
       };
@@ -394,7 +395,7 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
         tagNames: submitted.tagNames,
         startedAt: save.startedAt,
         stoppedAt: save.stoppedAt
-      }, save.commandId);
+      }, save.commandId, owner);
       unconfirmedCommandRef.current = !outcome.ok && outcome.unconfirmed ? save : null;
       if (!outcome.ok) {
         setCommandNotice(outcome.error);
@@ -1207,13 +1208,13 @@ function ManualEntryEditor({
     tagNames: string[];
     startedAt: string;
     stoppedAt: string;
-  }, commandId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  }, commandId: string, owner: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }) {
   // Fixed for this opening, so a re-render never moves the draft under the person.
   const [capturedNow] = useState(() => new Date());
   const [source] = useState(() => manualEntrySource(data.dateRange.selectedDate));
 
-  async function save(plan: CalendarEntryCompactCreatePlan, commandId: string) {
+  async function save(plan: CalendarEntryCompactCreatePlan, commandId: string, owner: string) {
     const { startedAt, stoppedAt } = plan.input;
     // No day after today (owner decision D2), however Start or Finish was set (Codex r1 on #422).
     const todayKey = dateKey(new Date());
@@ -1226,7 +1227,7 @@ function ManualEntryEditor({
     } catch (validationError) {
       return { ok: false, error: validationError instanceof Error ? validationError.message : "Check the time values." } as const;
     }
-    return onCreate({ ...plan.input, ...validatedWindow }, commandId);
+    return onCreate({ ...plan.input, ...validatedWindow }, commandId, owner);
   }
 
   return (
@@ -1239,6 +1240,7 @@ function ManualEntryEditor({
       onClose={onClose}
       onCreateCategory={onCreateCategory}
       onSave={save}
+      owner={`${data.user.id}:${data.workspace.id}`}
       peerEntries={data.entries}
       source={source}
       tags={data.tags}

@@ -17,7 +17,7 @@ import { clientFetch } from "@/lib/client-auth-fetch";
 import { joinSplitTimeEntries, newBlockCommandId, splitRunningTimeEntry } from "@/lib/time-entry-split";
 import { onBeforeSessionChange } from "@/lib/session-change";
 import { WEB_TIMER_POLL_SCOPE_HEADER, webTimerPollOwner, webTimerStatePollDelay } from "@/lib/timer-state-poll";
-import { WEB_TIMER_DISCARD_OWNER_HEADER } from "@/lib/time-entry-details-precondition";
+import { WEB_TIMER_DISCARD_OWNER_HEADER, WEB_TIMER_SPLIT_OWNER_HEADER } from "@/lib/time-entry-details-precondition";
 import { deliverWebTimerWrite, runRequestWithDeadline } from "@/lib/web-timer-requests";
 import {
   applyPendingTimerDetails,
@@ -93,7 +93,8 @@ type RuntimeContext = {
   closeManualEntry: () => void;
   createCategory: (name: string, color?: DayframePaletteKey, icon?: string) => Promise<CategoryMutationOutcome>;
   /** `commandId` names one draft: saving it again after a lost reply never adds a second block. */
-  createManualEntry: (input: ManualEntryInput, commandId: string) => Promise<ManualEntryOutcome>;
+  /** `owner` is the `userId:workspaceId` the block was typed for; the server refuses it for any other. */
+  createManualEntry: (input: ManualEntryInput, commandId: string, owner: string) => Promise<ManualEntryOutcome>;
   deleteActiveTimer: () => Promise<MutationOutcome>;
   /**
    * Splits the running block at `atMs` (owner 28 Oct 2026, as Toggl): it ends there, and its second part
@@ -1120,6 +1121,8 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
           // Refused because the block changed elsewhere: the switch goes ahead, and the notice
           // that the edit was not kept stays on screen (Codex r1 on #387).
           if (!outcome.ok && outcome.error === DETAILS_CONFLICT_MESSAGE) return { notice: DETAILS_CONFLICT_SWITCH_MESSAGE };
+          // Not saved or not known: once replaced, the block could not get them any more.
+          if (!outcome.ok) return { refused: outcome.error };
         }
       },
       dedupeRunning: options.dedupeRunning,
@@ -1923,7 +1926,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   );
 
   const createManualEntry = useCallback(async (
-    input: ManualEntryInput, commandId: string
+    input: ManualEntryInput, commandId: string, owner: string
   ): Promise<ManualEntryOutcome> => {
     const generation = workspaceGenerationRef.current;
     const sameOwner = () => generation === workspaceGenerationRef.current;
@@ -1933,7 +1936,10 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         const delivered = await deliverWebTimerWrite<ManualEntryOutcome>(async (signal) => {
           const response = await clientFetch("/api/time-entries", {
             method: "POST",
-            headers: { "Content-Type": "application/json", [TIME_ENTRY_CLIENT_COMMAND_ID_HEADER]: commandId },
+            headers: {
+              "Content-Type": "application/json",
+              [TIME_ENTRY_CLIENT_COMMAND_ID_HEADER]: commandId, [WEB_TIMER_SPLIT_OWNER_HEADER]: owner
+            },
             body: JSON.stringify({ mode: "manual", ...input }),
             signal
           });

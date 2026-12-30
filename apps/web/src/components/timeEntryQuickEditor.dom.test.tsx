@@ -65,6 +65,7 @@ describe("TimeEntryQuickEditorModal", () => {
     render(createElement(TimeEntryQuickCreateModal, {
       capturedNow, categories, isTimerBusy, onClose, peerEntries, taskSuggestions, tags,
       onSave,
+      owner: "user:workspace",
       source: { startedAt: "2026-08-04T09:25:00.000Z", stoppedAt: "2026-08-04T10:30:00.000Z" }
     }));
     const input = await screen.findByLabelText<HTMLInputElement>("Description");
@@ -77,7 +78,7 @@ describe("TimeEntryQuickEditorModal", () => {
     await user.click(screen.getByRole("button", { name: "Add block" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       input: expect.objectContaining({ categoryId: "focus", description: "Call w Gradiant" })
-    }), expect.stringMatching(/^web-manual-/)));
+    }), expect.stringMatching(/^web-manual-/), "user:workspace"));
   });
 
   it("keeps a typed @word when Activities is dismissed", async () => {
@@ -430,17 +431,22 @@ describe("TimeEntryQuickEditorModal", () => {
   it("sends one new block under one id, however often Save is pressed", async () => {
     const onSave = vi.fn().mockResolvedValue({ ok: false, error: "Not confirmed" });
     const { capturedNow, categories, isTimerBusy, onClose, peerEntries, taskSuggestions, tags } = modalProps();
-    render(createElement(TimeEntryQuickCreateModal, {
+    const props = {
       capturedNow, categories, isTimerBusy, onClose, peerEntries, taskSuggestions, tags, onSave,
+      owner: "user:workspace",
       source: { startedAt: "2026-08-04T09:25:00.000Z", stoppedAt: "2026-08-04T10:30:00.000Z" }
-    }));
+    };
+    const view = render(createElement(TimeEntryQuickCreateModal, props));
     const user = userEvent.setup();
     const add = await screen.findByRole("button", { name: "Add block" });
     await user.click(add);
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    // Another tab signed in to a different account meanwhile: the block is still the first one's.
+    view.rerender(createElement(TimeEntryQuickCreateModal, { ...props, owner: "other:workspace" }));
     await user.click(add);
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
     expect(onSave.mock.calls[1][1]).toBe(onSave.mock.calls[0][1]);
+    expect(onSave.mock.calls[1][2]).toBe("user:workspace");
   });
 
   it("normalises three compact digits on blur before Save", async () => {

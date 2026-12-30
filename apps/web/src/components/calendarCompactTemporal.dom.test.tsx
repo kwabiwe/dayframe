@@ -161,6 +161,7 @@ describe("Calendar compact temporal DOM", () => {
       onDismiss: vi.fn(),
       onDraftChange,
       onSave: vi.fn().mockResolvedValue({ ok: true }),
+      owner: "user:workspace",
       peerEntries: [],
       positionKey: "temporal-create",
       scrollContainer: null,

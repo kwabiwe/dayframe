@@ -125,6 +125,8 @@ function runtimeFixture(overrides: {
     categories: [{ id: "focus", name: "Focus", color: "mint", isPinned: false }],
     categoryUsage: [],
     dateRange: { selectedDate: "2026-08-14" },
+    user: { id: "user" },
+    workspace: { id: "workspace" },
     entries: activeEntry ? [activeEntry] : [],
     tags: [{ id: "deep-work", name: "Deep work", normalizedName: "deep work", usageCount: 2 }],
     taskSuggestions: [{

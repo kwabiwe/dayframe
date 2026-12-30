@@ -380,6 +380,34 @@ describe("shell timer runtime", () => {
     expect(patched.entries.filter((item) => item.id === active.id)).toHaveLength(1);
   });
 
+  it("saves only the field an editor changed, over whatever the block and the bar hold now", async () => {
+    const running = entry({ id: "active-calendar", stoppedAt: null, description: "Remote correction", categoryId: null });
+    let data = bootstrapData(running);
+    let draft: TimerDraft = { categoryId: "", description: "Remote correction", tagNames: [] };
+    const plan = compactPlan();
+    await runActiveEntryCompactMutation({
+      commit: (next) => { data = next; }, draftSnapshot: draft, gate: createTimerMutationGate(),
+      getCurrentData: () => data, getCurrentDraft: () => draft,
+      input: { entryId: "active-calendar", plan: { ...plan, payload: { categoryId: "work" } } },
+      refresh: async () => undefined, send: async () => ({}), setBusy: () => undefined,
+      setDraft: (next) => { draft = next; }, setError: () => undefined, snapshot: data
+    });
+    expect(data.activeEntry).toMatchObject({ categoryId: "work", description: "Remote correction", startedAt: running.startedAt });
+    expect(draft).toEqual({ categoryId: "work", description: "Remote correction", tagNames: [] });
+  });
+
+  it("keeps the running block when its edits could not be saved before a switch", async () => {
+    const send = vi.fn();
+    const outcome = await runTimerStartMutation({
+      gate: createTimerMutationGate(), snapshot: bootstrapData(entry({ id: "a", stoppedAt: null })),
+      currentDraft: timerDraftForEntry(null), input: { categoryId: "focus" }, now: () => "2026-08-24T16:00:00.000Z",
+      createOptimisticId: () => "optimistic", beforeStart: async () => ({ refused: "Not saved" }),
+      commit: vi.fn(), setDraft: vi.fn(), setBusy: vi.fn(), setError: vi.fn(), send, refresh: async () => undefined
+    });
+    expect(outcome).toEqual({ ok: false, error: "Not saved" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("gates a compact active edit, sends one partial PATCH payload, and reconciles one refresh", async () => {
     const active = entry({
       id: "active-calendar",

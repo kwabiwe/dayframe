@@ -26,6 +26,9 @@ export type TimelineInlineEditDraft = {
   dirty: CalendarEntryCompactDirty;
   sourceStartedAt: string;
   sourceStoppedAt: string | null;
+  /** The block's own times when opened; the source times above are clipped to the days shown. */
+  openedStartedAt: string;
+  openedStoppedAt: string | null;
   /** The End date was chosen in the date picker, so a typed End time no longer infers its day. */
   finishDateChosen?: boolean;
   /** The End time was typed in this edit, so a later Start re-reads its day. */
@@ -47,7 +50,9 @@ export function createTimelineInlineEditDraft(
     draft: calendarEntryCompactInitialDraft(source),
     dirty: { ...emptyCalendarEntryCompactDirty },
     sourceStartedAt: source.startedAt,
-    sourceStoppedAt: source.stoppedAt
+    sourceStoppedAt: source.stoppedAt,
+    openedStartedAt: entry.startedAt,
+    openedStoppedAt: entry.stoppedAt
   };
 }
 
@@ -99,6 +104,11 @@ export function updateTimelineInlineDate(
   return updateTimelineInlineTemporalEdge({ ...edit, finishDateChosen: true, lastEdge: "finish" }, edge, { stoppedAtDate: date });
 }
 
+/** The first page's times are `Date` values, later ones ISO strings. */
+function sameInstant(left: string | null, right: string | null) {
+  return left === right || (left !== null && right !== null && new Date(left).getTime() === new Date(right).getTime());
+}
+
 export function buildTimelineInlineSavePlan(
   typedEdit: TimelineInlineEditDraft,
   entry: TimeEntryRow,
@@ -122,7 +132,7 @@ export function buildTimelineInlineSavePlan(
       edit.draft.stoppedAtDate !== sourceDraft.stoppedAtDate ||
       edit.draft.stoppedAtTime !== sourceDraft.stoppedAtTime;
     if (!timeChanged) return unchangedTimelineInlineSavePlan(entry, now);
-    if (edit.sourceStoppedAt && (entry.startedAt !== edit.sourceStartedAt || entry.stoppedAt !== edit.sourceStoppedAt)) {
+    if (edit.openedStoppedAt && (!sameInstant(entry.startedAt, edit.openedStartedAt) || !sameInstant(entry.stoppedAt, edit.openedStoppedAt))) {
       throw new Error("This block changed somewhere else. Open it again to see it as it is now.");
     }
 
@@ -136,15 +146,16 @@ export function buildTimelineInlineSavePlan(
       now
     }), typedTimes);
     const payload: CalendarEntryCompactSavePlan["payload"] = {
-      ...(sourcePlan.resolved.startedAt !== entry.startedAt
+      // Against the times shown: a clipped edge left alone keeps the block's own time.
+      ...(!sameInstant(sourcePlan.resolved.startedAt, edit.sourceStartedAt)
         ? { startedAt: sourcePlan.resolved.startedAt }
         : {}),
-      ...(sourcePlan.resolved.stoppedAt && sourcePlan.resolved.stoppedAt !== entry.stoppedAt
+      ...(sourcePlan.resolved.stoppedAt && !sameInstant(sourcePlan.resolved.stoppedAt, edit.sourceStoppedAt)
         ? { stoppedAt: sourcePlan.resolved.stoppedAt }
         : {})
     };
     // The server refuses new times for a finished block written since this list loaded.
-    if (entry.stoppedAt && Object.keys(payload).length && Number.isFinite(Date.parse(entry.updatedAt))) {
+    if (entry.stoppedAt && Object.keys(payload).length && Number.isFinite(new Date(entry.updatedAt).getTime())) {
       payload.expectedUpdatedAt = new Date(entry.updatedAt).toISOString();
     }
     return { ...sourcePlan, payload };

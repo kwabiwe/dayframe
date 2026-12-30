@@ -135,6 +135,8 @@ function runtimeFixture(overrides: {
     ],
     categoryUsage: [],
     dateRange: { selectedDate: "2026-10-12" },
+    user: { id: "user" },
+    workspace: { id: "workspace" },
     entries: [],
     tags: [],
     taskSuggestions: CONTEXTUAL,

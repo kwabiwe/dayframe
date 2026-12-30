@@ -1336,8 +1336,8 @@ export function CalendarReview({
     setSelectedTarget(nextTarget);
   }
 
-  async function saveCalendarCreate(plan: CalendarEntryCompactCreatePlan, commandId: string) {
-    return createManualEntry(plan.input, commandId);
+  async function saveCalendarCreate(plan: CalendarEntryCompactCreatePlan, commandId: string, owner: string) {
+    return createManualEntry(plan.input, commandId, owner);
   }
 
   /** Card G: a split or duplicate written through the entry endpoints, then the Calendar refreshed. */
@@ -1386,18 +1386,24 @@ export function CalendarReview({
     }
   }
 
-  async function saveCalendarResize(entry: TimeEntryRow, draft: CalendarResizeDraft) {
+  async function saveCalendarResize(entry: TimeEntryRow, edge: CalendarResizeEdge, draft: CalendarResizeDraft) {
+    const version = new Date(entry.updatedAt).getTime();
     const response = await clientFetch(`/api/time-entries/${entry.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      // Only the times: the PATCH applies every field present, and this tab's copy of the activity,
-      // place and description can predate an edit made on another device (stability audit WEB-UI-1).
+      // Only the dragged edge, and only if the block is still the one dragged: the PATCH applies every field
+      // present, and this tab's copy of the rest can predate an edit made on another device (stability audit WEB-UI-1).
       body: JSON.stringify({
-        startedAt: draft.startedAt,
-        stoppedAt: draft.stoppedAt
+        ...(edge === "start" ? { startedAt: draft.startedAt } : { stoppedAt: draft.stoppedAt }),
+        ...(Number.isFinite(version) ? { expectedUpdatedAt: new Date(version).toISOString() } : {})
       })
     });
 
+    if (response.status === 409) {
+      await onSynced();
+      setResizeError("This block changed somewhere else, so it was not resized. It is shown as it is now.");
+      return;
+    }
     if (!response.ok) throw new Error(`Unable to resize the block: ${response.status}`);
     await onSynced();
     startTransition(() => router.refresh());
@@ -1513,7 +1519,7 @@ export function CalendarReview({
       }
 
       try {
-        await saveCalendarResize(entry, finalDraft);
+        await saveCalendarResize(entry, edge, finalDraft);
       } catch {
         setResizeError("Unable to save the resized time block.");
       } finally {
@@ -2408,6 +2414,7 @@ export function CalendarReview({
           onDraftChange={(plan) => updateCalendarCreateDraft(visibleSelectedTarget, plan)}
           onOutsidePointerDown={(pointer) => consumeCalendarEditorPointer(visibleSelectedTarget, pointer)}
           onSave={saveCalendarCreate}
+          owner={`${shellData?.user.id}:${shellData?.workspace.id}`}
           peerEntries={entries}
           positionKey={`${zoomLevel}:${rowHeight}:${visibleSelectedTarget.draftStartedAt}:${visibleSelectedTarget.draftStoppedAt}`}
           scrollContainer={calendarScroller}
