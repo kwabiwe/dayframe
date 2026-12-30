@@ -37,6 +37,11 @@ vi.mock("@/lib/location/location-ingest-service", () => ({
 
 const { DELETE, POST } = await import("./route");
 
+const deleteRequest = (owner: { userId: string; workspaceId: string } | null, headers?: HeadersInit) =>
+  new Request("https://dayframe.test/api/location/evidence", {
+    method: "DELETE", headers, ...(owner ? { body: JSON.stringify({ userId: owner.userId, workspaceId: owner.workspaceId }) } : {})
+  });
+
 describe("POST /api/location/evidence", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -169,7 +174,7 @@ describe("POST /api/location/evidence", () => {
 
   it("deletes only the authenticated owner's evidence with private response headers", async () => {
     mocks.query.mockResolvedValue({ rowCount: 3, rows: [] });
-    const response = await DELETE(new Request("https://dayframe.test/api/location/evidence", { method: "DELETE" }));
+    const response = await DELETE(deleteRequest(session));
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store, max-age=0");
@@ -177,16 +182,28 @@ describe("POST /api/location/evidence", () => {
       "select pg_advisory_xact_lock(hashtext($1), hashtext($2))",
       [session.workspaceId, session.userId]
     );
-    expect(mocks.query).toHaveBeenNthCalledWith(2,
+    expect(mocks.query).toHaveBeenNthCalledWith(2, expect.stringContaining("location_evidence_purges"), [session.workspaceId, session.userId]);
+    expect(mocks.query).toHaveBeenNthCalledWith(3,
       expect.stringContaining("workspace_id = $1 and user_id = $2"),
       [session.workspaceId, session.userId]
     );
     expect(await response.json()).toEqual({ ok: true, deletedEvidenceCount: 3 });
   });
 
+  it("deletes nothing when the signed-in owner is not the one who confirmed", async () => {
+    const other = "99999999-0000-4000-8000-000000000001";
+    for (const request of [
+      deleteRequest({ ...session, userId: other }), deleteRequest({ ...session, workspaceId: other }), deleteRequest(null)
+    ]) expect((await DELETE(request)).status).toBe(409);
+    expect(mocks.query).not.toHaveBeenCalled();
+    // The iPhone's bearer token names its owner already.
+    mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
+    expect((await DELETE(deleteRequest(null, { authorization: "Bearer synthetic" }))).status).toBe(200);
+  });
+
   it("reports a busy purge without deleting evidence if the replay lock is held", async () => {
     mocks.query.mockRejectedValueOnce({ code: "55P03" });
-    const response = await DELETE(new Request("https://dayframe.test/api/location/evidence", { method: "DELETE" }));
+    const response = await DELETE(deleteRequest(session));
     expect(response.status).toBe(503);
     expect(mocks.query).toHaveBeenCalledTimes(1);
   });

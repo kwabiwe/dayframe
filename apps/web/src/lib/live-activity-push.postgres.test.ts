@@ -125,7 +125,7 @@ async function registerRunningTimer(owner: RequestSession, id: string, title: st
     activityId: "qa-live-activity",
     activeEntryId: id,
     environment: "development"
-  });
+  }, null);
 }
 
 describeWithDatabase("Live Activity retries on disposable Postgres", () => {
@@ -247,7 +247,7 @@ describeWithDatabase("Live Activity retries on disposable Postgres", () => {
         activityId: "replacement-activity",
         activeEntryId: replacementId,
         environment: "development"
-      });
+      }, null);
     } finally {
       resume.resolve();
       await stale;

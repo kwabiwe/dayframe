@@ -1,3 +1,4 @@
+import { TIME_ENTRY_CLIENT_COMMAND_ID_HEADER } from "@dayframe/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = {
@@ -34,6 +35,7 @@ vi.mock("@/lib/event-service", () => ({
   TimeEntryNotFoundError: class TimeEntryNotFoundError extends Error {},
   TimeEntryConflictError: class TimeEntryConflictError extends Error {},
   TimeEntryValidationError: class TimeEntryValidationError extends Error {},
+  ManualEntryAlreadySavedError: class ManualEntryAlreadySavedError extends Error {},
   TimerStopBeforeStartError: class TimerStopBeforeStartError extends Error {
     status = 422;
     code = "timer_stop_before_start";
@@ -76,7 +78,7 @@ describe("POST /api/time-entries", () => {
     vi.setSystemTime(new Date("2026-07-04T12:00:00.000Z"));
     mocks.resolveRequestSession.mockResolvedValue(session);
     mocks.processActivityEvent.mockResolvedValue({ eventId: "event-1", candidate: { action: "start_timer" } });
-    mocks.createManualEntry.mockResolvedValue(undefined);
+    mocks.createManualEntry.mockResolvedValue({ id: "entry-1", replayed: false });
   });
 
   afterEach(() => {
@@ -486,7 +488,8 @@ describe("POST /api/time-entries", () => {
         startedAt: "2026-07-04T09:00:00.000Z",
         stoppedAt: "2026-07-04T10:00:00.000Z"
       },
-      session
+      session,
+      undefined
     );
   });
 
@@ -537,8 +540,21 @@ describe("POST /api/time-entries", () => {
     expect(response.status).toBe(201);
     expect(mocks.createManualEntry).toHaveBeenCalledWith(
       expect.objectContaining({ startedAt, stoppedAt }),
-      session
+      session,
+      undefined
     );
+  });
+
+  it("answers a retried manual save with the block it already made", async () => {
+    mocks.createManualEntry.mockResolvedValue({ id: "entry-1", replayed: true });
+    const response = await POST(jsonRequest(
+      { mode: "manual", startedAt: "2026-07-04T09:00:00.000Z", stoppedAt: "2026-07-04T10:00:00.000Z" },
+      { [TIME_ENTRY_CLIENT_COMMAND_ID_HEADER]: "web-manual-1" }
+    ));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, id: "entry-1" });
+    expect(mocks.createManualEntry.mock.calls[0][2]).toBe("web-manual-1");
+    expect(mocks.scheduleLiveActivityNotification).not.toHaveBeenCalled();
   });
 });
 

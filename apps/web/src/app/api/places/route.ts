@@ -6,6 +6,7 @@ import { MissingRequiredColumnError } from "@/lib/db";
 import {
   createPlace,
   createPlaceFromLearnedPlace,
+  TimeEntryValidationError,
   deletePlace,
   PlaceDeleteBlockedError,
   PlaceDeleteBusyError,
@@ -74,6 +75,7 @@ export async function POST(request: Request) {
     const response = authErrorResponse(error);
     if (response) return response;
     if (error instanceof ZodError) return NextResponse.json({ issues: error.issues }, { status: 400 });
+    if (error instanceof TimeEntryValidationError) return NextResponse.json({ error: error.message }, { status: 422 });
     if (error instanceof PlaceRoleConflictError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
     }
@@ -98,6 +100,7 @@ export async function PATCH(request: Request) {
     const response = authErrorResponse(error);
     if (response) return response;
     if (error instanceof ZodError) return NextResponse.json({ issues: error.issues }, { status: 400 });
+    if (error instanceof TimeEntryValidationError) return NextResponse.json({ error: error.message }, { status: 422 });
     throw error;
   }
 }

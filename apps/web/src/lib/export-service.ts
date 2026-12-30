@@ -116,10 +116,10 @@ export async function buildTimeEntriesCsv(session: RequestSession) {
             te.confidence,
             te.review_status
      from time_entries te
-     left join projects p on p.id = te.project_id
-     left join clients cl on cl.id = p.client_id
-     left join categories c on c.id = te.category_id
-     left join places pl on pl.id = te.place_id
+     left join projects p on p.id = te.project_id and p.workspace_id = te.workspace_id
+     left join clients cl on cl.id = p.client_id and cl.workspace_id = te.workspace_id
+     left join categories c on c.id = te.category_id and c.workspace_id = te.workspace_id
+     left join places pl on pl.id = te.place_id and pl.workspace_id = te.workspace_id
      where te.workspace_id = $1 and te.user_id = $2
      order by te.started_at desc`,
     [session.workspaceId, session.userId]

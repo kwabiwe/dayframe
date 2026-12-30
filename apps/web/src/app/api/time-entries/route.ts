@@ -4,6 +4,7 @@ import {
   createManualEntry,
   duplicateFinishedEntry,
   joinSplitEntries,
+  ManualEntryAlreadySavedError,
   processActivityEvent,
   splitActiveEntry,
   splitFinishedEntry,
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
         startedAt: requiredString(body.startedAt, "startedAt"),
         stoppedAt: requiredString(body.stoppedAt, "stoppedAt")
       });
-      await createManualEntry(
+      const saved = await createManualEntry(
         {
           projectId: optionalString(body.projectId),
           categoryId: optionalString(body.categoryId),
@@ -74,10 +75,11 @@ export async function POST(request: Request) {
           stoppedAt,
           ...(tagNames ? { tagNames } : {})
         },
-        session
+        session,
+        requestClientCommandId(request)
       );
-      scheduleLiveActivityNotification(session);
-      return NextResponse.json({ ok: true }, { status: 201 });
+      if (!saved.replayed) scheduleLiveActivityNotification(session);
+      return NextResponse.json({ ok: true, id: saved.id }, { status: saved.replayed ? 200 : 201 });
     }
 
     if (mode === "stop") {
@@ -216,7 +218,8 @@ export async function POST(request: Request) {
     if (error instanceof TimerReplacementWindowError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    if (error instanceof TimerStopBeforeStartError || error instanceof TimerSwitchConflictError) {
+    if (error instanceof TimerStopBeforeStartError || error instanceof TimerSwitchConflictError ||
+        error instanceof ManualEntryAlreadySavedError) {
       return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
     }
     if (error instanceof TimerMutationBusyError) {

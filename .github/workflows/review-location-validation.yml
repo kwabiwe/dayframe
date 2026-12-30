@@ -152,6 +152,11 @@ jobs:
         env:
           DAYFRAME_LIVE_ACTIVITY_TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: npm run test -w @dayframe/web -- src/lib/live-activity-push.postgres.test.ts
+      - name: Workspace and session ownership
+        if: ${{ !cancelled() && matrix.schema == 'ordered' }}
+        env:
+          DAYFRAME_OWNERSHIP_TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: npm run test -w @dayframe/web -- src/lib/workspace-and-session-ownership.postgres.test.ts
       - name: Health revisions supersede earlier open Review cards
         if: ${{ !cancelled() }}
         env:

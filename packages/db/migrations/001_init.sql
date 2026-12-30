@@ -1001,3 +1001,14 @@ create table if not exists location_timeline_corrections (
 create index if not exists idx_location_timeline_corrections_span
   on location_timeline_corrections(workspace_id, user_id, span_started_at, span_stopped_at)
   where replaced_at is null;
+
+create schema if not exists dayframe_sync;
+
+-- When a person last cleared their location history: older readings that arrive later are not stored.
+create table if not exists dayframe_sync.location_evidence_purges (
+  workspace_id uuid not null,
+  user_id uuid not null,
+  purged_at timestamptz not null,
+  primary key (workspace_id, user_id),
+  foreign key (workspace_id, user_id) references public.workspace_members(workspace_id, user_id) on delete cascade
+);

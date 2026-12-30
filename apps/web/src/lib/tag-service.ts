@@ -112,12 +112,15 @@ export async function renameTag(
        where tet.time_entry_id = entry.id
          and tet.workspace_id = entry.workspace_id
          and tet.workspace_id = $1
+         and entry.user_id = $5
          and tet.tag_id = $2`,
       [
         session.workspaceId,
         id,
         `(^|[^A-Za-z0-9_@/.:?=&%#+-])#${current.rows[0].normalizedName}([^A-Za-z0-9_-]|$)`,
-        `\\1#${tag.normalizedName}\\2`
+        `\\1#${tag.normalizedName}\\2`,
+        // The tag is the workspace's; what a person wrote on their blocks is theirs alone.
+        session.userId
       ]
     );
     await client.query("commit");

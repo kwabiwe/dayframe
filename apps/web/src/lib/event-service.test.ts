@@ -1195,6 +1195,7 @@ describe("place persistence", () => {
   });
 
   it("creates category-first places without default project or auto-start", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [{ available: true }] });
     mocks.query.mockResolvedValueOnce({
       rows: [{
         id: placeId(),
@@ -3853,7 +3854,7 @@ describe("time entry tag transactions", () => {
       description: "Call during a walk",
       startedAt: "2026-07-27T10:00:00.000Z",
       stoppedAt: "2026-07-27T11:00:00.000Z"
-    }, session)).resolves.toEqual({ id: "entry-1" });
+    }, session)).resolves.toEqual({ id: "entry-1", replayed: false });
 
     const statements = client.query.mock.calls.map(([statement]) => String(statement));
     expect(statements.some((statement) => statement.includes("insert into activity_events"))).toBe(true);

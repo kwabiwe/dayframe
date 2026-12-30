@@ -1138,6 +1138,11 @@ async function validateEnabledTrustedPlaceAutomation() {
     "v2_enabled",
     fixture.evidence[0].occurredAt
   );
+  // Log automatically off (PRD D17): the same visits only ask.
+  await ingestLocationEvidence(enabledBatch, session, PROCESSING_AT);
+  assert.equal(await count("time_entries"), 0, "A place with Log automatically off logged a visit.");
+  await clearDerivedLocationState();
+  await pool.query("update places set auto_log = true where workspace_id = $1", [WORKSPACE_ID]);
   await ingestLocationEvidence(enabledBatch, session, PROCESSING_AT);
 
   const automaticEntries = await pool.query<{
@@ -1212,6 +1217,7 @@ async function validateEnabledTrustedPlaceAutomation() {
     [WORKSPACE_ID, USER_ID, blocked.placeId, blocked.startedAt, blocked.stoppedAt]
   );
   assert.equal(overlappingStay.rowCount, 1, "Trusted stay was not logged alongside manual time.");
+  await pool.query("update places set auto_log = false where workspace_id = $1", [WORKSPACE_ID]);
 }
 
 async function validateEnabledTrustedCommuteAutomation() {

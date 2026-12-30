@@ -3,7 +3,8 @@ import crypto from "node:crypto";
 import http2 from "node:http2";
 import { paletteColorFor } from "@dayframe/shared";
 import { isLockNotAvailableError, query } from "./db";
-import type { RequestSession } from "./session";
+import { hashSessionToken } from "./auth/local";
+import { getAuthMode, type RequestSession } from "./session";
 import { withSyncTransaction } from "./sync-transaction";
 
 export type LiveActivityRegistration = {
@@ -35,7 +36,7 @@ export type ActiveTimerRow = {
 
 type DesiredStateSnapshot = {
   active: ActiveTimerRow | null;
-  registrations: Array<{ id: string; active_entry_id: string | null; activity_id: string; environment: ApnsEnvironment }> | null;
+  registrations: Array<{ id: string; active_entry_id: string | null; activity_id: string; environment: ApnsEnvironment; signed_in: boolean }> | null;
 };
 
 type LiveActivityPayload = {
@@ -104,15 +105,37 @@ let cachedApnsAuthorization: {
   value: string;
 } | null = null;
 
+/**
+ * A registration works only while the app session that made it is signed in: a sign-out or password reset
+ * ends its Lock Screen Stop and its updates at once. Local development has no app sessions.
+ */
+export function signedInSql(token: string) {
+  if (getAuthMode() === "dev") return "true";
+  return `exists (
+    select 1 from public.auth_sessions signed_in
+    join public.workspace_members member
+      on member.user_id = signed_in.user_id and member.workspace_id = ${token}.workspace_id
+    where signed_in.id = ${token}.session_id and signed_in.user_id = ${token}.user_id
+      and signed_in.revoked_at is null and signed_in.expires_at > statement_timestamp()
+  )`;
+}
+
 export async function registerLiveActivity(
   session: RequestSession,
-  registration: LiveActivityRegistration
+  registration: LiveActivityRegistration,
+  sessionToken: string | null
 ) {
   const result = await query(
-    `with active_target as (
-       select te.id
+    `with registering_session as (
+       select id from public.auth_sessions
+       where token_hash = $7 and workspace_id = $1 and user_id = $2
+         and revoked_at is null and expires_at > statement_timestamp()
+       for share
+     ), active_target as (
+       select te.id, (select id from registering_session) as session_id
        from time_entries te
        where te.id = $5
+         and ($8::boolean or exists (select 1 from registering_session))
          and te.workspace_id = $1
          and te.user_id = $2
          and te.stopped_at is null
@@ -136,19 +159,22 @@ export async function registerLiveActivity(
            or (
              previous_token.active_entry_id = active_target.id
              and previous_token.activity_id <> $4
+             -- Another iPhone's Live Activity for the same block keeps its own registration.
+             and previous_token.session_id is not distinct from active_target.session_id
            )
          )
          and previous_token.invalidated_at is null
      )
      insert into live_activity_push_tokens (
-       workspace_id, user_id, token, activity_id, active_entry_id, environment
+       workspace_id, user_id, token, activity_id, active_entry_id, environment, session_id
      )
-     select $1, $2, $3, $4, active_target.id, $6
+     select $1, $2, $3, $4, active_target.id, $6, active_target.session_id
      from active_target
      on conflict (token) do update set
        activity_id = excluded.activity_id,
        active_entry_id = excluded.active_entry_id,
        environment = excluded.environment,
+       session_id = excluded.session_id,
        last_registered_at = now(),
        invalidated_at = null
      where live_activity_push_tokens.workspace_id = excluded.workspace_id
@@ -160,7 +186,9 @@ export async function registerLiveActivity(
       registration.token,
       registration.activityId,
       registration.activeEntryId,
-      registration.environment
+      registration.environment,
+      sessionToken ? hashSessionToken(sessionToken) : null,
+      getAuthMode() === "dev"
     ]
   );
   if (!result.rowCount) {
@@ -186,6 +214,7 @@ export async function resolveLiveActivityControlSession(
        and t.activity_id = $2
        and t.active_entry_id = $3
        and t.invalidated_at is null
+       and ${signedInSql("t")}
      limit 1`,
     [control.token, control.activityId, control.entryId]
   );
@@ -337,7 +366,7 @@ async function enqueueLatestLiveActivityState(
       `select row_to_json(active) as active, (
          select jsonb_agg(jsonb_build_object(
            'id', t.id, 'active_entry_id', t.active_entry_id,
-           'activity_id', t.activity_id, 'environment', t.environment
+           'activity_id', t.activity_id, 'environment', t.environment, 'signed_in', ${signedInSql("t")}
          ))
          from live_activity_push_tokens t
          where t.workspace_id = $1 and t.user_id = $2 and t.invalidated_at is null
@@ -388,11 +417,11 @@ async function enqueueLatestLiveActivityState(
               case when desired.event = 'update' then $6::timestamptz else $7::timestamptz end
        from live_activity_push_tokens t
        join jsonb_to_recordset($8::jsonb)
-         as observed(id uuid, active_entry_id uuid, activity_id text, environment text)
+         as observed(id uuid, active_entry_id uuid, activity_id text, environment text, signed_in boolean)
          on t.id = observed.id and t.active_entry_id is not distinct from observed.active_entry_id
          and t.activity_id = observed.activity_id and t.environment = observed.environment
        cross join lateral (
-         select case when observed.active_entry_id = $3::uuid then 'update' else 'end' end as event
+         select case when observed.active_entry_id = $3::uuid and observed.signed_in then 'update' else 'end' end as event
        ) desired
        where t.workspace_id = $1 and t.user_id = $2 and t.invalidated_at is null
        order by t.id
@@ -467,6 +496,8 @@ async function claimDueOutboxRows(
          and o.attempt_count < $3
          and (o.leased_until is null or o.leased_until <= now())
          and t.invalidated_at is null
+         -- After a sign-out only the End still goes out, so the Lock Screen is cleared.
+         and (o.event = 'end' or ${signedInSql("t")})
          and ($1::uuid is null or o.workspace_id = $1)
          and ($2::uuid is null or o.user_id = $2)
        order by o.next_attempt_at, o.updated_at

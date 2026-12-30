@@ -1,5 +1,5 @@
 import { query } from "./db";
-import { prepareLiveActivityStart, type ActiveTimerRow } from "./live-activity-push";
+import { prepareLiveActivityStart, signedInSql, type ActiveTimerRow } from "./live-activity-push";
 import type { RequestSession } from "./session";
 import { registerSessionDevice, type PushDevice } from "./session-devices";
 
@@ -43,7 +43,7 @@ export async function startLiveActivities(session: RequestSession) {
        and not exists (
          select 1 from public.live_activity_push_tokens t
          where t.workspace_id = $1 and t.user_id = $2
-           and t.active_entry_id = active.id and t.invalidated_at is null
+           and t.active_entry_id = active.id and t.invalidated_at is null and ${signedInSql("t")}
        )
      returning d.token, d.environment, active.id, active.description, active.started_at as "startedAt",
                active.category_name as "categoryName", active.category_color as "categoryColor"`,

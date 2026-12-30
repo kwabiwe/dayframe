@@ -1594,7 +1594,7 @@ async function closeActiveTimersForReplacement(
   return ended.rows.map((row) => row.id);
 }
 
-export async function createManualEntry(input: {
+type ManualEntryFields = {
   projectId?: string | null;
   categoryId?: string | null;
   placeId?: string | null;
@@ -1602,10 +1602,32 @@ export async function createManualEntry(input: {
   startedAt: string;
   stoppedAt: string;
   tagNames?: string[];
-}, session: RequestSession = getDevSession()) {
+};
+
+/** A save sent with a command ID can be retried: its block is made once. The ID is null if that block was since deleted. */
+export async function createManualEntry(input: ManualEntryFields, session?: RequestSession): Promise<{ id: string; replayed: boolean }>;
+export async function createManualEntry(
+  input: ManualEntryFields, session: RequestSession, clientCommandId: string | undefined
+): Promise<{ id: string | null; replayed: boolean }>;
+export async function createManualEntry(
+  input: ManualEntryFields, session: RequestSession = getDevSession(), clientCommandId?: string
+): Promise<{ id: string | null; replayed: boolean }> {
+  // Names what was asked, so a retry of the same save returns its block and a changed one is refused.
+  const fingerprint = createHash("sha256").update(JSON.stringify([
+    nullableString(input.projectId), nullableString(input.categoryId), nullableString(input.placeId),
+    input.description ?? null, new Date(input.startedAt).toISOString(), new Date(input.stoppedAt).toISOString(),
+    [...(input.tagNames ?? [])].sort()
+  ])).digest("hex");
   const client = await pool.connect();
   try {
     await client.query("begin");
+    if (clientCommandId) {
+      const saved = await savedManualEntry(client, clientCommandId, fingerprint, session);
+      if (saved) {
+        await client.query("commit");
+        return saved;
+      }
+    }
     await assertTimeEntryCatalogueReferences(client, session, input);
     const eventResult = await client.query<{ id: string }>(
       `insert into activity_events (
@@ -1619,9 +1641,12 @@ export async function createManualEntry(input: {
           suggested_project_id,
           suggested_category_id,
           suggested_place_id,
-          review_status
+          review_status,
+          client_event_id
        )
-       values ($1, $2, 'manual_app', 'timer_start', $3, 'high', $4::jsonb, $5, $6, $7, 'confirmed')
+       values ($1, $2, 'manual_app', 'timer_start', $3, 'high', $4::jsonb, $5, $6, $7, 'confirmed', $8)
+       on conflict (workspace_id, user_id, client_event_id) where client_event_id is not null
+       do nothing
        returning id`,
       [
         session.workspaceId,
@@ -1631,13 +1656,22 @@ export async function createManualEntry(input: {
         // arrives later cuts (TIMER_STARTED_SQL, stability audit server-1).
         JSON.stringify({
           description: input.description ?? "Manual entry",
-          tagNames: input.tagNames ?? []
+          tagNames: input.tagNames ?? [],
+          ...(clientCommandId ? { manualRequest: fingerprint } : {})
         }),
         nullableString(input.projectId),
         nullableString(input.categoryId),
-        nullableString(input.placeId)
+        nullableString(input.placeId),
+        clientCommandId ? manualEntryEventId(clientCommandId) : null
       ]
     );
+    if (!eventResult.rows[0]) {
+      // The same save arrived twice at once and the other one committed first.
+      const saved = clientCommandId && await savedManualEntry(client, clientCommandId, fingerprint, session);
+      if (!saved) throw new ManualEntryAlreadySavedError();
+      await client.query("commit");
+      return saved;
+    }
 
     const entryResult = await client.query<{ id: string }>(
       `insert into time_entries (
@@ -1673,13 +1707,46 @@ export async function createManualEntry(input: {
     await syncTimeEntryTags(client, entryId, input.tagNames ?? [], session);
 
     await client.query("commit");
-    return { id: entryId };
+    return { id: entryId, replayed: false };
   } catch (error) {
     await client.query("rollback");
     throw error;
   } finally {
     client.release();
   }
+}
+
+/** The block is saved, and this retry of it asks for something else: edit that block instead. */
+export class ManualEntryAlreadySavedError extends Error {
+  readonly status = 409;
+  readonly code = "manual_entry_already_saved";
+  constructor() {
+    super("This block was already saved. Close this and edit it in Calendar.");
+    this.name = "ManualEntryAlreadySavedError";
+  }
+}
+
+function manualEntryEventId(clientCommandId: string) {
+  return `manual-entry:${clientCommandId}`;
+}
+
+/** What an earlier delivery of this save made (its block may since be deleted: then no ID), or null. */
+async function savedManualEntry(
+  client: pg.PoolClient, clientCommandId: string, fingerprint: string, session: RequestSession
+) {
+  const { rows: [saved] } = await client.query<{ fingerprint: string | null; entryId: string | null }>(
+    `select ae.raw_payload->>'manualRequest' as fingerprint, te.id as "entryId"
+     from activity_events ae
+     left join time_entries te
+       on te.created_from_event_id = ae.id and te.workspace_id = ae.workspace_id and te.user_id = ae.user_id
+     where ae.workspace_id = $1 and ae.user_id = $2 and ae.client_event_id = $3
+     order by te.created_at, te.id
+     limit 1`,
+    [session.workspaceId, session.userId, manualEntryEventId(clientCommandId)]
+  );
+  if (!saved) return null;
+  if (saved.fingerprint !== fingerprint) throw new ManualEntryAlreadySavedError();
+  return { id: saved.entryId, replayed: true };
 }
 
 export async function createCategory(
@@ -2205,6 +2272,7 @@ async function insertPlaceRecord(
   session: RequestSession
 ) {
   const name = normalizeName(input.name, "New place");
+  await assertCatalogueReferences(runQuery, session, { categoryId: input.defaultCategoryId });
   try {
     const result = await runQuery<PlaceRowLike>(
       `with inserted as (
@@ -2256,8 +2324,8 @@ async function insertPlaceRecord(
               inserted.auto_log as "autoLog",
               inserted.logging_enabled and coalesce(inserted.visit_capture_opt_in, inserted.auto_log) as "visitCaptureOptIn"
        from inserted
-       left join projects p on p.id = inserted.default_project_id
-       left join categories c on c.id = inserted.default_category_id`,
+       left join projects p on p.id = inserted.default_project_id and p.workspace_id = $1
+       left join categories c on c.id = inserted.default_category_id and c.workspace_id = $1`,
       [
         session.workspaceId,
         name,
@@ -2324,6 +2392,7 @@ export async function updatePlace(
   const hasAutoLog = sent("autoLog");
   const hasVisitCaptureOptIn = sent("visitCaptureOptIn");
 
+  if (hasDefaultCategory) await assertCatalogueReferences(query, session, { categoryId: input.defaultCategoryId });
   try {
     const result = await query<PlaceRowLike>(
       `with updated as (
@@ -2384,8 +2453,8 @@ export async function updatePlace(
               updated.auto_log as "autoLog",
               updated.logging_enabled and coalesce(updated.visit_capture_opt_in, updated.auto_log) as "visitCaptureOptIn"
        from updated
-       left join projects p on p.id = updated.default_project_id
-       left join categories c on c.id = updated.default_category_id`,
+       left join projects p on p.id = updated.default_project_id and p.workspace_id = $2
+       left join categories c on c.id = updated.default_category_id and c.workspace_id = $2`,
       [
         id,
         session.workspaceId,
@@ -2836,22 +2905,35 @@ async function assertTimeEntryCatalogueReferences(
   session: RequestSession,
   input: { projectId?: string | null; categoryId?: string | null; placeId?: string | null }
 ) {
+  await assertCatalogueReferences(
+    <T extends pg.QueryResultRow>(statement: string, values?: unknown[]) => client.query<T>(statement, values), session, input
+  );
+}
+
+/** Every ID a request names must belong to its workspace: the foreign keys alone accept any workspace's. */
+async function assertCatalogueReferences(
+  runQuery: QueryRunner,
+  session: RequestSession,
+  input: { projectId?: string | null; categoryId?: string | null; placeId?: string | null; clientId?: string | null }
+) {
   const projectId = nullableString(input.projectId);
   const categoryId = nullableString(input.categoryId);
   const placeId = nullableString(input.placeId);
-  if (!projectId && !categoryId && !placeId) return;
+  const clientId = nullableString(input.clientId);
+  if (!projectId && !categoryId && !placeId && !clientId) return;
 
   const errorMessage = "A selected project, activity or place is unavailable in this workspace.";
-  if ([projectId, categoryId, placeId].some((id) => id !== null && !catalogueIdSchema.safeParse(id).success)) {
+  if ([projectId, categoryId, placeId, clientId].some((id) => id !== null && !catalogueIdSchema.safeParse(id).success)) {
     throw new TimeEntryValidationError(errorMessage);
   }
 
-  const { rows } = await client.query<{ available: boolean }>(
+  const { rows } = await runQuery<{ available: boolean }>(
     `select
        ($2::uuid is null or exists (select 1 from projects where workspace_id = $1 and id = $2)) and
        ($3::uuid is null or exists (select 1 from categories where workspace_id = $1 and id = $3)) and
-       ($4::uuid is null or exists (select 1 from places where workspace_id = $1 and id = $4)) as available`,
-    [session.workspaceId, projectId, categoryId, placeId]
+       ($4::uuid is null or exists (select 1 from places where workspace_id = $1 and id = $4)) and
+       ($5::uuid is null or exists (select 1 from clients where workspace_id = $1 and id = $5)) as available`,
+    [session.workspaceId, projectId, categoryId, placeId, clientId]
   );
   if (!rows[0]?.available) throw new TimeEntryValidationError(errorMessage);
 }
@@ -3034,7 +3116,8 @@ export async function splitActiveEntry(session: RequestSession = getDevSession()
   const client = await pool.connect();
   try {
     await client.query("begin");
-    if (timerTripChecksEnabled()) await lockUserTimerState(client, session);
+    // Always: a Start waiting on this block's row would not see the second part, and leave two running.
+    await lockUserTimerState(client, session);
     const active = await client.query<{
       id: string;
       projectId: string | null;
@@ -4402,6 +4485,9 @@ export async function createEntity(
     case "tag":
       return createTag({ name: String(input.name ?? "new-tag") }, session);
     case "project":
+      await assertCatalogueReferences(query, session, {
+        clientId: nullableString(input.clientId), categoryId: nullableString(input.categoryId)
+      });
       return query(
         `insert into projects (workspace_id, name, client_id, category_id, color, billable)
          values ($1, $2, $3, $4, $5, $6)`,
@@ -4415,6 +4501,9 @@ export async function createEntity(
         ]
       );
     case "place":
+      await assertCatalogueReferences(query, session, {
+        projectId: nullableString(input.projectId), categoryId: nullableString(input.categoryId)
+      });
       try {
         return await query(
           `insert into places (
@@ -4828,7 +4917,7 @@ async function findCoveringHealthTimeEntry(
      from time_entries te
      join activity_events ae on ae.id = te.created_from_event_id
        and ae.workspace_id = te.workspace_id and ae.user_id = te.user_id
-     left join categories c on c.id = te.category_id
+     left join categories c on c.id = te.category_id and c.workspace_id = te.workspace_id
      where te.workspace_id = $1
        and te.user_id = $2
        and te.review_status in ('confirmed', 'accepted')
@@ -4883,7 +4972,7 @@ async function findOverlappingTimeEntry(
             c.name as "categoryName",
             (te.stopped_at is null) as "stoppedAtIsNull"
      from time_entries te
-     left join categories c on c.id = te.category_id
+     left join categories c on c.id = te.category_id and c.workspace_id = te.workspace_id
      where te.workspace_id = $1
        and te.user_id = $2
        and te.started_at < $4::timestamptz

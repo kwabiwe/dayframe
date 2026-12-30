@@ -203,8 +203,17 @@ describe.runIf(runDatabaseIntegration)("Block catalogue ownership and Edit recei
 
   it("allows an unrelated edit or a clear on a block with historical foreign references", async () => {
     const foreign = await foreignCatalogue();
-    await pool.query("update time_entries set project_id = $2, category_id = $3, place_id = $4 where id = $1",
-      [entryId, foreign.projectId, foreign.categoryId, foreign.placeId]);
+    // As a block written before the database refused these.
+    const older = await pool.connect();
+    try {
+      await older.query("begin");
+      await older.query("set local session_replication_role = replica");
+      await older.query("update time_entries set project_id = $2, category_id = $3, place_id = $4 where id = $1",
+        [entryId, foreign.projectId, foreign.categoryId, foreign.placeId]);
+      await older.query("commit");
+    } finally {
+      older.release();
+    }
     expect((await patch({ description: "New description" })).status).toBe(200);
     expect(await entryCatalogue()).toEqual([expect.objectContaining({ ...foreign, description: "New description" })]);
     expect((await patch({ projectId: null, categoryId: null, placeId: null })).status).toBe(200);

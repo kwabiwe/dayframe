@@ -100,12 +100,28 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const session = await resolveRequestSession(request);
+    // The website names whose history the person confirmed: another tab may have changed the account or
+    // workspace since. The iPhone's own token already names its owner.
+    const confirmed = await request.json().catch(() => null) as { userId?: unknown; workspaceId?: unknown } | null;
+    if ((confirmed || !request.headers.has("authorization")) &&
+        (confirmed?.userId !== session.userId || confirmed?.workspaceId !== session.workspaceId)) {
+      return privateJson({
+        error: "The account or workspace changed. Reload this page, then try again.", code: "location_owner_changed"
+      }, 409);
+    }
     const owner = [session.workspaceId, session.userId];
     const deletedEvidenceCount = await withSyncTransaction("location_evidence_delete", async ({ client, phase }) => {
       // Use replay's owner lock so a purge cannot remove evidence that an in-flight replay is using.
       phase("owner_lock");
       await client.query("select pg_advisory_xact_lock(hashtext($1), hashtext($2))", owner);
       phase("effect");
+      // A batch already on its way from the phone must not bring the cleared readings back.
+      await client.query(
+        `insert into dayframe_sync.location_evidence_purges (workspace_id, user_id, purged_at)
+         values ($1, $2, clock_timestamp())
+         on conflict (workspace_id, user_id) do update
+           set purged_at = greatest(location_evidence_purges.purged_at, excluded.purged_at)`, owner
+      );
       const result = await client.query(
         `delete from location_evidence where workspace_id = $1 and user_id = $2`, owner
       );

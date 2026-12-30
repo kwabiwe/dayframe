@@ -202,11 +202,20 @@ async function entry(
   workspace = workspaceId
 ) {
   sequence += 1;
-  await db.query(
-    `insert into time_entries (workspace_id, user_id, source, confidence, review_status, description, started_at, stopped_at, created_from_event_id)
-     values ($1, $2, $3, 'medium', $4, $5, now() - make_interval(hours => $6), now() - make_interval(hours => $6) + interval '30 minutes', $7)`,
-    [workspace, owner, source, reviewStatus, description, sequence, eventId]
-  );
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    // The database now refuses a part naming another workspace's event; one written before it did may remain.
+    if (workspace !== workspaceId) await client.query("set local session_replication_role = replica");
+    await client.query(
+      `insert into time_entries (workspace_id, user_id, source, confidence, review_status, description, started_at, stopped_at, created_from_event_id)
+       values ($1, $2, $3, 'medium', $4, $5, now() - make_interval(hours => $6), now() - make_interval(hours => $6) + interval '30 minutes', $7)`,
+      [workspace, owner, source, reviewStatus, description, sequence, eventId]
+    );
+    await client.query("commit");
+  } finally {
+    client.release();
+  }
 }
 
 async function clearFixtures(db: pg.Pool) {

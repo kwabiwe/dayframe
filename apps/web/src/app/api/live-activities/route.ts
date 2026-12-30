@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authErrorResponse } from "@/lib/api-errors";
+import { sessionTokenFromRequest } from "@/lib/auth/local";
 import { resolveRequestSession } from "@/lib/ingest-auth";
 import {
   LiveActivityRegistrationError,
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
   try {
     const session = await resolveRequestSession(request);
     const registration = RegistrationSchema.parse(await request.json());
-    await registerLiveActivity(session, registration);
+    await registerLiveActivity(session, registration, sessionTokenFromRequest(request));
     scheduleLiveActivityNotification(session);
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (error) {

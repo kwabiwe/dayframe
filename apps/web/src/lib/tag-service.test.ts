@@ -87,7 +87,8 @@ describe("workspace tag persistence", () => {
       session.workspaceId,
       tagId(),
       "(^|[^A-Za-z0-9_@/.:?=&%#+-])#deep-work([^A-Za-z0-9_-]|$)",
-      "\\1#focused-work\\2"
+      "\\1#focused-work\\2",
+      session.userId
     ]);
     expect(client.query).toHaveBeenCalledWith("commit");
   });

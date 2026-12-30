@@ -49,7 +49,7 @@ describe("/api/live-activities", () => {
     }));
 
     expect(response.status).toBe(201);
-    expect(mocks.registerLiveActivity).toHaveBeenCalledWith(session, body);
+    expect(mocks.registerLiveActivity).toHaveBeenCalledWith(session, body, null);
     expect(mocks.scheduleLiveActivityNotification).toHaveBeenCalledWith(session);
   });
 

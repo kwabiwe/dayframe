@@ -26,6 +26,7 @@ vi.mock("@/lib/queries", () => ({
 
 vi.mock("@/lib/event-service", async (importOriginal) => ({
   PlaceDeleteBlockedError: (await importOriginal<typeof import("@/lib/event-service")>()).PlaceDeleteBlockedError,
+  TimeEntryValidationError: (await importOriginal<typeof import("@/lib/event-service")>()).TimeEntryValidationError,
   PlaceDeleteBusyError: (await importOriginal<typeof import("@/lib/event-service")>()).PlaceDeleteBusyError,
   createPlace: mocks.createPlace,
   createPlaceFromLearnedPlace: mocks.createPlaceFromLearnedPlace,

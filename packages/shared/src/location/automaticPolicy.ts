@@ -58,7 +58,7 @@ export type LocationAutomaticLoggingReason =
   | "insufficient_confidence" | "insufficient_route_evidence" | "internal_route_gap"
   | "boundary_uncertainty_exceeded" | "boundary_bounds_missing" | "boundary_bounds_invalid"
   | "uncertain_boundary" | "short_journey_review_only" | "journey_contains_stop" | "motion_review_only"
-  | "time_away_review_only" | "travel_mode_unknown" | "log_trips_off";
+  | "time_away_review_only" | "travel_mode_unknown" | "log_trips_off" | "auto_log_off";
 
 export type CommuteRouteAssessment = {
   eligible: boolean;

@@ -91,7 +91,7 @@ export async function ingestLocationEvidence(
   // A reading outside the replay window is rejected on its own, kept without coordinates like any
   // other rejected reading, and still acknowledged; it never fails the readings beside it (stability
   // audit 22 Oct 2026, location-2).
-  const outsideWindow = evidenceOutsideReplayWindow(batch, processingAt);
+  const outsideReplayWindow = evidenceOutsideReplayWindow(batch, processingAt);
   return withSyncTransaction("location_evidence", async ({ client, phase }) => {
     phase("owner_lock");
     await client.query(
@@ -99,6 +99,16 @@ export async function ingestLocationEvidence(
       [session.workspaceId, session.userId]
     );
     phase("effect");
+    // Readings from before the person last cleared their history stay cleared, however late they arrive.
+    const { rows: [purge] } = await client.query<{ purgedAt: Date }>(
+      `select purged_at as "purgedAt" from dayframe_sync.location_evidence_purges
+       where workspace_id = $1 and user_id = $2`,
+      [session.workspaceId, session.userId]
+    );
+    const cleared = new Set(purge ? batch.evidence
+      .filter((item) => Date.parse(item.occurredAt) <= purge.purgedAt.getTime())
+      .map((item) => item.clientEvidenceId) : []);
+    const outsideWindow = new Set([...outsideReplayWindow, ...cleared]);
     observeLocationStage(options, "evidence_cleanup");
     await client.query(
       `delete from location_evidence evidence
@@ -172,7 +182,7 @@ export async function ingestLocationEvidence(
     const seen = new Set<string>();
     for (const evidence of batch.evidence) {
       // Preserve the original loop's first persisted row and classifier decisions.
-      if (seen.has(evidence.clientEvidenceId)) continue;
+      if (cleared.has(evidence.clientEvidenceId) || seen.has(evidence.clientEvidenceId)) continue;
       seen.add(evidence.clientEvidenceId);
       const rejectionReason = rejected.get(evidence.clientEvidenceId) ?? null;
       const retainCoordinate = !rejectionReason;
@@ -212,7 +222,7 @@ export async function ingestLocationEvidence(
           else ST_SetSRID(ST_MakePoint(${placeholders[9]}, ${placeholders[8]}), 4326)::geography end,
         ${placeholders.slice(10, 21).join(", ")}, ${placeholders[21]}::jsonb, ${placeholders[22]}, ${placeholders[23]})`);
     }
-    await client.query(
+    if (rows.length) await client.query(
       `insert into location_evidence (
            workspace_id, user_id, device_id, client_evidence_id, client_batch_id,
            evidence_type, occurred_at, ended_at, coordinate, horizontal_accuracy_m,
@@ -558,6 +568,7 @@ async function emitSemanticSegment(
   if (disposition.action === "auto_confirm") {
     if (segment.kind === "stay") {
       if (!trustedPlace) disposition = { ...disposition, action: "review", confidenceTier: "none", reason: "untrusted_place" };
+      else if (!trustedPlace.autoLog) disposition = { ...disposition, action: "review", confidenceTier: "none", reason: "auto_log_off" };
     } else if (!tripAutoLogAllowed(segment.startedAt, optedInAt)) {
       disposition = { ...disposition, action: "review", confidenceTier: "none", reason: "log_trips_off" };
     } else if (!await savedCommuteEndpointsExist(client, session, segment)) {
@@ -817,6 +828,7 @@ type TrustedPlaceContext = {
   categoryId: string | null;
   description: string;
   loggingEnabled: boolean;
+  autoLog: boolean;
 };
 
 async function trustedPlaceContext(
@@ -831,9 +843,10 @@ async function trustedPlaceContext(
       categoryId: string | null;
       description: string | null;
       loggingEnabled: boolean;
+      autoLog: boolean;
     }>(
       `select pl.id as "placeId", ${placeDisplayNameSql("pl")} as name, pl.default_category_id as "categoryId",
-              pl.default_activity_description as description, pl.logging_enabled as "loggingEnabled"
+              pl.default_activity_description as description, pl.logging_enabled as "loggingEnabled", pl.auto_log as "autoLog"
        from places pl where pl.id = $1 and pl.workspace_id = $2`,
       [segment.placeId, session.workspaceId]
     );
@@ -842,7 +855,8 @@ async function trustedPlaceContext(
       placeId: place.placeId,
       categoryId: place.categoryId,
       description: place.description?.trim() || stayName({ name: place.name }),
-      loggingEnabled: place.loggingEnabled
+      loggingEnabled: place.loggingEnabled,
+      autoLog: place.autoLog
     } : null;
   }
   if (segment.placeMatchKind === "learned" && segment.learnedPlaceId) {
@@ -852,10 +866,11 @@ async function trustedPlaceContext(
       categoryId: string | null;
       description: string | null;
       loggingEnabled: boolean;
+      autoLog: boolean;
     }>(
       `select p.id as "placeId", coalesce(${placeDisplayNameSql("p")}, lp.name) as name,
               p.default_category_id as "categoryId", p.default_activity_description as description,
-              p.logging_enabled as "loggingEnabled"
+              p.logging_enabled as "loggingEnabled", p.auto_log as "autoLog"
        from learned_places lp
        join places p on p.id = lp.place_id and p.workspace_id = lp.workspace_id
        where lp.id = $1 and lp.workspace_id = $2 and lp.user_id = $3 and lp.status = 'accepted'`,
@@ -866,7 +881,8 @@ async function trustedPlaceContext(
       placeId: place.placeId,
       categoryId: place.categoryId,
       description: place.description?.trim() || stayName({ name: place.name }),
-      loggingEnabled: place.loggingEnabled
+      loggingEnabled: place.loggingEnabled,
+      autoLog: place.autoLog
     } : null;
   }
   return null;

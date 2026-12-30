@@ -1203,6 +1203,8 @@ async function splitReview(
   );
   const source = parent.rows[0];
   if (!source) throw new ReviewResolutionError("review_item_not_found", "Visit segment was not found.", { status: 404 });
+  refuseTimeEdit(action.left, startedAt, splitAt);
+  refuseTimeEdit(action.right, splitAt, stoppedAt);
   const leftId = stableLocationId("stay", [source.clientSegmentId, splitAt, "left"]);
   const rightId = stableLocationId("stay", [source.clientSegmentId, splitAt, "right"]);
   const childIds: string[] = [];
@@ -1331,6 +1333,7 @@ async function mergeReviews(
   if (intervening.rows[0]) {
     throw new ReviewResolutionError("invalid_time_window", "Another visit exists between these stays.", { status: 422 });
   }
+  refuseTimeEdit(action.edit, ordered[0].suggestedStartedAt, ordered[1].suggestedStoppedAt);
   const lockedSegments = await client.query<{ id: string }>(
     `select id from stay_segments
      where id = any($1::uuid[]) and workspace_id = $2 and user_id = $3
@@ -1419,6 +1422,15 @@ async function mergeReviews(
   );
   await auditCorrection(client, session, "merge", mergedId, { mergedCount: 2 });
   return { ok: true, action: action.action, status: "accepted", mergedSegmentId: mergedId };
+}
+
+/** Splitting and merging set the times themselves: a different time is refused, never quietly dropped. */
+function refuseTimeEdit(edit: ReviewEntryEdit | undefined, startedAt: string | Date, stoppedAt: string | Date) {
+  const differs = (value: string | undefined, time: string | Date) =>
+    value !== undefined && Date.parse(value) !== new Date(time).getTime();
+  if (differs(edit?.startedAt, startedAt) || differs(edit?.stoppedAt, stoppedAt)) {
+    throw new ReviewResolutionError("invalid_time_window", "Split or merge first, then edit the times.", { status: 422 });
+  }
 }
 
 function editedWindow(item: LockedReview, edit?: ReviewEntryEdit) {

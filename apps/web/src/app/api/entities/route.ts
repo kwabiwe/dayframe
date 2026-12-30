@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CategoryConflictError, createEntity, UnsupportedEntityError } from "@/lib/event-service";
+import { CategoryConflictError, createEntity, TimeEntryValidationError, UnsupportedEntityError } from "@/lib/event-service";
 import { authErrorResponse } from "@/lib/api-errors";
 import { resolveRequestSession } from "@/lib/ingest-auth";
 
@@ -17,6 +17,9 @@ export async function POST(request: Request) {
     }
     if (error instanceof UnsupportedEntityError) {
       return NextResponse.json({ ok: false, code: error.code, error: error.message }, { status: error.status });
+    }
+    if (error instanceof TimeEntryValidationError) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 422 });
     }
     throw error;
   }

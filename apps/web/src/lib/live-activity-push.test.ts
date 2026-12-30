@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { hashSessionToken } from "./auth/local";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const database = vi.hoisted(() => ({
@@ -145,10 +146,10 @@ describe("Live Activity durable remote sync", () => {
       activityId: "activity-1",
       activeEntryId: "80000000-0000-4000-8000-000000000001",
       environment: "production"
-    });
+    }, "session-token");
 
     const write = database.writes[0];
-    expect(write.sql).toContain("with active_target as");
+    expect(write.sql).toContain("), active_target as");
     expect(write.sql).toContain("invalidated_previous_tokens");
     expect(write.sql).toContain("previous_token.active_entry_id = active_target.id");
     expect(write.sql).toContain("conflicting_token.workspace_id <> $1");
@@ -165,7 +166,10 @@ describe("Live Activity durable remote sync", () => {
       "a".repeat(64),
       "activity-1",
       "80000000-0000-4000-8000-000000000001",
-      "production"
+      "production",
+      hashSessionToken("session-token"),
+      // These run without app sessions (development sign-in).
+      true
     ]);
   });
 
@@ -175,7 +179,7 @@ describe("Live Activity durable remote sync", () => {
       activityId: "activity-canonical-b",
       activeEntryId: "80000000-0000-4000-8000-000000000001",
       environment: "production"
-    });
+    }, "session-token");
 
     const write = database.writes[0];
     expect(write.sql).toContain("workspace_id = $1");
@@ -188,7 +192,10 @@ describe("Live Activity durable remote sync", () => {
       "b".repeat(64),
       "activity-canonical-b",
       "80000000-0000-4000-8000-000000000001",
-      "production"
+      "production",
+      hashSessionToken("session-token"),
+      // These run without app sessions (development sign-in).
+      true
     ]);
   });
 
@@ -200,7 +207,7 @@ describe("Live Activity durable remote sync", () => {
       activityId: "activity-attacker",
       activeEntryId: "80000000-0000-4000-8000-000000000001",
       environment: "production"
-    })).rejects.toThrow("The running block is no longer active.");
+    }, "session-token")).rejects.toThrow("The running block is no longer active.");
 
     const write = database.writes[0];
     expect(write).toBeUndefined();
@@ -382,7 +389,7 @@ describe("Live Activity durable remote sync", () => {
     expect(writes[0]?.params.slice(0, 3)).toEqual([
       session.workspaceId, session.userId, "80000000-0000-4000-8000-000000000002"
     ]);
-    expect(writes[0]?.sql).toContain("case when observed.active_entry_id = $3::uuid then 'update' else 'end' end");
+    expect(writes[0]?.sql).toContain("case when observed.active_entry_id = $3::uuid and observed.signed_in then 'update' else 'end' end");
     expect(JSON.parse(String(writes[0]?.params[4]))).toMatchObject({
       aps: { event: "end", "content-state": { isRunning: false, canStop: false } }
     });
