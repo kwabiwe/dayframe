@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
   afterError: undefined as Error | undefined,
   notifyLiveActivitiesBestEffort: vi.fn(),
   retryLiveActivityDeliveryBestEffort: vi.fn(),
-  notifyWatchSyncDevicesBestEffort: vi.fn()
+  notifyWatchSyncDevicesBestEffort: vi.fn(),
+  startLiveActivitiesBestEffort: vi.fn()
 }));
 
 vi.mock("next/server", () => ({
@@ -25,6 +26,10 @@ vi.mock("next/server", () => ({
 vi.mock("./live-activity-push", () => ({
   notifyLiveActivitiesBestEffort: mocks.notifyLiveActivitiesBestEffort,
   retryLiveActivityDeliveryBestEffort: mocks.retryLiveActivityDeliveryBestEffort
+}));
+
+vi.mock("./live-activity-start-devices", () => ({
+  startLiveActivitiesBestEffort: mocks.startLiveActivitiesBestEffort
 }));
 
 vi.mock("./watch-sync-devices", () => ({
@@ -57,6 +62,7 @@ describe("Live Activity post-response scheduling", () => {
     const delivery = Promise.resolve(mocks.callbacks[0]());
     expect(mocks.notifyLiveActivitiesBestEffort).toHaveBeenCalledWith(session);
     expect(mocks.notifyWatchSyncDevicesBestEffort).toHaveBeenCalledWith(session);
+    expect(mocks.startLiveActivitiesBestEffort).not.toHaveBeenCalled();
     let settled = false;
     void delivery.then(() => { settled = true; });
     await Promise.resolve();
@@ -64,6 +70,12 @@ describe("Live Activity post-response scheduling", () => {
 
     finishDelivery?.();
     await expect(delivery).resolves.toBeUndefined();
+  });
+
+  it("asks iPhones to start a Live Activity only when told the block began away from them", async () => {
+    scheduleLiveActivityNotification(session, { startOnDevices: true });
+    await mocks.callbacks[0]();
+    expect(mocks.startLiveActivitiesBestEffort).toHaveBeenCalledExactlyOnceWith(session);
   });
 
   it("contains an unexpected push failure inside the post-response task", async () => {

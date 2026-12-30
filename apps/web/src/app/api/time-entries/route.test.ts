@@ -168,6 +168,23 @@ describe("POST /api/time-entries", () => {
     }), session, { watchStart: true });
   });
 
+  it("asks iPhones to start a Live Activity only for a Start they can't show themselves", async () => {
+    const started = async (body: object, headers: Record<string, string> = {}) => {
+      mocks.scheduleLiveActivityNotification.mockClear();
+      expect((await POST(jsonRequest(body, headers))).status).toBe(201);
+      return mocks.scheduleLiveActivityNotification.mock.calls[0][1].startOnDevices;
+    };
+    const watch = {
+      mode: "watch-start", source: "mobile_app", startedAt: "2026-07-04T11:50:00.000Z",
+      startCommand: { userId: session.userId, workspaceId: session.workspaceId, activeEntryId: null }
+    };
+    const phone = { Authorization: "Bearer app-session", "X-Dayframe-Client-Command-Id": "watch-start-123" };
+    expect(await started({ mode: "start", description: "Email" })).toBe(true);
+    expect(await started({ mode: "start", description: "Email" }, phone)).toBe(false);
+    expect(await started(watch, phone)).toBe(false);
+    expect(await started(watch, { ...phone, "X-Dayframe-Live-Activity-Start": "1" })).toBe(true);
+  });
+
   it("does not allow Watch Start to request replacing a block", async () => {
     const response = await POST(jsonRequest({
       mode: "watch-start", source: "mobile_app",

@@ -67,6 +67,28 @@ describe.runIf(Boolean(disposable))("Watch timer pushes on disposable PostGIS", 
     await expect(registerWatchSyncDevice(session, token, device)).resolves.toBe(false);
   });
 
+  it("carries today's covered time in the iPhone's zone, counting overlaps once", async () => {
+    const token = await signIn();
+    const timeZone = "Pacific/Kiritimati";
+    await registerWatchSyncDevice(session, token, { token: "f".repeat(64), environment: "production", timeZone });
+    await pool.query("delete from time_entries where workspace_id = $1", [owner.workspaceId]);
+    const { rows: [clock] } = await pool.query(
+      "select extract(epoch from now() - date_trunc('day', now(), $1))::int as elapsed", [timeZone]);
+    // One block since before local midnight, still running, over two finished ones: the day so far, once.
+    await pool.query(`insert into time_entries (workspace_id, user_id, source, started_at, stopped_at) values
+      ($1, $2, 'manual_app', now() - interval '30 hours', null),
+      ($1, $2, 'manual_app', now() - interval '26 hours', now() - interval '1 second'),
+      ($1, $2, 'manual_app', now() - interval '50 hours', now() - interval '40 hours')`, [owner.workspaceId, owner.userId]);
+    sent.length = 0;
+    await notifyWatchSyncDevices(session);
+    const { timer } = sent.find((push) => (push as { token: string }).token === "f".repeat(64)) as
+      { timer: { display: { todaySeconds: number } } };
+    expect(timer.display.todaySeconds).toBeGreaterThanOrEqual(clock.elapsed);
+    expect(timer.display.todaySeconds).toBeLessThan(clock.elapsed + 30);
+    await pool.query("delete from time_entries where workspace_id = $1", [owner.workspaceId]);
+    await pool.query("delete from dayframe_sync.watch_sync_devices where workspace_id = $1", [owner.workspaceId]);
+  });
+
   it("moves a token to the newest sign-in and only pushes there", async () => {
     const first = await signIn();
     const second = await signIn();

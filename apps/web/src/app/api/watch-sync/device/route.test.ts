@@ -40,6 +40,17 @@ describe("/api/watch-sync/device", () => {
       { token: "ab".repeat(32), environment: "production" });
   });
 
+  it("keeps a known time zone and drops an unknown one", async () => {
+    const zone = async (timeZone: unknown) => {
+      await POST(post({ token: "a".repeat(64), environment: "production", timeZone }));
+      return mocks.registerWatchSyncDevice.mock.lastCall?.[2].timeZone;
+    };
+    expect(await zone("Europe/London")).toBe("Europe/London");
+    expect(await zone("UTC")).toBe("UTC");
+    expect(await zone("Mars/Olympus")).toBeUndefined();
+    expect(await zone(7)).toBeUndefined();
+  });
+
   it("refuses a malformed token, an unknown environment, bad JSON and oversized bodies", async () => {
     expect((await POST(post({ token: "not-hex", environment: "production" }))).status).toBe(400);
     expect((await POST(post({ token: "a".repeat(64), environment: "staging" }))).status).toBe(400);

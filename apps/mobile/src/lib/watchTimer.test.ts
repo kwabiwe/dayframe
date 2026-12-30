@@ -22,6 +22,10 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" }
 }));
 
+const { registerStart } = vi.hoisted(() => ({ registerStart: vi.fn() }));
+vi.mock("./mobileAccount", () => ({ readActiveMobileAccount: async () => ({ userId: "u", workspaceId: "w" }) }));
+vi.mock("./watchSyncDevice", () => ({ registerLiveActivityStartDevice: registerStart, registerWatchSyncDevice: vi.fn() }));
+
 import { blockColorsFor, paletteColorFor } from "@dayframe/shared";
 function listenerFor(event: string) {
   const calls = addListener.mock.calls as unknown as Array<[string, (body: never) => void]>;
@@ -30,7 +34,7 @@ function listenerFor(event: string) {
   return call[1] as (body: unknown) => void;
 }
 
-import { buildWatchDisplay, useWatchTimer, WATCH_NEUTRAL_FILL, WATCH_SEGMENT_LIMIT, watchStopTime } from "./watchTimer";
+import { buildWatchDisplay, useLiveActivityStartPush, useWatchTimer, WATCH_NEUTRAL_FILL, WATCH_SEGMENT_LIMIT, watchStopTime } from "./watchTimer";
 
 it("acknowledges a durable Watch Start with the new timer before the dashboard effect runs again", async () => {
   const idle = { ownerKey: "workspace:owner:0", entryId: null, startedAt: null };
@@ -59,6 +63,13 @@ it("refreshes after a timer push, then lets the iPhone end the push's background
   useWatchTimer(true, "w:u:0", null, null, () => null, vi.fn(), null, 0, async () => { throw new Error("offline"); });
   listenerFor("dayframeWatchServerTimer")({ requestId: "push-2" });
   await vi.waitFor(() => expect(bridge.completeServerTimerRefresh).toHaveBeenCalledWith("push-2"));
+});
+
+it("registers the push-to-start token for a signed-in account only", async () => {
+  registerStart.mockResolvedValue("registered");
+  useLiveActivityStartPush(null, 0);
+  useLiveActivityStartPush("w:u:0", 1);
+  await vi.waitFor(() => expect(registerStart).toHaveBeenCalledExactlyOnceWith({ userId: "u", workspaceId: "w" }));
 });
 
 describe("publishing who is signed in", () => {

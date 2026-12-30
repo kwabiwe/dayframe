@@ -24,7 +24,7 @@ import {
 } from "@/lib/manual-time-entry";
 import { getTimeEntryById } from "@/lib/queries";
 import { ExpectedUpdatedAtSchema, WEB_TIMER_SPLIT_OWNER_HEADER } from "@/lib/time-entry-details-precondition";
-import { TagNameSchema, TIME_ENTRY_CLIENT_COMMAND_ID_HEADER, TimeEntryClientCommandIdSchema } from "@dayframe/shared";
+import { LIVE_ACTIVITY_START_HEADER, TagNameSchema, TIME_ENTRY_CLIENT_COMMAND_ID_HEADER, TimeEntryClientCommandIdSchema } from "@dayframe/shared";
 import { scheduleLiveActivityNotification } from "@/lib/live-activity-post-response";
 
 const WebStartScopeSchema = z.object({
@@ -52,6 +52,10 @@ export async function POST(request: Request) {
     const eventSource = body.source === "mobile_app" ? "mobile_app" : "manual_app";
     const origin = eventSource === "mobile_app" ? "mobile_timer" : "web_timer";
     const tagNames = optionalTagNames(body.tagNames);
+    // An iPhone in front starts its own Live Activity. The web can't, and neither can an iPhone that was
+    // in the background when its Watch started the block (it says so in the header).
+    const startOnDevices = !["manual", "duplicate", "join"].includes(mode) &&
+      (!request.headers.has("authorization") || request.headers.get(LIVE_ACTIVITY_START_HEADER) === "1");
 
     if (mode === "manual") {
       const now = new Date();
@@ -100,7 +104,7 @@ export async function POST(request: Request) {
       const splitEntryId = optionalUuid(body.splitEntryId, "splitEntryId");
       if (!entryId || !splitEntryId) throw new BadRequestError("entryId and splitEntryId are required.");
       const result = await joinSplitEntries(entryId, { splitEntryId, clientCommandId: requestClientCommandId(request) }, session);
-      scheduleLiveActivityNotification(session);
+      scheduleLiveActivityNotification(session, { startOnDevices });
       // The joined block as it is now, so the timer shows it without waiting for the day to load again.
       return NextResponse.json({ ok: true, ...result, entry: await getTimeEntryById(session, entryId) }, { status: 200 });
     }
@@ -134,7 +138,7 @@ export async function POST(request: Request) {
       } else {
         result = await duplicateFinishedEntry(copyEntryId, command, session);
       }
-      scheduleLiveActivityNotification(session);
+      scheduleLiveActivityNotification(session, { startOnDevices });
       // Both blocks as they are now (on a repeat too): whether the second part runs is read from them.
       const reader = session;
       const entries = (await Promise.all([copyEntryId, result.newEntryId].map((id) => id ? getTimeEntryById(reader, id) : null)))
@@ -145,7 +149,7 @@ export async function POST(request: Request) {
 
     if (mode === "split") {
       await splitActiveEntry(session);
-      scheduleLiveActivityNotification(session);
+      scheduleLiveActivityNotification(session, { startOnDevices });
       return NextResponse.json({ ok: true }, { status: 201 });
     }
 
@@ -194,7 +198,7 @@ export async function POST(request: Request) {
       session,
       ...(watchStart ? [{ watchStart: true }] : startPrecondition !== undefined ? [{ expectedRunningEntryId: startPrecondition }] : [])
     );
-    scheduleLiveActivityNotification(session);
+    scheduleLiveActivityNotification(session, { startOnDevices });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     const response = authErrorResponse(error);

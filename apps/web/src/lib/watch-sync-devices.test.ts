@@ -1,3 +1,4 @@
+import { blockColorsFor } from "@dayframe/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = {
@@ -30,7 +31,8 @@ describe("Watch timer pushes", () => {
       rowCount: 2,
       rows: [
         { token: "a".repeat(64), environment: "production", entryId: "block-1",
-          startedAt: new Date("2026-12-01T09:00:00.000Z"), asOf: "1764579600000" },
+          startedAt: new Date("2026-12-01T09:00:00.000Z"), asOf: "1764579600000",
+          description: " Quarterly plan ", categoryId: "c1", categoryName: "Work", categoryColor: "violet", todaySeconds: 5400 },
         { token: "b".repeat(64), environment: "development", entryId: null, startedAt: null, asOf: "1764579600000" }
       ]
     });
@@ -41,7 +43,9 @@ describe("Watch timer pushes", () => {
       token: "a".repeat(64),
       environment: "production",
       timer: { workspaceId: session.workspaceId, userId: session.userId, entryId: "block-1",
-        startedAt: "2026-12-01T09:00:00.000Z", asOf: 1764579600000 }
+        startedAt: "2026-12-01T09:00:00.000Z", asOf: 1764579600000,
+        display: { title: "Quarterly plan", activityName: "Work", activityFill: blockColorsFor("violet", "dark", "Work").fill,
+          activityText: blockColorsFor("violet", "dark", "Work").text, todaySeconds: 5400 } }
     });
     expect(mocks.prepareTimerSyncPush.mock.calls[1][0].timer).toMatchObject({ entryId: null, startedAt: null });
   });
@@ -66,10 +70,13 @@ describe("Watch timer pushes", () => {
     await expect(notifyWatchSyncDevices(session)).resolves.toEqual({ devices: 1, delivered: 0 });
   });
 
-  it("is a silent push with the timer only: no alert, no title or activity", () => {
-    const body = JSON.parse(timerSyncPushBody({ workspaceId: "w", userId: "u", entryId: "e",
-      startedAt: "2026-12-01T09:00:00.000Z", asOf: 5 }));
+  it("is a silent push with the timer and what the Watch draws around it: no alert, well under 4 KB", () => {
+    const display = { title: "é".repeat(200), activityName: "Work", activityFill: "#7C5CFF", activityText: "#FFFFFF", todaySeconds: 60 };
+    const sent = timerSyncPushBody({ workspaceId: "w", userId: "u", entryId: "e",
+      startedAt: "2026-12-01T09:00:00.000Z", asOf: 5, display });
+    expect(Buffer.byteLength(sent)).toBeLessThan(1024);
+    const body = JSON.parse(sent);
     expect(body).toEqual({ aps: { "content-available": 1 }, kind: "timer-sync", workspaceId: "w", userId: "u",
-      entryId: "e", startedAt: "2026-12-01T09:00:00.000Z", asOf: 5 });
+      entryId: "e", startedAt: "2026-12-01T09:00:00.000Z", asOf: 5, display });
   });
 });

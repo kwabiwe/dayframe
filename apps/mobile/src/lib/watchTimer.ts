@@ -163,6 +163,29 @@ export function useWatchTimer(
   }, [ownerKnown, displayKey]);
 }
 
+/**
+ * Once per signed-in account and process, gives the server this iPhone's push-to-start token. iOS can
+ * issue it after the first load, so each later load tries again until it is registered.
+ */
+export function useLiveActivityStartPush(ownerKey: string | null, loadGeneration: number) {
+  const registeredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "ios" || !ownerKey || registeredFor.current === ownerKey) return;
+    void registerLiveActivityStart().then((result) => {
+      if (result === "registered") registeredFor.current = ownerKey;
+    }, () => undefined);
+  }, [ownerKey, loadGeneration]);
+}
+
+async function registerLiveActivityStart() {
+  const [{ readActiveMobileAccount }, { registerLiveActivityStartDevice }] = await Promise.all([
+    import("./mobileAccount"),
+    import("./watchSyncDevice")
+  ]);
+  const owner = await readActiveMobileAccount();
+  return owner ? registerLiveActivityStartDevice(owner) : "skipped";
+}
+
 /** Registers this iPhone's push token for timer pushes, only when a paired Watch has Dayframe. */
 export async function registerWatchSyncPush() {
   if (!watchBridge?.watchAppInstalled || await watchBridge.watchAppInstalled() !== true) return "skipped";

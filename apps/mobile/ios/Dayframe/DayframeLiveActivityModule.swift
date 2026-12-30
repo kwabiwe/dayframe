@@ -13,6 +13,12 @@ class DayframeLiveActivityModule: NSObject {
     resolve(DayframeLiveActivityController.pushEnvironment())
   }
 
+  /// This iPhone's push-to-start token, or null until iOS has issued one.
+  @objc(startToken:rejecter:)
+  func startToken(_ resolve: RCTPromiseResolveBlock, rejecter: RCTPromiseRejectBlock) {
+    resolve(DayframeLiveActivityStartPush.token ?? NSNull())
+  }
+
   @objc(start:entryId:apiBase:categoryName:categoryColor:startedAt:categoryColorLight:resolver:rejecter:)
   func start(
     title: String,

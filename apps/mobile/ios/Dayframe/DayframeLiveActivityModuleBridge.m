@@ -5,6 +5,8 @@
 
 RCT_EXTERN_METHOD(apnsEnvironment:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(startToken:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+
 RCT_EXTERN_METHOD(start:(NSString *)title
                   entryId:(NSString *)entryId
                   apiBase:(NSString *)apiBase

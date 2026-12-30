@@ -3,7 +3,7 @@ import { calendarArchiveWeek } from "@/lib/calendarOverview";
 import { clearLocaleDateFormats, currentTimeZoneId, formatLocaleDate } from "@/lib/localeDateFormat";
 import { useAppForeground } from "@/lib/appForeground";
 import { KeepTodayAwake, useKeepTodayAwake } from "@/lib/deviceDisplay";
-import { buildWatchDisplay, useWatchTimer, watchStopTime } from "@/lib/watchTimer";
+import { buildWatchDisplay, useLiveActivityStartPush, useWatchTimer, watchStopTime } from "@/lib/watchTimer";
 import { CalendarOverview, CalendarToolbar, type WideCalendarMode } from "@/components/calendar/CalendarOverview";
 import { dashboardPresentationLayout } from "@/lib/dashboardPresentationLayout";
 import { useDashboardClockTicks, useLiveTimeInFront } from "@/lib/dashboardClock";
@@ -2086,9 +2086,12 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       startedAt: current.activeEntry?.startedAt ?? null
     };
   };
+  const signedInKey = authState === "authenticated" && data
+    ? `${data.workspace.id}:${data.user.id}:${noticeSessionGeneration.current}` : null;
+  useLiveActivityStartPush(signedInKey, bootstrapCompletions);
   useWatchTimer(
     authState === "signedOut" || (authState === "authenticated" && !!data),
-    authState === "authenticated" && data ? `${data.workspace.id}:${data.user.id}:${noticeSessionGeneration.current}` : null,
+    signedInKey,
     data?.activeEntry?.id ?? null,
     data?.activeEntry?.startedAt ?? null,
     readCurrentWatchTimer,

@@ -25,6 +25,21 @@ describe("native Live Activity presentation contract", () => {
     expect(shortcuts).toContain("guard catalog.ownedBy(event) else { return }");
   });
 
+  it("adopts a Live Activity the server started without React, and ends one it can't keep", () => {
+    const start = readFileSync(`${mobileRoot}ios/Dayframe/DayframeLiveActivityStartPush.swift`, "utf8");
+    const app = readFileSync(`${mobileRoot}ios/Dayframe/AppDelegate.swift`, "utf8");
+    // Observed at launch: iOS wakes the app in the background with no scene, so no React.
+    expect(app.slice(0, app.indexOf("final class DayframeSceneDelegate"))).toContain("DayframeLiveActivityStartPush.observe()");
+    expect(start).toContain("pushToStartTokenUpdates");
+    expect(start).toContain("activityUpdates");
+    // The server's prefix (`liveActivityStartBody`).
+    expect(start).toContain('idPrefix = "push:"');
+    expect(start.slice(start.indexOf("case .blockEnded:"), start.indexOf("case .failed:"))).toContain("DayframeLiveActivityController.stop");
+    // The Watch relay costs no request: it applies the timer without asking React to refresh.
+    expect(start).toContain("applyServerTimer(");
+    expect(start).not.toContain("handleServerTimerPush(");
+  });
+
   it("keeps uncategorized shortcut starts consistent with app starts", () => {
     const shortcuts = readFileSync(`${mobileRoot}ios/Dayframe/DayframeShortcuts.swift`, "utf8");
 

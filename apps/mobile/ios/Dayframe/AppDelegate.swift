@@ -17,6 +17,7 @@ class AppDelegate: ExpoAppDelegate {
     DayframeDiagnosticsService.shared.start()
     DayframeLocalDatabaseBackup.exclude()
     DayframeWatchPhoneLink.shared.activate()
+    DayframeLiveActivityStartPush.observe()
     application.shortcutItems = DayframeHomeScreenTimerAction.allCases.map(\.shortcutItem)
     let delegate = ReactNativeDelegate()
     let factory = ExpoReactNativeFactory(delegate: delegate)

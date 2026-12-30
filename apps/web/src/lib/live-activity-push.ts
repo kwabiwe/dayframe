@@ -25,7 +25,7 @@ export type LiveActivityControl = {
 type ApnsEvent = "update" | "end";
 type ApnsEnvironment = "development" | "production";
 
-type ActiveTimerRow = {
+export type ActiveTimerRow = {
   id: string;
   description: string | null;
   categoryName: string | null;
@@ -658,6 +658,66 @@ export function prepareForgottenTimerAlert(input: {
   }));
 }
 
+/** One start push: a Live Activity for a block that began away from the iPhone app. */
+export type LiveActivityStartPush = {
+  token: string;
+  environment: ApnsEnvironment;
+  entry: ActiveTimerRow;
+};
+
+const START_EXPIRY_SECONDS = 15 * 60;
+
+/** Returns null without APNs configuration, so a caller claims nothing it can't send. */
+export function prepareLiveActivityStart() {
+  const { config } = apnsConfiguration();
+  if (!config) return null;
+  const authorization = apnsAuthorization(config);
+  return async (input: LiveActivityStartPush) => {
+    const host = input.environment === "development" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+    const response = await sendApnsRequest(host, input.token, {
+      authorization,
+      "apns-push-type": "liveactivity",
+      "apns-priority": "10",
+      "apns-topic": `${config.bundleId}.push-type.liveactivity`,
+      "apns-expiration": String(Math.floor(Date.now() / 1000) + START_EXPIRY_SECONDS),
+      "content-type": "application/json"
+    }, liveActivityStartBody(input.entry));
+    const reason = safeApnsReason(parseApnsBody(response.body).reason, response.status);
+    return {
+      ok: response.ok,
+      status: response.status,
+      reason: response.ok ? null : reason,
+      invalidToken: !response.ok && classifyApnsFailure(response.status, reason) === "invalid_token"
+    };
+  };
+}
+
+/**
+ * Apple requires an alert on a start push; without a sound it stays quiet. `id` carries the server time,
+ * which tells the iPhone this Activity came from a push and how fresh its timer is. Stop stays hidden
+ * until the iPhone has registered the new Activity's own token.
+ */
+export function liveActivityStartBody(entry: ActiveTimerRow, now = Date.now()) {
+  const state = { ...contentState(entry, true), canStop: false };
+  const staging = process.env.VERCEL_ENV === "preview" ||
+    process.env.NEXT_PUBLIC_DAYFRAME_DEPLOYMENT_ENV === "staging";
+  return JSON.stringify({
+    aps: {
+      timestamp: Math.floor(now / 1000),
+      event: "start",
+      "content-state": { ...state, title: state.title.slice(0, 80) },
+      "attributes-type": "DayframeTimerAttributes",
+      attributes: {
+        id: `push:${now}:${crypto.randomUUID()}`,
+        entryId: entry.id,
+        apiBase: staging ? "https://dayframe-staging.vercel.app" : "https://dayframe-web.vercel.app"
+      },
+      "input-push-token": 1,
+      alert: { title: "Block started", body: state.title.slice(0, 80) }
+    }
+  });
+}
+
 export type TimerSyncPush = {
   workspaceId: string;
   userId: string;
@@ -665,6 +725,17 @@ export type TimerSyncPush = {
   startedAt: string | null;
   /** Server time (ms) the timer was read, so the iPhone can drop a push that arrives after a newer one. */
   asOf: number;
+  /** What the Watch draws around the timer, so the iPhone can relay it without loading the day. */
+  display: TimerSyncDisplay;
+};
+
+export type TimerSyncDisplay = {
+  title: string | null;
+  activityName: string | null;
+  activityFill: string | null;
+  activityText: string | null;
+  /** Covered time today in the iPhone's time zone, or null when that zone isn't known. */
+  todaySeconds: number | null;
 };
 
 /**
@@ -706,7 +777,8 @@ export function timerSyncPushBody(timer: TimerSyncPush) {
     userId: timer.userId,
     entryId: timer.entryId,
     startedAt: timer.startedAt,
-    asOf: timer.asOf
+    asOf: timer.asOf,
+    display: timer.display
   });
 }
 

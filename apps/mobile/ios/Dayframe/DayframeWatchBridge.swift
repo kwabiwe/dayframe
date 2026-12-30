@@ -172,15 +172,59 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     guard (entryId == nil) == (startedAt == nil) else { return false }
     serverAsOf = asOf
     let changed = entryId != snapshot["entryId"] as? String || startedAt != snapshot["startedAt"] as? String
+    let pushedDisplay = serverDisplay(payload, entryId: entryId, at: Date(timeIntervalSince1970: asOf / 1000))
     if changed {
       // React (suspended in the background) still holds the old timer, so it can't carry out a
       // Watch command against this one. Commands wait until React has refreshed and published again.
       reactConfirmed = false
+      // First, so the Watch gets the timer, its activity and today's total in one transfer.
+      if var pushedDisplay {
+        pushedDisplay["measuredAt"] = asOf / 1000
+        display = pushedDisplay
+      }
       setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
+    } else if let pushedDisplay, (payload["display"] as? [String: Any])?["todaySeconds"] is NSNumber {
+      // Only a push with a total: a Live Activity's relay knows less than what React may have sent.
+      setDisplay(pushedDisplay)
+      save()
     } else {
       save()
     }
     return changed
+  }
+
+  /// The Watch's display after a server push: the pushed name, colours and total over the goal and strip
+  /// last sent. Time gained since then goes to the activity that was running, until React sends the real
+  /// strip. Nil for a push without a display (an older server).
+  private func serverDisplay(_ payload: [AnyHashable: Any], entryId: String?, at: Date) -> [String: Any]? {
+    guard let pushed = (payload["display"] as? [String: Any]).map(Self.propertyListSafe) else { return nil }
+    let measuredAt = (display?["measuredAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+    let sameDay = measuredAt.map { Calendar.current.isDate($0, inSameDayAs: at) } ?? false
+    let wasRunning = snapshot["entryId"] != nil
+    var segments = sameDay ? display?["segments"] as? [[String: Any]] ?? [] : []
+    let before = sameDay ? (display?["todaySeconds"] as? NSNumber)?.intValue ?? 0 : 0
+    let since = sameDay ? measuredAt ?? at : Calendar.current.startOfDay(for: at)
+    let counted = before + (wasRunning && display != nil ? max(0, Int(at.timeIntervalSince(since))) : 0)
+    let total = ((pushed["todaySeconds"] as? NSNumber)?.intValue ?? counted) / 60 * 60
+
+    let shown = segments.reduce(0) { $0 + (($1["seconds"] as? NSNumber)?.intValue ?? 0) }
+    if wasRunning, total - shown >= 60 {
+      let fill = display?["activityFill"] as? String ?? "#9AA2B4"
+      let index = segments.firstIndex { $0["fill"] as? String == fill } ?? (segments.count >= 4 ? segments.count - 1 : nil)
+      if let index {
+        segments[index]["seconds"] = ((segments[index]["seconds"] as? NSNumber)?.intValue ?? 0) + total - shown
+      } else {
+        segments.append(["fill": fill, "seconds": total - shown])
+      }
+    }
+
+    var next: [String: Any] = ["todaySeconds": total, "segments": segments]
+    next["goalSeconds"] = display?["goalSeconds"]
+    if let entryId {
+      next["entryId"] = entryId
+      for key in ["title", "activityName", "activityFill", "activityText"] { next[key] = pushed[key] }
+    }
+    return next
   }
 
   func setSnapshot(ownerKey: String?, entryId: String?, startedAt: String?) {

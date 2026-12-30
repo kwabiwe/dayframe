@@ -15,6 +15,7 @@ import {
   type TimelineItemEvidenceDto,
   REVIEW_COUNT_CARDS,
   REVIEW_COUNT_REQUEST_HEADER,
+  LIVE_ACTIVITY_START_HEADER,
   TIME_ENTRY_CACHE_RECEIPT_HEADER,
   TIME_ENTRY_CLIENT_COMMAND_ID_HEADER,
   type ActivityEventInput,
@@ -1812,7 +1813,9 @@ async function syncQueueItems(
             // The reply's Review count counts cards, an outing once (PR 12c).
             [REVIEW_COUNT_REQUEST_HEADER]: REVIEW_COUNT_CARDS,
             ...(watchStart ? { [TIME_ENTRY_CLIENT_COMMAND_ID_HEADER]: item.localId } : {}),
-            ...(item.type === "timer_start" || item.type === "timer_stop" ? { [TIME_ENTRY_CACHE_RECEIPT_HEADER]: "1" } : {})
+            ...(item.type === "timer_start" || item.type === "timer_stop" ? { [TIME_ENTRY_CACHE_RECEIPT_HEADER]: "1" } : {}),
+            // iOS lets only an app in front start a Live Activity; otherwise the server starts it by push.
+            ...(watchStart && AppState.currentState !== "active" ? { [LIVE_ACTIVITY_START_HEADER]: "1" } : {})
           },
           body: JSON.stringify(watchStart ? {
             mode: "watch-start",

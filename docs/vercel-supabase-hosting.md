@@ -191,6 +191,11 @@ the server that sends Watch timer pushes. It adds one private, owner-scoped tabl
 of iPhone push tokens bound to app sessions and backfills nothing. The pushes use
 the same `APNS_*` variables as Live Activities and reminders.
 
+Apply `supabase/migrations/202612300001_live_activity_start_devices.sql` before
+deploying the server that starts Live Activities by push. It adds one private,
+owner-scoped token table and a nullable time zone on `watch_sync_devices`, and
+backfills nothing. The earlier server ignores both, so it is safe to apply first.
+
 Production runs the reminder through Supabase Cron. Apply
 `202612030001_forgotten_timer_cron.sql` before deploying the
 dispatcher that reads the private due-reminder view. The migration installs

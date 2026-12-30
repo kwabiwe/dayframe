@@ -18,6 +18,7 @@
 		DFA7110001BC49B8811A0001 /* DayframeShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA7110001BC49B8811A0002 /* DayframeShortcuts.swift */; };
 		DFA7120001BC49B8811A0001 /* DayframeLiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA7120001BC49B8811A0011 /* DayframeLiveActivityAttributes.swift */; };
 		DFA7120001BC49B8811A0002 /* DayframeLiveActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA7120001BC49B8811A0012 /* DayframeLiveActivityController.swift */; };
+		DFA7120001BC49B8811A00F1 /* DayframeLiveActivityStartPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA7120001BC49B8811A00F2 /* DayframeLiveActivityStartPush.swift */; };
 		DFA7120001BC49B8811A0003 /* DayframeLiveActivityModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA7120001BC49B8811A0013 /* DayframeLiveActivityModule.swift */; };
 		DFA7120001BC49B8811A0004 /* DayframeLiveActivityModuleBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = DFA7120001BC49B8811A0014 /* DayframeLiveActivityModuleBridge.m */; };
 		DFA7120001BC49B8811A0005 /* DayframeLiveActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA7120001BC49B8811A0011 /* DayframeLiveActivityAttributes.swift */; };
@@ -140,6 +141,7 @@
 		DFA7110001BC49B8811A0002 /* DayframeShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DayframeShortcuts.swift; path = Dayframe/DayframeShortcuts.swift; sourceTree = "<group>"; };
 		DFA7120001BC49B8811A0011 /* DayframeLiveActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DayframeLiveActivityAttributes.swift; path = Dayframe/DayframeLiveActivityAttributes.swift; sourceTree = "<group>"; };
 		DFA7120001BC49B8811A0012 /* DayframeLiveActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DayframeLiveActivityController.swift; path = Dayframe/DayframeLiveActivityController.swift; sourceTree = "<group>"; };
+		DFA7120001BC49B8811A00F2 /* DayframeLiveActivityStartPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DayframeLiveActivityStartPush.swift; path = Dayframe/DayframeLiveActivityStartPush.swift; sourceTree = "<group>"; };
 		DFA7120001BC49B8811A0013 /* DayframeLiveActivityModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DayframeLiveActivityModule.swift; path = Dayframe/DayframeLiveActivityModule.swift; sourceTree = "<group>"; };
 		DFA7120001BC49B8811A0014 /* DayframeLiveActivityModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = DayframeLiveActivityModuleBridge.m; path = Dayframe/DayframeLiveActivityModuleBridge.m; sourceTree = "<group>"; };
 		DFA7120001BC49B8811A0015 /* DayframeLiveActivityBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayframeLiveActivityBundle.swift; sourceTree = "<group>"; };
@@ -235,6 +237,7 @@
 				DFA7120001BC49B8811A0011 /* DayframeLiveActivityAttributes.swift */,
 				DFA7120001BC49B8811A0012 /* DayframeLiveActivityController.swift */,
 				DFA7120001BC49B8811A0013 /* DayframeLiveActivityModule.swift */,
+				DFA7120001BC49B8811A00F2 /* DayframeLiveActivityStartPush.swift */,
 				DFA7120001BC49B8811A0014 /* DayframeLiveActivityModuleBridge.m */,
 				DFB0200001BC49B8811A0011 /* DayframeDiagnosticsCore.swift */,
 				DFB0200001BC49B8811A0012 /* DayframeDiagnostics.swift */,
@@ -703,6 +706,7 @@
 				DFA7120001BC49B8811A0001 /* DayframeLiveActivityAttributes.swift in Sources */,
 				DFA7120001BC49B8811A0002 /* DayframeLiveActivityController.swift in Sources */,
 				DFA7120001BC49B8811A0003 /* DayframeLiveActivityModule.swift in Sources */,
+				DFA7120001BC49B8811A00F1 /* DayframeLiveActivityStartPush.swift in Sources */,
 				DFA7120001BC49B8811A0004 /* DayframeLiveActivityModuleBridge.m in Sources */,
 				DFB0200001BC49B8811A0001 /* DayframeDiagnosticsCore.swift in Sources */,
 				DFB0200001BC49B8811A0002 /* DayframeDiagnostics.swift in Sources */,
