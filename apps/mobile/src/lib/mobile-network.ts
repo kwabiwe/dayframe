@@ -79,6 +79,8 @@ export async function mobileFetch(
   try {
     response = await fetch(input, { ...init, credentials: "omit" });
   } catch (error) {
+    // Whatever words the platform used: the request never got an answer. A cancelled one says nothing.
+    if (error instanceof Error && error.name !== "AbortError" && !init.signal?.aborted) unansweredRequests.add(error);
     if (isMobileTransportFailure(error)) {
       reportHttpTransportFailure({ requestGeneration });
     }
@@ -94,6 +96,9 @@ export async function mobileFetch(
   return response;
 }
 
+/** Errors `fetch` itself rejected with. Expo's are plain Errors worded by iOS, in the phone's language. */
+const unansweredRequests = new WeakSet<Error>();
+
 export function isMobileTransportFailure(error: unknown) {
   if (
     !(error instanceof Error) ||
@@ -103,8 +108,9 @@ export function isMobileTransportFailure(error: unknown) {
   ) {
     return false;
   }
-  if (error instanceof TypeError) return true;
-  return /network connection was lost|network request failed|failed to fetch|networkerror|internet connection/i
+  if (error instanceof TypeError || unansweredRequests.has(error)) return true;
+  // Expo words every fetch failure, a reply cut off half-way included, "fetch failed: …".
+  return /^fetch failed:|network connection was lost|network request failed|failed to fetch|networkerror|internet connection/i
     .test(error.message);
 }
 

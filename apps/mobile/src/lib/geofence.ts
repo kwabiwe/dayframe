@@ -194,6 +194,8 @@ type SavedPlaceVisitDraft = {
   confirmedInside: boolean;
   tripOnly?: boolean;
   arrivingTrip?: SavedPlaceTrip;
+  /** Why this visit is asked, never logged by itself. */
+  uncertain?: "competing_place" | "exit_not_observed";
 };
 type SavedPlaceVisitJournal = {
   open: Record<string, SavedPlaceVisitDraft>;
@@ -279,6 +281,8 @@ TaskManager.defineTask(DAYFRAME_GEOFENCE_TASK, async ({ data, error }) => {
   const payload = data as {
     eventType: Location.GeofencingEventType;
     region: DayframeRegion;
+    /** Where iOS says the phone is as monitoring starts again: not a crossing it saw. */
+    initialState?: boolean;
   };
   const transition =
     payload.eventType === Location.GeofencingEventType.Enter
@@ -303,7 +307,7 @@ TaskManager.defineTask(DAYFRAME_GEOFENCE_TASK, async ({ data, error }) => {
       const current = await captureLocationOwnership();
       if (!isLocationCaptureSnapshotCurrent(capture) || !isLocationCaptureSnapshotCurrent(current) ||
         !current.context?.savedPlaceVisitsOnly || current.binding?.id !== capture.binding?.id) return;
-      await recordSavedPlaceBoundary(transition, payload.region, current);
+      await recordSavedPlaceBoundary(transition, payload.region, current, payload.initialState !== true);
     }).catch(error => recordV2LocationFailure(error, capture));
     return;
   }
@@ -1339,7 +1343,8 @@ export async function recordLocationLearningSample(
 async function recordSavedPlaceBoundary(
   transition: GeofenceTransition,
   region: DayframeRegion,
-  capture: LocationCaptureSnapshot
+  capture: LocationCaptureSnapshot,
+  crossingObserved = true
 ) {
   const placeId = region.identifier?.split(":").at(-1);
   if (!placeId || region.identifier !== `${capture.binding!.id}:${placeId}`) return;
@@ -1350,6 +1355,7 @@ async function recordSavedPlaceBoundary(
 
   const journal = await readSavedPlaceVisitJournal(capture);
   if (!isLocationCaptureSnapshotCurrent(capture)) return;
+  dropUnwatchedDrafts(journal, capture);
   const now = new Date();
   const active = journal.open[placeId];
   if (transition === "enter") {
@@ -1373,12 +1379,21 @@ async function recordSavedPlaceBoundary(
     delete journal.open[placeId];
     if (savedPlaceVisitDwellMet(active, now.getTime())) {
       const { arrivingTrip, ...visit } = active;
+      if (!crossingObserved) visit.uncertain = "exit_not_observed";
+      // Two places at once for longer than a boundary wobble: the phone can't tell which, so both are asked.
+      for (const other of Object.values(journal.open)) {
+        const together = now.getTime() - Math.max(Date.parse(other.enteredAt), Date.parse(visit.enteredAt));
+        if (visit.tripOnly || other.tripOnly || together < CONFIRMED_SAVED_VISIT_MINIMUM_MS) continue;
+        visit.uncertain ??= "competing_place";
+        other.uncertain ??= "competing_place";
+      }
       if (visitsEnabled && !visit.tripOnly) {
         journal.pending[visitLocalId({ placeId, enteredAt: visit.enteredAt })] = { ...visit, placeId, exitedAt: now.toISOString() };
       }
       if (context.logTripsAutomatically) {
         if (arrivingTrip) rememberTripArrival(journal, arrivingTrip);
-        if (!Object.keys(journal.open).length) {
+        // A trip needs the minute the phone left, which nobody saw here.
+        if (crossingObserved && !Object.keys(journal.open).length) {
           journal.departure = { bindingId: active.bindingId, fromPlaceId: placeId, startedAt: now.toISOString() };
         }
       }
@@ -1386,6 +1401,18 @@ async function recordSavedPlaceBoundary(
   }
   await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
   if (transition === "exit") await drainSavedPlaceVisits(capture, journal);
+}
+
+/** A place archived, no longer watched or from an earlier sign-in never gets its exit: its draft must not hold up later trips. */
+function dropUnwatchedDrafts(journal: SavedPlaceVisitJournal, capture: LocationCaptureSnapshot) {
+  const watched = (placeId: string) => {
+    const place = capture.context!.savedPlaces.find(saved => saved.id === placeId);
+    return Boolean(place && monitorSavedPlace(place, capture.context!));
+  };
+  for (const [placeId, visit] of Object.entries(journal.open)) {
+    if (visit.bindingId !== capture.binding!.id || !watched(placeId)) delete journal.open[placeId];
+  }
+  if (journal.departure && !watched(journal.departure.fromPlaceId)) delete journal.departure;
 }
 
 async function readSavedPlaceVisitJournal(capture: LocationCaptureSnapshot) {
@@ -1426,7 +1453,8 @@ async function drainSavedPlaceVisits(capture: LocationCaptureSnapshot, drafts?: 
           startedAt: visit.enteredAt,
           stoppedAt: visit.exitedAt,
           radiusMeters: visit.radiusMeters,
-          confirmedInside: visit.confirmedInside
+          confirmedInside: visit.confirmedInside,
+          ...(visit.uncertain && { uncertain: visit.uncertain })
         }
       });
     } catch {

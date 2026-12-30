@@ -35,7 +35,8 @@ import {
   syncLocationEvidence,
   type LocationCaptureBinding,
   type LocationCaptureSnapshot,
-  type LocationSyncOptions
+  type LocationSyncOptions,
+  deleteRetainedLocationEvidence
 } from "./store";
 import { captureMotionActivitySafelyUnsafe } from "./motionActivity";
 import { armLocationAdmissionGuard } from "./admissionGuard";
@@ -367,6 +368,16 @@ export async function stopNativeLocationIntelligence() {
   const native = await import("../../../modules/dayframe-location-visits");
   return native.stopMonitoring();
 }
+/** Clear history: the readings waiting in the native journal go with the ones already stored. */
+export function deleteLocationHistoryFor(owner: MobileAccountOwner) {
+  return withLocationCaptureLifecycle(async () => {
+    const active = await readActiveMobileAccount();
+    // Another account's readings now: signing out already cleared the native journal.
+    if (mobileAccountOwnersEqual(active, owner)) await clearNativeLocationSignals();
+    return deleteRetainedLocationEvidence(owner);
+  });
+}
+
 export async function clearNativeLocationSignals() {
   const native = await import("../../../modules/dayframe-location-visits");
   return native.clearAllSignals();

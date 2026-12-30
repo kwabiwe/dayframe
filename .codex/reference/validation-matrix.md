@@ -647,7 +647,7 @@ Physical iPhone (signed staging build, then TestFlight), record `PASS`, `FAIL` o
 
 ## App Group file locks (0xDEAD10CC)
 
-Automated: `sharedContainerLock.contract.test.ts`, `shortcuts.test.ts`, `bash scripts/validate-ios-shared-storage.sh` (compiles and runs `DayframeSharedFileLock` on macOS: the assertion wraps the lock, no assertion means no lock, a held lock is waited on for a bounded time), and a clean native iOS build. The Simulator cannot prove suspension behaviour.
+Automated: `sharedContainerLock.contract.test.ts`, `shortcuts.test.ts`, `bash scripts/validate-ios-shared-storage.sh` (compiles and runs `DayframeSharedFileLock` on macOS: the assertion wraps the lock, no assertion means no lock, a held lock is waited on for a bounded time, and work that lost the lock can't write), and a clean native iOS build. The Simulator cannot prove suspension behaviour.
 
 Physical iPhone (signed staging build, then TestFlight), record `PASS`, `FAIL` or `NOT RUN`:
 

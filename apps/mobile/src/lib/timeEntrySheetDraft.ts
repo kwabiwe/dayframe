@@ -29,6 +29,19 @@ export function timeEntrySheetDraftHasChanges({
     ));
 }
 
+/** Only the details the person changed in the sheet: the rest may have newer values from elsewhere. */
+export function changedTimeEntryDetails<Values extends { categoryId: string | null; description: string | null; tagNames: string[] }>(
+  baseline: TimeEntrySheetDraftSnapshot | null,
+  values: Values
+): Partial<Pick<Values, "categoryId" | "description" | "tagNames">> {
+  if (!baseline) return values;
+  return {
+    ...(values.categoryId !== baseline.categoryId && { categoryId: values.categoryId }),
+    ...(values.description !== (baseline.description.trim() || null) && { description: values.description }),
+    ...(normalizedTagSignature(values.tagNames) !== normalizedTagSignature(baseline.tagNames) && { tagNames: values.tagNames })
+  };
+}
+
 export type TimeEntrySheetLayoutDensity = "regular" | "compact" | "condensed";
 
 export function timeEntrySheetLayoutDensity({

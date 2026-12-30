@@ -203,6 +203,7 @@ export function stopHealthBackgroundDeliveryWhileSignedOut(native?: HealthBackgr
     const target = native ?? (await loadHealthBackgroundSwitch());
     const session = await readSession();
     if (session?.status !== "signed_out") return false;
+    await import("./health").then(({ forgetUnownedHealthAutoLogMappings }) => forgetUnownedHealthAutoLogMappings()).catch(() => undefined);
     await target.setEnabled(false);
     return true;
   });

@@ -295,6 +295,11 @@ export async function commitHealthCapturePage(input: {
       const samplesById = new Map(
         journalSamples.map((sample) => [sample.id, sample]),
       );
+      const deletedIds = new Set((await transaction.getAllAsync<{ sample_id: string }>(
+        "select sample_id from health_samples where owner_key=? and kind=? and deleted=1",
+        key,
+        input.contract.kind,
+      )).map((row) => row.sample_id));
       const drafts = input.derive(journalSamples);
       for (const draft of drafts) {
         const members = [...new Set(draft.sampleIds)].sort();
@@ -307,6 +312,14 @@ export async function commitHealthCapturePage(input: {
               ),
           )
           .sort((a, b) => a.episode_id.localeCompare(b.episode_id));
+        // Retention lets samples go one by one. What is left of an episode is not a shorter episode:
+        // it is revised only from all of its samples, which a repair reads again.
+        const expiredMember = matches.some((episode) =>
+          (JSON.parse(episode.sample_ids_json) as string[]).some(
+            (id) => !samplesById.has(id) && !deletedIds.has(id),
+          ),
+        );
+        if (expiredMember) continue;
         const episodeId =
           matches[0]?.episode_id ??
           (await healthFingerprint([

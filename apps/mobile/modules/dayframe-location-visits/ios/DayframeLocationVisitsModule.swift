@@ -27,7 +27,7 @@ public final class DayframeLocationVisitsModule: Module {
     }
 
     AsyncFunction("clearAllSignals") { () -> Int in
-      DayframeLocationSignalStore.shared.removeAll()
+      try DayframeLocationSignalStore.shared.removeAll()
     }
   }
 

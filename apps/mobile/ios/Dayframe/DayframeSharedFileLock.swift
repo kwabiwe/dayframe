@@ -9,8 +9,9 @@ import Foundation
 /// before the lock and ends only after it is released, waits a bounded time for another process's
 /// lock, and refuses to run at all when the system grants no assertion. When the system expires the
 /// assertion, a wait stops without taking the lock, and a held lock is released by the expiry itself
-/// before the assertion ends; work still running then finishes unlocked (its writes are atomic file
-/// replacements). Callers do only file I/O while locked; reads of atomically written files take no lock.
+/// before the assertion ends. A write goes through the body's `commit`, which runs it only while the lock
+/// is still held and makes an expiry wait for it, so work that lost the lock never replaces a file with
+/// what it read before another process's change. Callers do only file I/O while locked; reads of atomically written files take no lock.
 enum DayframeSharedFileLock {
   /// Begins a finite assertion that keeps the process from being suspended, or returns nil when the
   /// system grants none. The app installs a UIKit background task at launch; an app extension keeps the
@@ -29,7 +30,7 @@ enum DayframeSharedFileLock {
     at lockURL: URL,
     name: String,
     timeout: TimeInterval = 2,
-    _ body: () -> T
+    _ body: (_ commit: (() -> Bool) -> Bool) -> T
   ) -> T? {
     let beginAssertion = providerLock.withLock { provider }
     guard let assertion = beginAssertion(name) else {
@@ -51,7 +52,7 @@ enum DayframeSharedFileLock {
       flock(descriptor, LOCK_UN)
       assertion.unlocked()
     }
-    return body()
+    return body(assertion.commit)
   }
 
   private static func acquire(
@@ -167,6 +168,15 @@ final class DayframeSharedFileLockAssertion: @unchecked Sendable {
       }
       let failure = errno
       return failure == EWOULDBLOCK || failure == EINTR ? .busy : .failed
+    }
+  }
+
+  /// Runs one short file replacement while the lock is certainly held; false, without running it, once
+  /// the system has taken the assertion back.
+  func commit(_ write: () -> Bool) -> Bool {
+    lock.withLock {
+      guard !expired && !ended && lockedDescriptor != nil else { return false }
+      return write()
     }
   }
 

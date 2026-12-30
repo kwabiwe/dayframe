@@ -127,6 +127,7 @@ import {
   type TimeEntryDialInterval
 } from "@/lib/timeEntryDurationDial";
 import {
+  changedTimeEntryDetails,
   selectionAfterDescriptionChange,
   timeEntrySheetLayoutDensity,
   timeEntrySheetDraftHasChanges,
@@ -1931,11 +1932,12 @@ export function ActiveTimerEditSheet({
       return;
     }
 
-    const patch: TimeEntryUpdatePatch = {
+    const details = {
       categoryId: selectedCategoryId,
       description: description.trim() || null,
       tagNames: appliedTagNames
     };
+    const patch: TimeEntryUpdatePatch = isAddMode ? details : changedTimeEntryDetails(draftBaseline, details);
 
     // A completed-block detail edit must not send an old time from its open snapshot.
     const changedStart = parsed.date.getTime() !== Date.parse(entry.startedAt);
@@ -1971,7 +1973,7 @@ export function ActiveTimerEditSheet({
         showCompletedCopyError("This block changed. Open the running block again to split it.");
         return false;
       }
-      if ((!runningSplit || draftHasUnsavedChanges) && !await onSave(targetId, patch)) return false;
+      if (Object.keys(patch).length > 0 && !await onSave(targetId, patch)) return false;
       if (!runningSplit) return true;
       if (presentationRef.current.id !== presentation.id) return false;
       const accepted = await onSplit?.(targetId, runningSplit.atMs);
@@ -1983,7 +1985,7 @@ export function ActiveTimerEditSheet({
     const accepted = finishMutation(token, ok ? "succeeded" : "failed");
     if (accepted && ok) {
       requestCoordinatedDismiss({ bypassDiscardConfirmation: true });
-      afterSave?.(patch);
+      afterSave?.({ ...patch, ...details });
     }
   }
 

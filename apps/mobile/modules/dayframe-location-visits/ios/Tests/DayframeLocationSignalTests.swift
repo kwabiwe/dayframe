@@ -70,6 +70,19 @@ final class DayframeLocationSignalTests: XCTestCase {
     XCTAssertTrue(store.read(limit: 100).isEmpty)
   }
 
+  func testRemovalReportsWhatIsStillOnDisk() throws {
+    let store = DayframeLocationSignalStore(fileURL: signalFile)
+    store.append(signal(id: "kept"))
+    let folder = signalFile.deletingLastPathComponent().path
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+    XCTAssertEqual(store.remove(ids: ["kept"]), 0)
+    XCTAssertThrowsError(try store.removeAll())
+    XCTAssertEqual(store.read(limit: 100).map(\.id), ["kept"])
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+    XCTAssertEqual(try store.removeAll(), 1)
+    XCTAssertTrue(store.read(limit: 100).isEmpty)
+  }
+
   func testAtomicQueueWritesSurviveConcurrentCallbacks() {
     let store = DayframeLocationSignalStore(fileURL: signalFile)
     let group = DispatchGroup()

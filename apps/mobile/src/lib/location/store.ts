@@ -1811,28 +1811,30 @@ export function recordLocationCaptureCleanupFailure() {
   });
 }
 
-export async function deleteRetainedLocationEvidence() {
-  return serialiseLocationMutation(deleteRetainedLocationEvidenceUnsafe);
+/** Clears the readings of the account that asked, whoever is signed in by the time this runs. */
+export async function deleteRetainedLocationEvidence(owner: MobileAccountOwner) {
+  return serialiseLocationMutation(() => deleteRetainedLocationEvidenceUnsafe(accountKey(owner)));
 }
 
-async function deleteRetainedLocationEvidenceUnsafe() {
-  const current = await currentContext();
-  if (!current) return { deletedCount: 0 };
+async function deleteRetainedLocationEvidenceUnsafe(key: string) {
   const db = await database();
   let deletedCount = 0;
   await db.withExclusiveTransactionAsync(async (transaction) => {
     const result = await transaction.runAsync(
       "delete from location_evidence_journal where account_key = ?",
-      current.key
+      key
     );
     deletedCount = result.changes;
-    await transaction.runAsync("delete from location_upload_outbox where account_key = ?", current.key);
-    await transaction.runAsync("delete from location_engine_state where account_key = ?", current.key);
+    await transaction.runAsync("delete from location_upload_outbox where account_key = ?", key);
+    await transaction.runAsync("delete from location_engine_state where account_key = ?", key);
     // iOS keeps a week of Motion & Fitness history: never read the deleted part back.
     const binding = await readCaptureBinding(transaction);
-    if (binding?.accountKey === current.key) {
-      await setMetadata(`${MOTION_CAPTURE_PREFIX}${current.key}`, JSON.stringify({
-        version: 1, bindingId: binding.id, floorMs: Date.now(), cursor: EMPTY_MOTION_CAPTURE_CURSOR
+    if (binding?.accountKey === key) {
+      // Readings iOS or the native journal still holds from before now are refused when they arrive.
+      const clearedAt = new Date();
+      await setMetadata(CAPTURE_BINDING_KEY, JSON.stringify({ ...binding, boundAt: clearedAt.toISOString() }), transaction);
+      await setMetadata(`${MOTION_CAPTURE_PREFIX}${key}`, JSON.stringify({
+        version: 1, bindingId: binding.id, floorMs: clearedAt.getTime(), cursor: EMPTY_MOTION_CAPTURE_CURSOR
       } satisfies MotionCaptureState), transaction);
     }
   });

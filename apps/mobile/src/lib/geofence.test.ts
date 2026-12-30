@@ -189,6 +189,61 @@ describe("mobile geofence visit candidates", () => {
     asyncStore.set("dayframe.location.learning.enabled.v1:account:https%3A%2F%2Fdayframe.test:workspace-geofence:user-geofence", "true");
   });
 
+  describe("visits the phone can't be sure of", () => {
+    const at = (time: string) => vi.setSystemTime(new Date(`2026-12-03T09:${time}:00Z`));
+    const boundary = (eventType: number, source: typeof region, initialState = false) => registeredGeofenceTask!({
+      data: { eventType, region: { ...source, identifier: `capture-test:${source.identifier}` }, initialState },
+      error: null,
+      executionInfo: { eventId: "synthetic-geofence", taskName: "saved-place-test" }
+    });
+    const optedIn = (value: typeof place | typeof homePlace) => ({ ...value, loggingEnabled: true, visitCaptureOptIn: true });
+    const visits = async () => (await readQueue()).map(({ placeId, rawPayload }) => [placeId, rawPayload?.uncertain]);
+    beforeEach(() => {
+      vi.useFakeTimers();
+      captureState.savedPlaceVisitsOnly = true;
+      captureState.savedPlaces = [optedIn(place), optedIn(homePlace)];
+    });
+    afterEach(() => {
+      captureState.savedPlaceVisitsOnly = false;
+      captureState.logTripsAutomatically = false;
+      captureState.savedPlaces = null;
+      vi.useRealTimers();
+    });
+
+    it("asks about both of two places it was inside at once", async () => {
+      at("00"); await boundary(1, region);
+      at("05"); await boundary(1, homeRegion);
+      at("20"); await boundary(2, region);
+      at("30"); await boundary(2, homeRegion);
+      expect(await visits()).toEqual([[place.id, "competing_place"], [homePlace.id, "competing_place"]]);
+    });
+
+    it("keeps logging both when their circles only touched for a moment", async () => {
+      at("00"); await boundary(1, region);
+      at("20"); await boundary(1, homeRegion);
+      at("21"); await boundary(2, region);
+      at("40"); await boundary(2, homeRegion);
+      expect(await visits()).toEqual([[place.id, undefined], [homePlace.id, undefined]]);
+    });
+
+    it("asks when the exit was only found on opening the app, and starts no trip from it", async () => {
+      captureState.logTripsAutomatically = true;
+      at("00"); await boundary(1, region);
+      at("40"); await boundary(2, region, true);
+      at("50"); await boundary(1, homeRegion);
+      const queued = await readQueue();
+      expect(queued.map(({ placeId, rawPayload }) => [placeId, rawPayload?.uncertain])).toEqual([[place.id, "exit_not_observed"]]);
+    });
+
+    it("drops the draft of a place no longer watched, so it is never the other place", async () => {
+      at("00"); await boundary(1, region);
+      captureState.savedPlaces = [optedIn(homePlace)];
+      at("05"); await boundary(1, homeRegion);
+      at("30"); await boundary(2, homeRegion);
+      expect(await visits()).toEqual([[homePlace.id, undefined]]);
+    });
+  });
+
   it("queues one compact opt-in visit without starting continuous location or a trip", async () => {
     expect(registeredGeofenceTask).toBeDefined();
     captureState.savedPlaceVisitsOnly = true;

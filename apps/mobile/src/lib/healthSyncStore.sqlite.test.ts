@@ -148,6 +148,15 @@ async function page(
 }
 
 describe("Health journal real SQLite boundaries", () => {
+  it("never shortens an episode because retention let its older samples go", async () => {
+    const early = sample("early"), late = sample("late", 3_600_000);
+    await page([early, late]);
+    expect(count("health_deliveries")).toBe(1);
+    db.prepare("delete from health_samples where sample_id='early'").run();
+    await page([sample("later", 5_400_000)]);
+    expect(count("health_deliveries")).toBe(1);
+  });
+
   it("reconstructs a complete revision across deltas while preserving the original payload and ID", async () => {
     const early = sample("early"),
       late = sample("late", 3_600_000);

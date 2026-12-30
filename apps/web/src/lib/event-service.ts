@@ -4700,6 +4700,8 @@ async function resolveSavedPlaceVisit(
     };
   }
   if (!place.autoLog) return candidate;
+  // The iPhone saw two places at once, or never saw this one's exit: asked, never logged by itself.
+  if (event.rawPayload.uncertain) return candidate;
   if (!matchedSpecificRegion || durationMs > 18 * 60 * 60_000) {
     return {
       ...candidate,

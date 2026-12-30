@@ -32,12 +32,20 @@ DayframeSharedFileLock.install { name in
 }
 
 // The assertion begins before the lock and ends after its release; the body runs once, locked.
-let value = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { () -> Int in
+let value = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { _ -> Int in
   log.append("body locked=\(isLockedElsewhere())")
   return 7
 }
 check(value == 7, "body result is returned")
 check(log == ["begin test", "body locked=true", "end locked=false"], "assertion wraps the lock: \(log)")
+
+// A write while the lock is held runs, and an expiry waits for it.
+var written = false
+check(
+  DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { commit in commit { written = isLockedElsewhere(); return written } } == true,
+  "a held lock commits its write"
+)
+check(written, "the write runs locked")
 
 // No assertion granted: the lock is never taken and the body never runs.
 log = []
@@ -47,7 +55,7 @@ DayframeSharedFileLock.install { _ in
 }
 var ranWithoutAssertion = false
 check(
-  DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { ranWithoutAssertion = true } == nil,
+  DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { _ in ranWithoutAssertion = true } == nil,
   "denied assertion returns nil"
 )
 check(!ranWithoutAssertion && !isLockedElsewhere(), "denied assertion runs nothing and takes no lock")
@@ -62,7 +70,7 @@ let holder = open(lockURL.path, O_RDWR)
 check(holder >= 0 && flock(holder, LOCK_EX) == 0, "another description holds the lock")
 let started = Date()
 var ranWhileHeld = false
-let contended: Void? = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test", timeout: 0.2) {
+let contended: Void? = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test", timeout: 0.2) { _ in
   ranWhileHeld = true
 }
 let waited = Date().timeIntervalSince(started)
@@ -77,14 +85,14 @@ DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
   close(holder)
 }
 check(
-  DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test", timeout: 2) { true } == true,
+  DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test", timeout: 2) { _ in true } == true,
   "a lock released within the timeout is taken"
 )
 
 // An unopenable lock path still ends the assertion.
 log = []
 let missing = directory.appendingPathComponent("missing/queue.lock", isDirectory: false)
-check(DayframeSharedFileLock.withExclusiveLock(at: missing, name: "test") { true } == nil, "open failure")
+check(DayframeSharedFileLock.withExclusiveLock(at: missing, name: "test") { _ in true } == nil, "open failure")
 check(log == ["begin test", "end"], "the assertion ends after an open failure: \(log)")
 
 // Expiry while waiting for another holder: the wait stops at once, the lock is never taken, and the
@@ -101,7 +109,7 @@ DayframeSharedFileLock.install { _ in
 DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { waiting?.expire() }
 let waitStarted = Date()
 var ranAfterExpiry = false
-let expiredWait: Void? = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test", timeout: 5) {
+let expiredWait: Void? = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test", timeout: 5) { _ in
   ranAfterExpiry = true
 }
 check(expiredWait == nil && !ranAfterExpiry, "an expired wait never runs the body")
@@ -123,7 +131,7 @@ DayframeSharedFileLock.install { _ in
   return assertion
 }
 let expiryDone = DispatchSemaphore(value: 0)
-let heldResult = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { () -> Int in
+let heldResult = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { commit -> Int in
   record("body start locked=\(isLockedElsewhere())")
   DispatchQueue.global().async {
     heldAssertion?.expire()
@@ -132,6 +140,7 @@ let heldResult = DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "te
   expiryDone.wait()
   Thread.sleep(forTimeInterval: 1.2)
   record("body done locked=\(isLockedElsewhere())")
+  check(!commit { record("stale write"); return true }, "work that lost the lock can't write")
   return 3
 }
 check(heldResult == 3, "a body already running finishes")
@@ -145,7 +154,7 @@ DayframeSharedFileLock.install { _ in
   return assertion
 }
 var ranExpired = false
-check(DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { ranExpired = true } == nil, "expired before start")
+check(DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "test") { _ in ranExpired = true } == nil, "expired before start")
 check(!ranExpired && !isLockedElsewhere(), "expired before start: nothing runs, no lock")
 
 // end() and expire() together still end the platform assertion once.

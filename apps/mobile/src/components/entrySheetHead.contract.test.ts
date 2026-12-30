@@ -32,7 +32,7 @@ describe("time-entry sheet head and actions", () => {
     const startAgain = sheet.slice(sheet.indexOf("function startAgainFromSheet()"), sheet.indexOf("async function stopFromSheet()"));
     expect(startAgain).toContain("void saveChanges((patch) => onStartAgain({");
     const save = sheet.slice(sheet.indexOf("async function saveChanges("), sheet.indexOf("function startAgainFromSheet()"));
-    expect(save).toMatch(/if \(accepted && ok\) \{\s*requestCoordinatedDismiss\(\{ bypassDiscardConfirmation: true \}\);\s*afterSave\?\.\(patch\);/);
+    expect(save).toMatch(/if \(accepted && ok\) \{\s*requestCoordinatedDismiss\(\{ bypassDiscardConfirmation: true \}\);\s*afterSave\?\.\(\{ \.\.\.patch, \.\.\.details \}\);/);
     // Done never hands its press event to saveChanges as a callback.
     expect(sheet).not.toContain("onPress={saveChanges}");
     // The Dashboard starts it only once the sheet has left (a second sheet over one still on screen

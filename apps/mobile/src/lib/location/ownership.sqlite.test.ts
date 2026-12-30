@@ -930,7 +930,7 @@ describe("Motion & Fitness capture", () => {
     vi.setSystemTime(T0 + 600_000);
     await runtime.drainNativeLocationSignalsInBatches();
     expect(motionRows().length).toBeGreaterThan(0);
-    await store.deleteRetainedLocationEvidence();
+    await store.deleteRetainedLocationEvidence(A);
     expect(motionRows()).toEqual([]);
     vi.setSystemTime(T0 + 700_000);
     await runtime.drainNativeLocationSignalsInBatches();
@@ -939,6 +939,31 @@ describe("Motion & Fitness capture", () => {
     vi.setSystemTime(T0 + 850_000);
     await runtime.drainNativeLocationSignalsInBatches();
     expect(motionRows().map((row) => row.t)).toEqual([iso(T0 + 800_000)]);
+  });
+
+  it("Clear history empties the native journal and refuses readings from before it", async () => {
+    await signIn();
+    vi.setSystemTime(T0 + 600_000);
+    await learningTask()({ data: { locations: [fix(T0 + 590_000)] }, error: null });
+    await runtime.deleteLocationHistoryFor(A);
+    expect(await pendingIds(A)).toEqual([]);
+    vi.setSystemTime(T0 + 610_000);
+    await learningTask()({ data: { locations: [fix(T0 + 580_000)] }, error: null });
+    expect(await pendingIds(A)).toEqual([]);
+    await learningTask()({ data: { locations: [fix(T0 + 605_000)] }, error: null });
+    expect(await pendingIds(A)).toHaveLength(1);
+  });
+
+  it("Clear history that finishes after an account change leaves the new account's readings", async () => {
+    await signIn();
+    await signOut("logout");
+    await signIn(B);
+    vi.setSystemTime(T0 + 600_000);
+    await learningTask()({ data: { locations: [fix(T0 + 590_000)] }, error: null });
+    const kept = await pendingIds(B);
+    expect(kept).toHaveLength(1);
+    await runtime.deleteLocationHistoryFor(A);
+    expect(await pendingIds(B)).toEqual(kept);
   });
 
   it("a query in flight across Delete recent evidence admits nothing and keeps the newer floor", async () => {
@@ -951,7 +976,7 @@ describe("Motion & Fitness capture", () => {
     const query = h.queryActivities.getMockImplementation()!;
     h.queryActivities.mockImplementationOnce(async (...args: [number, number]) => {
       const records = await query(...args);
-      await store.deleteRetainedLocationEvidence(); // commits while the history read is in flight
+      await store.deleteRetainedLocationEvidence(A); // commits while the history read is in flight
       return records;
     });
     await runtime.drainNativeLocationSignalsInBatches();

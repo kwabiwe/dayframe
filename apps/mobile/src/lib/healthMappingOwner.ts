@@ -1,3 +1,4 @@
+import { requireBackendIdentity } from "./backendIdentity";
 import {
   getHealthAutoLogMappings,
   getHealthImportPreferences,
@@ -15,7 +16,7 @@ import { mobileAccountOwnersEqual, readActiveMobileAccount, subscribeActiveMobil
  * reprocessing Health Review items once a type's writes land.
  */
 export const healthMappingWriter = createHealthMappingWriter({
-  readSaved: getHealthAutoLogMappings,
+  readSaved: (owner) => getHealthAutoLogMappings(owner && { ...owner, backendId: requireBackendIdentity() }),
   write: setHealthAutoLogMapping,
   capture: readActiveMobileAccount,
   stillCurrent: async (owner) => mobileAccountOwnersEqual(await readActiveMobileAccount(), owner),

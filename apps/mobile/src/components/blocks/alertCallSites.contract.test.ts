@@ -54,6 +54,7 @@ const ALLOWED_ALERTS: Record<string, string[]> = {
     '"Unable to refresh tocblocs"',
     '"Block not split"', // a running block's split could not be saved on this iPhone (owner 28 Oct 2026)
     '"Unable to add time"',
+    '"Block already added"', // the draft changed after an earlier try was saved
     '"Time not added"',
     '"Block not started"',
     '"Block not started"',

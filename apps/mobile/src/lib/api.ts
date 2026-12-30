@@ -60,6 +60,7 @@ import {
   setSessionToken,
   subscribeAuthenticatedSession
 } from "./secure-session";
+import { deliverSessionRevocations, recordSessionRevocation } from "./sessionRevocation";
 import {
   activateMobileAccount,
   deactivateMobileAccount,
@@ -969,17 +970,20 @@ export async function logout() {
     const { clearActiveReviewAccountData } = await import("./reviewSyncStore");
     await clearActiveReviewAccountData({ owner: logoutOwner, requireCurrent });
     requireCurrent();
-    const token = session.status === "authenticated" ? session.snapshot.token : null;
-    await mobileFetch(`${DAYFRAME_API_BASE}/api/auth/logout`, {
-      method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}
-    }).catch(() => undefined);
-    requireCurrent();
-    // Location timeline corrections the phone still holds leave with the account (step 12).
+    // Location timeline corrections the phone still holds, and the answers waiting for them, leave with the
+    // account (step 12); a failed delete fails logout while still signed in.
     if (activeOwner) {
-      await import("./timelineCorrectionOutbox").then(({ clearTimelineCorrectionsForOwner }) => {
-        requireCurrent();
-        return clearTimelineCorrectionsForOwner(activeOwner);
-      }).catch(() => undefined);
+      const { clearTimelineCorrectionsForOwner } = await import("./timelineCorrectionOutbox");
+      requireCurrent();
+      await clearTimelineCorrectionsForOwner(activeOwner);
+      requireCurrent();
+    }
+    const token = session.status === "authenticated" ? session.snapshot.token : null;
+    if (token) {
+      // Kept until the server confirms, so signing out offline still ends the session there.
+      await recordSessionRevocation(token);
+      requireCurrent();
+      await deliverSessionRevocations();
       requireCurrent();
     }
     await import("./shortcuts").then(async ({ clearActiveOwnerNativeShortcutQueue, clearShortcutCatalog }) => {
@@ -2437,10 +2441,19 @@ export async function updateTimeEntry(id: string, patch: TimeEntryUpdatePatch) {
   return readJsonResponse(response);
 }
 
-export async function createManualTimeEntry(input: ManualTimeEntryInput) {
-  const response = await mobileFetch(`${DAYFRAME_API_BASE}/api/time-entries`, {
+export class ManualEntryAlreadySavedError extends Error {
+  constructor() {
+    super("This block was already added.");
+    this.name = "ManualEntryAlreadySavedError";
+  }
+}
+
+/** `commandId` names one draft: the server answers a repeat with the block it already saved. */
+export async function createManualTimeEntry(input: ManualTimeEntryInput, commandId: string) {
+  const response = await mobileFetchWithTimeout(`${DAYFRAME_API_BASE}/api/time-entries`, {
     method: "POST",
     headers: {
+      [TIME_ENTRY_CLIENT_COMMAND_ID_HEADER]: commandId,
       "Content-Type": "application/json",
       ...(await authHeaders())
     },
@@ -2452,10 +2465,11 @@ export async function createManualTimeEntry(input: ManualTimeEntryInput) {
       startedAt: input.startedAt,
       stoppedAt: input.stoppedAt
     })
-  });
+  }, { timeoutMilliseconds: MOBILE_TIME_ENTRY_REQUEST_TIMEOUT_MS, timeoutMessage: "Adding this block is taking too long." });
   if (response.status === 401) {
     throw new AuthRequiredError();
   }
+  if (response.status === 409) throw new ManualEntryAlreadySavedError();
   if (!response.ok) throw await apiResponseError(response, "Couldn't add the block");
   return readJsonResponse(response);
 }
@@ -2583,17 +2597,23 @@ export function normaliseLocationReviewRequestError(
 }
 
 export async function deleteRecentLocationEvidence() {
+  // The account that asked: a late answer never clears the readings of one that has signed in since.
+  const session = await readAuthenticatedSessionSnapshot();
+  const owner = session.status === "authenticated" ? session.snapshot.owner ?? await readActiveMobileAccount() : null;
+  if (session.status !== "authenticated" || !owner || !isAuthenticatedSessionSnapshotCurrent(session.snapshot)) {
+    throw new AuthRequiredError();
+  }
   const response = await mobileFetch(`${DAYFRAME_API_BASE}/api/location/evidence`, {
     method: "DELETE",
-    headers: await authHeaders()
+    headers: { Authorization: `Bearer ${session.snapshot.token}` }
   });
   if (response.status === 401) {
     throw new AuthRequiredError();
   }
   if (!response.ok) throw await apiResponseError(response, "Unable to delete recent location evidence");
   const server = await readJsonResponse<{ ok: true; deletedEvidenceCount: number }>(response);
-  const local = await import("./location/store").then(({ deleteRetainedLocationEvidence }) =>
-    deleteRetainedLocationEvidence()
+  const local = await import("./location/runtime").then(({ deleteLocationHistoryFor }) =>
+    deleteLocationHistoryFor(owner)
   );
   return { ...server, localDeletedEvidenceCount: local.deletedCount };
 }

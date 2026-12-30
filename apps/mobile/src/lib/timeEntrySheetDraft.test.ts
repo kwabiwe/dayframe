@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  changedTimeEntryDetails,
   selectionAfterDescriptionChange,
   timeEntrySheetLayoutDensity,
   timeEntrySheetDraftHasChanges,
@@ -73,5 +74,14 @@ describe("time-entry sheet draft helpers", () => {
       previousSelection: { start: 2, end: 2 },
       previousText: "Plan"
     })).toEqual({ start: 1, end: 1 });
+  });
+
+  it("saves only the details changed in the sheet, so newer values from elsewhere stay", () => {
+    const baseline = { categoryId: "work", dateText: "", description: "Plan ", stoppedDateText: "", stoppedTimeText: "", tagNames: ["Deep"], timeText: "" };
+    const same = { categoryId: "work", description: "Plan", tagNames: ["Deep"] };
+    expect(changedTimeEntryDetails(baseline, same)).toEqual({});
+    expect(changedTimeEntryDetails(baseline, { ...same, categoryId: null })).toEqual({ categoryId: null });
+    expect(changedTimeEntryDetails(baseline, { ...same, description: null, tagNames: [] })).toEqual({ description: null, tagNames: [] });
+    expect(changedTimeEntryDetails(null, same)).toEqual(same);
   });
 });

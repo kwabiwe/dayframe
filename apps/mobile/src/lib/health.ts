@@ -31,6 +31,7 @@ import { DAYFRAME_API_BASE } from "./config";
 import {
   readActiveMobileAccount,
   mobileAccountOwnersEqual,
+  type MobileAccountOwner,
 } from "./mobileAccount";
 import { StaleMobileSessionResponseError } from "./mobile-network";
 import {
@@ -50,6 +51,7 @@ import {
   completeSkippedHealthRepairKind,
   commitHealthCapturePage,
   handoffHealthEvents,
+  healthOwnerKey,
   pruneAcknowledgedHealthCaptureIfDue,
   recordHealthQueryFailure,
   type HealthCaptureOwner,
@@ -74,7 +76,10 @@ const HEALTHKIT_WORKOUT_ANCHOR_KEY = "dayframe.healthkit.workoutAnchor.v1";
 const HEALTHKIT_WORKOUT_SEEN_KEY = "dayframe.healthkit.workoutSeen.v1";
 const HEALTHKIT_IMPORT_PREFERENCES_KEY =
   "dayframe.healthkit.importPreferences.v1";
-const HEALTHKIT_AUTO_LOG_MAPPINGS_KEY = "dayframe.healthkit.autoLogMappings.v1";
+/** One list for whoever was signed in: read once, for the account signed in when the app was updated. */
+const LEGACY_AUTO_LOG_MAPPINGS_KEY = "dayframe.healthkit.autoLogMappings.v1";
+/** Each account's own names and activities for Health blocks; another account never sees or uses them. */
+const AUTO_LOG_MAPPINGS_PREFIX = "dayframe.healthkit.autoLogMappings.v2:";
 const HEALTHKIT_WORKOUT_PREFERENCES_KEY =
   "dayframe.healthkit.workoutPreferences.v1";
 const HEALTHKIT_AUTOMATIC_SYNC_KEY = "dayframe.healthkit.automaticSync.v1";
@@ -425,7 +430,7 @@ async function captureHealthKindUnsafe(
     };
   }
   const healthkit = await loadHealthKit();
-  const mappings = await getHealthAutoLogMappings();
+  const mappings = await getHealthAutoLogMappings(owner);
   // Journal maintenance is foreground-owned and at most daily: a background wake's bounded
   // budget goes to capture and handoff only.
   if (!options.background) await pruneAcknowledgedHealthCaptureIfDue(owner);
@@ -721,8 +726,34 @@ export async function setHealthImportPreference(
   return next;
 }
 
-export async function getHealthAutoLogMappings(): Promise<HealthAutoLogMappings> {
-  const raw = await AsyncStorage.getItem(HEALTHKIT_AUTO_LOG_MAPPINGS_KEY);
+let mappingsTail: Promise<unknown> = Promise.resolve();
+function serialMappings<Result>(work: () => Promise<Result>) {
+  const result = mappingsTail.then(work, work);
+  mappingsTail = result.catch(() => undefined);
+  return result;
+}
+
+/** Signed out: mappings saved before they belonged to an account have no account left to go to. */
+export function forgetUnownedHealthAutoLogMappings() {
+  return serialMappings(() => AsyncStorage.removeItem(LEGACY_AUTO_LOG_MAPPINGS_KEY));
+}
+
+export async function getHealthAutoLogMappings(owner?: HealthCaptureOwner): Promise<HealthAutoLogMappings> {
+  const account = owner ?? (await currentHealthCaptureOwner());
+  return account ? serialMappings(() => readHealthAutoLogMappings(account)) : {};
+}
+
+async function readHealthAutoLogMappings(account: HealthCaptureOwner): Promise<HealthAutoLogMappings> {
+  const key = AUTO_LOG_MAPPINGS_PREFIX + healthOwnerKey(account);
+  let raw = await AsyncStorage.getItem(key);
+  const legacy = await AsyncStorage.getItem(LEGACY_AUTO_LOG_MAPPINGS_KEY);
+  if (legacy !== null && mobileAccountOwnersEqual(account, await readActiveMobileAccount())) {
+    if (raw === null) {
+      await AsyncStorage.setItem(key, legacy);
+      raw = legacy;
+    }
+    await AsyncStorage.removeItem(LEGACY_AUTO_LOG_MAPPINGS_KEY);
+  }
   if (!raw) return {};
   try {
     return normalizeHealthAutoLogMappings(JSON.parse(raw));
@@ -734,21 +765,22 @@ export async function getHealthAutoLogMappings(): Promise<HealthAutoLogMappings>
 export async function setHealthAutoLogMapping(
   type: HealthImportPreferenceKey,
   mapping: HealthAutoLogMapping,
+  owner?: MobileAccountOwner,
 ) {
-  const current = await getHealthAutoLogMappings();
-  const normalized =
-    normalizeHealthAutoLogMappings({ [type]: mapping })[type] ?? {};
-  const next = { ...current };
-  if (normalized.categoryId || normalized.description) {
-    next[type] = normalized;
-  } else {
-    delete next[type];
-  }
-  await AsyncStorage.setItem(
-    HEALTHKIT_AUTO_LOG_MAPPINGS_KEY,
-    JSON.stringify(next),
-  );
-  return next;
+  const account = owner ? { ...owner, backendId: requireBackendIdentity() } : await currentHealthCaptureOwner();
+  if (!account) throw new Error("Sign in before changing Apple Health blocks.");
+  return serialMappings(async () => {
+    const normalized =
+      normalizeHealthAutoLogMappings({ [type]: mapping })[type] ?? {};
+    const next = { ...(await readHealthAutoLogMappings(account)) };
+    if (normalized.categoryId || normalized.description) {
+      next[type] = normalized;
+    } else {
+      delete next[type];
+    }
+    await AsyncStorage.setItem(AUTO_LOG_MAPPINGS_PREFIX + healthOwnerKey(account), JSON.stringify(next));
+    return next;
+  });
 }
 
 export async function getHealthWorkoutImportPreferences(): Promise<HealthWorkoutImportPreferences> {

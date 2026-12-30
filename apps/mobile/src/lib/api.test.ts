@@ -364,6 +364,26 @@ describe("mobile API client", () => {
     expect(queue[0]).toMatchObject({localId:input.localId,failureCount:21,queuedAt:"2026-07-01T00:01:00Z",healthOwner});
   });
 
+  it("keeps a sign-out the server never answered and ends that session later, whoever is signed in", async () => {
+    storeBoundSession("session-token");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Network request failed"); }));
+    await logout();
+    expect(await getSessionToken()).toBeNull();
+    await setSessionToken("replacement-session", ACCOUNT_B_OWNER);
+    await activateMobileAccount(ACCOUNT_B_OWNER);
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => jsonResponse({ error: "Unknown session" }, 401));
+    vi.stubGlobal("fetch", fetchMock);
+    const { deliverSessionRevocations } = await import("./sessionRevocation");
+    await deliverSessionRevocations();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe("https://dayframe.test/api/auth/logout");
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: "Bearer session-token" });
+    // Its 401 is about the old session: the new one stays signed in, and nothing is sent again.
+    expect(await getSessionToken()).toBe("replacement-session");
+    await deliverSessionRevocations();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("ends explicit Location ownership with the captured owner before logout completes", async () => {
     storeBoundSession("session-token");
     locationLifecycle.end.mockClear();
@@ -3906,13 +3926,14 @@ describe("mobile API client", () => {
       description: "Edited workout",
       startedAt: "2026-07-07T09:00:00.000Z",
       stoppedAt: "2026-07-07T10:00:00.000Z"
-    });
+    }, "manual:draft-1");
 
     expect(fetchMock).toHaveBeenCalledWith(
       "https://dayframe.test/api/time-entries",
       expect.objectContaining({
         method: "POST",
         headers: {
+          "X-Dayframe-Client-Command-Id": "manual:draft-1",
           "Content-Type": "application/json",
           Authorization: "Bearer session-token"
         },
@@ -3938,7 +3959,7 @@ describe("mobile API client", () => {
       startedAt: "2026-08-04T09:00:00.000Z",
       stoppedAt: "2026-08-04T09:30:00.000Z",
       tagNames: []
-    });
+    }, "manual:draft-2");
 
     expect(fetchMock).toHaveBeenCalledWith(
       "https://dayframe.test/api/time-entries",

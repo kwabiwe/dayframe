@@ -303,4 +303,18 @@ describe("the iPhone's timeline correction queue (location v4 step 12)", () => {
     expect(outbox.readAcknowledgedTimelineCorrections(OWNER_A).map((item) => item.resolvedReviewItemIds))
       .toEqual([["review-cafe"]]);
   });
+
+  it("sends a correction again when its reply is cut off or stalls half-way", async () => {
+    await outbox.enqueueTimelineCorrection(OWNER_A, { kind: "delete", subject: "trip", itemId: "trip-b" }, { createId });
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true, status: 200, json: async () => { throw new Error("fetch failed: The network connection was lost."); }
+    })));
+    expect(await outbox.synchroniseTimelineCorrections({ owner: OWNER_A })).toMatchObject({ deliveredCount: 0, waitingCount: 1, reason: "retryable_failure" });
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: () => new Promise(() => undefined) })));
+    const stalled = outbox.synchroniseTimelineCorrections({ owner: OWNER_A, force: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await stalled).toMatchObject({ deliveredCount: 0, waitingCount: 1, reason: "retryable_failure" });
+    vi.stubGlobal("fetch", vi.fn(async () => json(200, { ok: true })));
+    expect(await outbox.synchroniseTimelineCorrections({ owner: OWNER_A, force: true })).toMatchObject({ deliveredCount: 1, waitingCount: 0 });
+  });
 });

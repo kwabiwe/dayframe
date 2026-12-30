@@ -239,17 +239,18 @@ enum DayframeNativeShortcutQueue {
   static func append(_ event: DayframeShortcutEvent) -> Bool {
     processLock.withLock {
       let legacy = legacyEvents()
-      guard let result = withSharedQueueLock({ queueURL in
+      guard let result = withSharedQueueLock({ queueURL, commit in
         let shared = readSharedUnlocked(queueURL: queueURL)
         let queue = merge(shared, legacy)
         let next = queue.contains(where: { $0.localId == event.localId }) ? queue : queue + [event]
         // Legacy events are cleared only once they are in the shared file.
-        return next.count == shared.count || writeSharedUnlocked(next, queueURL: queueURL)
-      }) else {
+        return next.count == shared.count || commit { writeSharedUnlocked(next, queueURL: queueURL) }
+      }), result else {
+        // No lock, or it was lost before the write: kept in this process until the next pass moves it.
         return appendLegacy(event)
       }
-      if result { clearLegacyEvents() }
-      return result
+      clearLegacyEvents()
+      return true
     }
   }
 
@@ -260,9 +261,9 @@ enum DayframeNativeShortcutQueue {
       let legacy = legacyEvents()
       var events = sharedQueueURL.map { readSharedUnlocked(queueURL: $0) } ?? []
       if !legacy.isEmpty {
-        let migrated = withSharedQueueLock { queueURL -> [DayframeShortcutEvent]? in
+        let migrated = withSharedQueueLock { queueURL, commit -> [DayframeShortcutEvent]? in
           let merged = merge(readSharedUnlocked(queueURL: queueURL), legacy)
-          return writeSharedUnlocked(merged, queueURL: queueURL) ? merged : nil
+          return commit { writeSharedUnlocked(merged, queueURL: queueURL) } ? merged : nil
         } ?? nil
         if let migrated {
           clearLegacyEvents()
@@ -290,7 +291,7 @@ enum DayframeNativeShortcutQueue {
 
     return processLock.withLock {
       let legacy = legacyEvents()
-      if let removed = withSharedQueueLock({ queueURL -> Int? in
+      if let removed = withSharedQueueLock({ queueURL, commit -> Int? in
         let shared = readSharedUnlocked(queueURL: queueURL)
         let queue = merge(shared, legacy)
         let next = queue.filter { !ids.contains($0.localId) }
@@ -298,7 +299,7 @@ enum DayframeNativeShortcutQueue {
         guard removed > 0 || queue.count > shared.count else {
           return 0
         }
-        return writeSharedUnlocked(next, queueURL: queueURL) ? removed : nil
+        return commit { writeSharedUnlocked(next, queueURL: queueURL) } ? removed : nil
       }) {
         // Legacy events are in the shared file now (or were never there); UserDefaults changes only
         // after the file lock is released.
@@ -316,7 +317,7 @@ enum DayframeNativeShortcutQueue {
 
   /// The body runs under the cross-process file lock and inside a finite background assertion (see
   /// `DayframeSharedFileLock`); it must do only file I/O, never UserDefaults or a bridge call.
-  private static func withSharedQueueLock<T>(_ body: (URL) -> T) -> T? {
+  private static func withSharedQueueLock<T>(_ body: (URL, (() -> Bool) -> Bool) -> T) -> T? {
     guard
       let containerURL = DayframeSharedStorageConfiguration.containerURL,
       let queueURL = sharedQueueURL
@@ -324,8 +325,8 @@ enum DayframeNativeShortcutQueue {
       return nil
     }
     let lockURL = containerURL.appendingPathComponent(lockFileName, isDirectory: false)
-    return DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "tocblocs shortcut queue") {
-      body(queueURL)
+    return DayframeSharedFileLock.withExclusiveLock(at: lockURL, name: "tocblocs shortcut queue") { commit in
+      body(queueURL, commit)
     }
   }
 

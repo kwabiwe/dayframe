@@ -91,7 +91,7 @@ describe("Location real SQLite drain results",()=>{
   });
   const pass = store.syncLocationEvidence();
   await started;
-  expect(await store.deleteRetainedLocationEvidence()).toEqual({ deletedCount: 1 });
+  expect(await store.deleteRetainedLocationEvidence(owner)).toEqual({ deletedCount: 1 });
   finish(new Response("{}", { status: 503 }));
   await pass;
   expect(db.prepare("select count(*) as count from location_upload_outbox").get()!.count).toBe(0);

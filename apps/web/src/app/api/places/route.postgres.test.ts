@@ -173,6 +173,11 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(withBoundaries.reviewItemId).toBeUndefined();
     expect(withBoundaries.timeEntryId).toBeDefined();
 
+    const unsure = visit(200);
+    const asked = await processActivityEvent({ ...unsure, rawPayload: { ...unsure.rawPayload, uncertain: "competing_place" } }, session);
+    expect(asked.reviewItemId).toBeDefined();
+    expect(asked.timeEntryId).toBeUndefined();
+
     const driveBy = await processActivityEvent(visit(3, true, 1), session);
     expect(driveBy.reviewItemId).toBeUndefined();
     expect(driveBy.timeEntryId).toBeUndefined();
@@ -186,7 +191,7 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(revoked.reviewItemId).toBeUndefined();
     expect(revoked.timeEntryId).toBeUndefined();
     const stats = await getPlaceVisitStats(session);
-    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 3 })]);
+    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 4 })]);
   });
 
   it("a name-only PATCH keeps the place's logging defaults and other fields", async () => {

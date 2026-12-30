@@ -114,16 +114,26 @@ final class DayframeLocationSignalStore: @unchecked Sendable {
     queue.sync {
       let existing = prune(loadedUnlocked())
       let retained = existing.filter { !ids.contains($0.id) }
-      persistUnlocked(retained)
-      return existing.count - retained.count
+      // Not written: they are still there and will be read again.
+      return persistUnlocked(retained) ? existing.count - retained.count : 0
     }
   }
 
+  struct RemovalFailed: Error {}
+
+  /// Throws while any record may still be on disk: a sign-out or Clear history never reports
+  /// readings gone that are not.
   @discardableResult
-  func removeAll() -> Int {
-    queue.sync {
+  func removeAll() throws -> Int {
+    try queue.sync {
       let count = loadedUnlocked().count
-      persistUnlocked([])
+      if persistUnlocked([]) { return count }
+      // Deleting needs no space, unlike the rewrite.
+      if let fileURL {
+        try? FileManager.default.removeItem(at: fileURL)
+        guard !FileManager.default.fileExists(atPath: fileURL.path) else { throw RemovalFailed() }
+      }
+      setCacheUnlocked([])
       return count
     }
   }
@@ -197,19 +207,23 @@ final class DayframeLocationSignalStore: @unchecked Sendable {
     earliestOccurredAt = dates.min()
   }
 
-  private func persistUnlocked(_ signals: [DayframeLocationSignal]) {
-    guard let fileURL else { return }
+  @discardableResult
+  private func persistUnlocked(_ signals: [DayframeLocationSignal]) -> Bool {
+    // Without a file nothing was ever kept.
+    guard let fileURL else { return signals.isEmpty }
     let records = signals.compactMap { signal in
       (try? encoder.encode(signal)).flatMap { String(data: $0, encoding: .utf8) }
     }
-    guard let data = records.joined(separator: "\n").data(using: .utf8) else { return }
+    guard let data = records.joined(separator: "\n").data(using: .utf8) else { return false }
     do {
       try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       try (fileURL as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
       setCacheUnlocked(signals)
       storageErrorCode = nil
+      return true
     } catch {
       storageErrorCode = "storage_write_failed"
+      return false
     }
   }
 

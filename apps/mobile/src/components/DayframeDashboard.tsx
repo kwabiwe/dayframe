@@ -138,6 +138,7 @@ import {
   ActivityNameTakenError,
   AuthRequiredError,
   createManualTimeEntry,
+  ManualEntryAlreadySavedError,
   createCategory,
   createTag,
   enqueueEvent,
@@ -591,6 +592,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const calendarSheetDeletionToken = useRef<{ presentationId: number; token: number } | null>(null);
   const activeEditorOpenFrame = useRef<number | null>(null);
   const activeEditorEntryId = useRef<string | null>(null);
+  const manualEntryCommandId = useRef<string | null>(null);
   const blankTimerStartGate = useRef(createBlankTimerStartGate());
   const entrance = useRef(new Animated.Value(0)).current;
   const activeTimerExpansion = useRef(new Animated.Value(0)).current;
@@ -1305,6 +1307,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
 
   function presentManualEntry(entry: TimeEntry) {
     const presentation = createSheetPresentation("add_past_time", true);
+    manualEntryCommandId.current = null;
     manualEntryPresentationRef.current = presentation;
     setManualDraftEntry(entry);
     setManualEntryPresentation(presentation);
@@ -1786,7 +1789,16 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const activeDurationSeconds = activeTimerElapsedSeconds(activeEntryForDisplay, now);
   const hasLiveActiveTimer = Boolean(activeEntryForDisplay);
 
+  // The editor belongs to the block it was opened for: another block that starts elsewhere never takes its
+  // draft, Save or Stop. An optimistic block getting its saved ID is still the same one.
+  const editedBlockReplaced = Boolean(activeEditPresentation && activeEntryForDisplay && presentedActiveEntry &&
+    timerEntryIdentity(activeEntryForDisplay.id) !== timerEntryIdentity(presentedActiveEntry.id));
+
   useEffect(() => {
+    if (activeEditPresentation && editedBlockReplaced) {
+      setActiveEditDismissRequestId(activeEditPresentation.id);
+      return undefined;
+    }
     if (activeEntryForDisplay) {
       activeEditorEntryId.current = activeEditPresentationRef.current
         ? activeEntryForDisplay.id
@@ -1816,7 +1828,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       setPresentedActiveEntry(null);
     }, MOBILE_MOTION.layout + 80);
     return () => clearTimeout(timeout);
-  }, [activeEditPresentation, activeEntryForDisplay, reduceMotion]);
+  }, [activeEditPresentation, activeEntryForDisplay, editedBlockReplaced, reduceMotion]);
 
   // A layout effect, so an instant value lands before the live block's first paint.
   useLayoutEffect(() => {
@@ -1859,7 +1871,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       }
     ]
   };
-  const retainedActiveEntryForSheet = activeEntryForDisplay ?? presentedActiveEntry;
+  const retainedActiveEntryForSheet = editedBlockReplaced ? presentedActiveEntry : activeEntryForDisplay ?? presentedActiveEntry;
   // The Dashboard's clock (`useDashboardClockTicks`): whole seconds only while a block runs (or its
   // sheet or a running Calendar entry is open), otherwise on the minute; nothing in the background.
   // Whole seconds re-render the Dashboard only while it shows them: a running block with Reports in
@@ -3082,13 +3094,15 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     manualEntrySavingRef.current = true;
     setManualEntrySaving(true);
     try {
+      // One ID per draft: saving it again after a lost reply never adds a second block.
+      manualEntryCommandId.current ??= `manual:${(await import("expo-crypto")).randomUUID()}`;
       await createManualTimeEntry({
         categoryId: patch.categoryId ?? null,
         description: patch.description ?? null,
         startedAt: patch.startedAt,
         stoppedAt: patch.stoppedAt,
         tagNames: patch.tagNames
-      });
+      }, manualEntryCommandId.current);
       await load({ silent: true });
       return true;
     } catch (error) {
@@ -3096,10 +3110,16 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         transitionToSignedOut();
         return false;
       }
+      if (error instanceof ManualEntryAlreadySavedError) {
+        // An earlier try did arrive, then the draft changed: the saved block is the one to edit.
+        await load({ silent: true });
+        Alert.alert("Block already added", "It was saved before you changed it. Close this and edit the block in Calendar.");
+        return false;
+      }
       Alert.alert(
         "Time not added",
         isRetryableMobileConnectivityFailure(error)
-          ? "This time needs a connection and was not added. Your draft is still open so you can try again."
+          ? "tocblocs couldn't confirm this time was added. Your draft is still open: trying again won't add it twice."
           : "tocblocs could not add this time. Check the details and try again."
       );
       return false;
@@ -3217,6 +3237,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       if (options.blankStartToken !== undefined) {
         blankTimerStartGate.current.release(options.blankStartToken);
       }
+      if (generation !== noticeSessionGeneration.current) return false;
       Alert.alert(
         "Block not started",
         "tocblocs could not save this block on your iPhone. Check available storage and try again."
@@ -3224,6 +3245,13 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       return false;
     }
 
+    // Signed out while it was being saved: the block stays queued for its own account, never shown to the next one.
+    if (generation !== noticeSessionGeneration.current) {
+      if (options.blankStartToken !== undefined) {
+        blankTimerStartGate.current.release(options.blankStartToken);
+      }
+      return false;
+    }
     optimisticTimerStartReconciler.current.begin(optimisticId);
     settleOptimisticTimerStart(optimisticId, "queued");
     queuedTimerStartRecoveryRequested.current = true;
@@ -5058,7 +5086,12 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         onSplit={data?.serverBuild?.runningEntrySplit ? runningSplit.split : undefined}
         onPresented={completeActiveEditorPresentation}
         onSave={saveActiveTimerEdit}
-        onStop={stopActiveTimer}
+        onStop={async () => {
+          const running = latestData.current?.activeEntry;
+          if (!running || !retainedActiveEntryForSheet ||
+            timerEntryIdentity(running.id) !== timerEntryIdentity(retainedActiveEntryForSheet.id)) return false;
+          return stopActiveTimer(running.id);
+        }}
         presentation={activeEditPresentation}
         question={blockQuestionFor(retainedActiveEntryForSheet?.id, () => setActiveEditDismissRequestId(activeEditPresentation.id))}
         reduceMotion={reduceMotion}

@@ -175,4 +175,18 @@ describe("mobile API network boundary", () => {
 
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("counts Expo's own fetch failure as a lost connection in any language, and a cancelled one as nothing", async () => {
+    const localised = new Error("fetch failed: La connexion réseau a été perdue.");
+    const unknown = new Error("La connexion réseau a été perdue.");
+    expect(isMobileTransportFailure(localised)).toBe(true);
+    expect(isMobileTransportFailure(unknown)).toBe(false);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw unknown; }));
+    await expect(mobileFetch("https://dayframe.test/api/bootstrap")).rejects.toBe(unknown);
+    expect(isMobileTransportFailure(unknown)).toBe(true);
+    const cancelled = Object.assign(new Error("cancelled"), { name: "AbortError" });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw cancelled; }));
+    await expect(mobileFetch("https://dayframe.test/api/bootstrap")).rejects.toBe(cancelled);
+    expect(isMobileTransportFailure(cancelled)).toBe(false);
+  });
 });

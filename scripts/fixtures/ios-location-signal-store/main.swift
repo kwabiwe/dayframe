@@ -166,7 +166,7 @@ do {
         "pruned record gone from disk")
   check(store.remove(ids: ["new"]) == 1 && store.read(limit: 100).isEmpty, "acknowledged records removed")
   store.append(signal("later", at: clock))
-  check(store.removeAll() == 1 && bytes(url).isEmpty, "remove all empties the journal")
+  check((try? store.removeAll()) == 1 && bytes(url).isEmpty, "remove all empties the journal")
 }
 
 // A CoreLocation callback never waits for the store: append returns while the store's queue is busy

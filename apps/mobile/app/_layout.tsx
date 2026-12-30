@@ -15,6 +15,8 @@ import { createNavigationColors } from "@/lib/navigationTheme";
 import { primeSettingsLastKnown } from "@/lib/settingsLastKnown";
 import { installHealthBackgroundSync } from "@/lib/healthBackgroundSync";
 import { sweepStorageQuarantine } from "@/lib/api";
+import { deliverSessionRevocations } from "@/lib/sessionRevocation";
+import { subscribeConnectivity } from "@/lib/connectivityMonitor";
 import { installTrackingNotice } from "@/lib/trackingNotice";
 import { installStallWatchdog, type NativeDiagnostics } from "@/lib/stallWatchdog";
 
@@ -25,6 +27,9 @@ installHealthBackgroundSync();
 // Quarantined queue/correlation contents another account owns, or kept signed out in an earlier
 // launch, are deleted at every launch, background launches and signed-out ones included (Codex r2 on #552).
 void sweepStorageQuarantine().catch(() => undefined);
+
+// A sign-out the server never heard of is finished at launch, on return to the app and on reconnection.
+void deliverSessionRevocations();
 
 // The tracking-stopped notice's armed flag is kept current from module evaluation (headless
 // launches included), because iOS reads it natively while ending Dayframe.
@@ -54,9 +59,12 @@ export default function RootLayout() {
   // The iPhone's 24-Hour Time setting can change while Dayframe is in the background.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") refreshSystemClockFormat();
+      if (state !== "active") return;
+      refreshSystemClockFormat();
+      void deliverSessionRevocations();
     });
-    return () => subscription.remove();
+    const unsubscribe = subscribeConnectivity(() => { void deliverSessionRevocations(); });
+    return () => { subscription.remove(); unsubscribe(); };
   }, []);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

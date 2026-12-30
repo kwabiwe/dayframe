@@ -7,7 +7,7 @@ import {
   MobileRequestTimeoutError,
   StaleMobileSessionResponseError,
   isMobileTransportFailure,
-  mobileFetchWithTimeout
+  mobileResponseWithTimeout
 } from "./mobile-network";
 import { isAuthenticatedSessionSnapshotCurrent, readOwnedAuthenticatedSessionSnapshot } from "./secure-session";
 import { mobileAccountKey, mobileAccountOwnersEqual, readActiveMobileAccount, type MobileAccountOwner } from "./mobileAccount";
@@ -357,8 +357,11 @@ export async function clearTimelineCorrectionsForOwner(owner: MobileAccountOwner
   });
   acknowledged = acknowledged.filter((item) => !mobileAccountOwnersEqual(item, owner));
   // Answers waiting for its corrections leave with them (Codex r2 on #610).
-  await clearAnswersAfterCorrectionsForOwner(owner).catch(() => undefined);
-  notify();
+  try {
+    await clearAnswersAfterCorrectionsForOwner(owner);
+  } finally {
+    notify();
+  }
 }
 
 export async function getTimelineCorrectionDiagnostics(owner: MobileAccountOwner) {
@@ -421,9 +424,10 @@ async function runDrain(input: DrainInput): Promise<TimelineCorrectionSyncResult
     const attemptedAt = new Date().toISOString();
     const stillCurrent = async () => isAuthenticatedSessionSnapshotCurrent(session.snapshot) &&
       mobileAccountOwnersEqual(await readActiveMobileAccount(), input.owner);
-    let response: Response;
+    // The reply is read under the same deadline: one that stalls half-way is retried, never waited for.
+    let reply: { response: Response; receipt?: Awaited<ReturnType<typeof readReceipt>>; message?: string };
     try {
-      response = await mobileFetchWithTimeout(`${DAYFRAME_API_BASE}/api/timeline/corrections`, {
+      reply = await mobileResponseWithTimeout(`${DAYFRAME_API_BASE}/api/timeline/corrections`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.snapshot.token}` },
         body: JSON.stringify(next.request),
@@ -431,6 +435,10 @@ async function runDrain(input: DrainInput): Promise<TimelineCorrectionSyncResult
       }, {
         timeoutMilliseconds: MOBILE_TIMELINE_CORRECTION_TIMEOUT_MS,
         timeoutMessage: "This change is saved on your iPhone and will retry automatically."
+      }, async (response) => {
+        if (response.ok) return { response, receipt: await readReceipt(response) };
+        if (response.status === 401 || response.status === 403) return { response };
+        return { response, message: await responseMessage(response) };
       });
     } catch (error) {
       // An answer for a session that has since changed: not this correction's fault (Codex r1 on #598).
@@ -443,11 +451,11 @@ async function runDrain(input: DrainInput): Promise<TimelineCorrectionSyncResult
       if (kept) refused.push(await noteRefused(input.owner, kept));
       continue;
     }
+    const { response, receipt } = reply;
     if (response.status === 401 || response.status === 403) return finish("authentication_required");
     if (!await stillCurrent()) return finish("session_changed");
-    if (response.ok) {
-      const { resolvedReviewItemIds, loggedPlaceEntryIds, placeId } = await readReceipt(response);
-      if (!await stillCurrent()) return finish("session_changed");
+    if (receipt) {
+      const { resolvedReviewItemIds, loggedPlaceEntryIds, placeId } = receipt;
       let request = next.request;
       if (request.kind === "save_visit_place") {
         const applied = TimelineCorrectionRequestSchema.safeParse({
@@ -492,7 +500,7 @@ async function runDrain(input: DrainInput): Promise<TimelineCorrectionSyncResult
       notify();
       continue;
     }
-    const message = await responseMessage(response);
+    const message = reply.message ?? `The change wasn't saved (${response.status}).`;
     // A rollback can temporarily put the old request schema behind a previously compatible bootstrap.
     const oldServer = next.request.kind === "save_visit_place" && response.status === 400 && message === "Invalid request.";
     const permanent = !oldServer && PERMANENT_STATUS_CODES.has(response.status);
@@ -521,7 +529,9 @@ async function readReceipt(response: Response) {
       ? body.correction.target.placeId : null;
     const entries = body?.logged?.placeEntryIds;
     return { resolvedReviewItemIds: stringIds(ids) ?? [], loggedPlaceEntryIds: stringIds(entries), placeId };
-  } catch {
+  } catch (error) {
+    // Cut off half-way: sent again, and its id answers it with the same receipt.
+    if (isMobileTransportFailure(error)) throw error;
     return { resolvedReviewItemIds: [], loggedPlaceEntryIds: undefined, placeId: null };
   }
 }
@@ -575,7 +585,8 @@ async function responseMessage(response: Response) {
   try {
     const body = await response.json() as { error?: unknown };
     return typeof body.error === "string" && body.error.trim() ? body.error : `The change wasn't saved (${response.status}).`;
-  } catch {
+  } catch (error) {
+    if (isMobileTransportFailure(error)) throw error;
     return `The change wasn't saved (${response.status}).`;
   }
 }

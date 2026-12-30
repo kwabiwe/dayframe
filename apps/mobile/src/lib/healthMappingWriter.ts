@@ -30,9 +30,9 @@ type Entry<A> = {
 
 export type HealthMappingWriterDeps<A> = {
   /** Reads the saved mappings (the source of truth). */
-  readSaved: () => Promise<HealthAutoLogMappings>;
+  readSaved: (authority?: A) => Promise<HealthAutoLogMappings>;
   /** Writes one type's whole mapping and returns every saved mapping. */
-  write: (type: HealthImportPreferenceKey, mapping: HealthAutoLogMapping) => Promise<HealthAutoLogMappings>;
+  write: (type: HealthImportPreferenceKey, mapping: HealthAutoLogMapping, authority: A) => Promise<HealthAutoLogMappings>;
   /** The account a change is made in (null when signed out). */
   capture: () => Promise<A | null>;
   /** Whether that account is still the signed-in one. */
@@ -99,6 +99,9 @@ export function createHealthMappingWriter<A>(deps: HealthMappingWriterDeps<A>) {
     names.clear();
     restorers.clear();
     wrote.clear();
+    // What the last account saved is never shown or built on under this one.
+    cache = null;
+    void refresh();
   });
 
   function queued(type: HealthImportPreferenceKey) {
@@ -161,15 +164,16 @@ export function createHealthMappingWriter<A>(deps: HealthMappingWriterDeps<A>) {
     if (await current(entry)) {
       let attempted: string | null = null;
       try {
-        const saving = await deps.readSaved();
+        const authority = (await entry.authority) as A;
+        const saving = await deps.readSaved(authority);
         remember(saving);
         if (entry.kind === "name") attempted = entry.name.trim();
         if (await current(entry)) {
           if (entry.kind === "patch") {
-            remember(await deps.write(type, merge(saving[type], entry.patch)));
+            remember(await deps.write(type, merge(saving[type], entry.patch), authority));
             landed = true;
           } else if (attempted !== nameOf(saving[type])) {
-            remember(await deps.write(type, merge(saving[type], { description: attempted || null })));
+            remember(await deps.write(type, merge(saving[type], { description: attempted || null }), authority));
             landed = true;
           }
           ok = true;
@@ -204,7 +208,7 @@ export function createHealthMappingWriter<A>(deps: HealthMappingWriterDeps<A>) {
       const origin = await entry.authority.catch(() => null);
       if (origin !== null && await isCurrent()) {
         try {
-          await deps.settle?.(cache ?? await deps.readSaved(), isCurrent, origin);
+          await deps.settle?.(cache ?? await deps.readSaved(origin), isCurrent, origin);
         } catch {
           // Settling (reprocessing) is best effort; the mapping itself is saved.
         }

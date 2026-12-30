@@ -338,20 +338,20 @@ export default function OnboardingScreen() {
     // From here the picks shown are the ones saved: a late first read must not replace them.
     pickEdited.current = true;
     void run(async (epoch) => {
+      // Connecting starts automatic sync at once, so the choices are saved first or it isn't connected.
+      const saved = await applyHealthPick(pick).then(() => true, () => false);
+      if (!(await stillHere(epoch))) return;
+      if (!saved) {
+        setAnswers((current) => ({ ...current, health: "failed" }));
+        announce("Your Apple Health choices couldn't be saved.");
+        return;
+      }
       const permissions = await requestHealthKitPermissions().catch(() => null);
       if (!(await stillHere(epoch))) return;
       if (!permissions || permissions.status !== "available") {
         const choice = permissions?.status === "unavailable" ? "unavailable" : "off";
         setAnswers((current) => ({ ...current, health: choice }));
         announce(choice === "unavailable" ? "Apple Health isn't available." : "Apple Health isn't connected.");
-        return;
-      }
-      // Automatic sync is already on after the grant: the picks must be saved, or setup says so.
-      const saved = await applyHealthPick(pick).then(() => true, () => false);
-      if (!(await stillHere(epoch))) return;
-      if (!saved) {
-        setAnswers((current) => ({ ...current, health: "failed" }));
-        announce("Your Apple Health choices couldn't be saved.");
         return;
       }
       // The categories Health imports log as, as Settings prepares them; bounded, and not fatal:
