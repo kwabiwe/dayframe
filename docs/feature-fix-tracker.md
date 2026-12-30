@@ -10,6 +10,7 @@ PR #197 reconciliation: current main verified at `a48abcc4ca55de68009b33a401f367
 
 ## Evidence snapshot
 
+- 30 Dec 2026. Vercel skips the web build for documentation-only and mobile-only pushes again (`c4ed42cf5`). `.vercelignore` had listed `.git`, so the check never had Git history and always built. No runtime code changed.
 - 30 Dec 2026. Production web and private TestFlight 176 on `66fc60a93` include Live Activity start by push and the fuller Watch push. Hosting gates passed after one repeat each. Signed Staging on the iPhone 17 Pro measured 4.1% CPU and -0.50 MiB/min. The installed production build, the Watch complication and billed usage after release remain unverified.
 - 21 Dec 2026. Production web and private TestFlight 173 on `41e6dc00e` include invite-only access and Apple and Google login. Owner verified Apple and Google login on Staging web and iPhone. Production registration denied and provider redirects checked. Production user consent, installed build and a full post-release UTC day of billed usage remain unverified.
 
