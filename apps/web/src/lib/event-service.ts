@@ -4653,12 +4653,13 @@ async function resolveSavedPlaceVisit(
     enabled: boolean;
     autoLog: boolean;
     radius: number;
+    archived: boolean;
   }>(
     `select logging_enabled and coalesce(visit_capture_opt_in, auto_log) as enabled,
-            auto_log as "autoLog", radius_meters as radius
-     from places where id = $1 and workspace_id = $2 and archived_at is null
+            auto_log as "autoLog", radius_meters as radius, archived_at is not null as archived
+     from places where id = $1 and workspace_id = $2 and (archived_at is null or archived_at >= $3::timestamptz)
      for share`,
-    [event.placeId, session.workspaceId]
+    [event.placeId, session.workspaceId, stoppedAt]
   )).rows[0] : undefined;
   const matchedSpecificRegion = event.source === "geofence_specific" && place != null &&
     place.radius <= 250 && event.rawPayload.radiusMeters === place.radius;
@@ -4702,6 +4703,10 @@ async function resolveSavedPlaceVisit(
   if (!place.autoLog) return candidate;
   // The iPhone saw two places at once, or never saw this one's exit: asked, never logged by itself.
   if (event.rawPayload.uncertain) return candidate;
+  // The place was archived or resized while this visit waited to be sent: the visit still happened.
+  const visitRadius = Number(event.rawPayload.radiusMeters);
+  if (place.archived || (event.source === "geofence_specific" && visitRadius > 0 && visitRadius <= 250 &&
+      visitRadius !== place.radius && durationMs <= 18 * 60 * 60_000)) return candidate;
   if (!matchedSpecificRegion || durationMs > 18 * 60 * 60_000) {
     return {
       ...candidate,

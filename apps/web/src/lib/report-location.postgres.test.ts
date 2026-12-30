@@ -88,6 +88,17 @@ describeWithDatabase("Reports location lines on disposable PostgreSQL (location 
     expect(await modeOf(await block("zz-tie-id"))).toEqual([{ mode: "walking", seconds: 3_600 }]);
   });
 
+  it("gives each block its version, so an edit from Reports is refused when the block has changed", async () => {
+    const id = await block("zz-version");
+    const { rows: [saved] } = await database!.query("select updated_at from time_entries where id = $1", [id]);
+    const { getReports } = await import("./report-service");
+    const { parseReportQueryInput } = await import("./report-filters");
+    const input = parseReportQueryInput({ range: "custom", from: "2026-10-21", to: "2026-10-21" },
+      { timeZone: "Europe/London", now: new Date("2026-10-22T12:00:00.000Z") });
+    const shown = (await getReports(session, input)).entries.find((entry) => entry.id === id)!;
+    expect(new Date(shown.updatedAt).getTime()).toBe(saved.updated_at.getTime());
+  });
+
   it("reads through the disposable database's pool", async () => {
     const { pool } = await import("./db");
     expect((pool as unknown as { options: { connectionString?: string } }).options.connectionString).toBe(databaseUrl);

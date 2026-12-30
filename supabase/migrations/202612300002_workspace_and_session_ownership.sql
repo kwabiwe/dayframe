@@ -6,18 +6,53 @@ alter table public.live_activity_push_tokens
 create index if not exists idx_live_activity_push_tokens_session
   on public.live_activity_push_tokens (session_id) where session_id is not null;
 
--- Live Activities already on a Lock Screen keep working: they take the account's one signed-in iPhone.
-update public.live_activity_push_tokens t
-set session_id = phone.session_id
+-- One registered before this has no session, and nothing says which phone made it: it stays without one, so its
+-- Stop and updates wait until that phone registers it again.
+
+-- Leaving a workspace ends the app sessions opened in it.
+create or replace function public.dayframe_end_removed_member_sessions()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.auth_sessions set revoked_at = now()
+  where user_id = old.user_id and workspace_id = old.workspace_id and revoked_at is null;
+  return null;
+end;
+$$;
+revoke all on function public.dayframe_end_removed_member_sessions() from public;
+
+drop trigger if exists end_removed_member_sessions on public.workspace_members;
+create trigger end_removed_member_sessions
+  after delete on public.workspace_members
+  for each row execute function public.dayframe_end_removed_member_sessions();
+
+update public.auth_sessions s set revoked_at = now()
+where s.revoked_at is null and not exists (
+  select 1 from public.workspace_members m where m.user_id = s.user_id and m.workspace_id = s.workspace_id
+);
+
+-- A timeline correction belongs to the phone or iPad whose day it changed. One made before this takes the
+-- device of the item it names when only one device has that item; otherwise it still applies by time alone.
+alter table public.location_timeline_corrections add column if not exists device_id text;
+update public.location_timeline_corrections c set device_id = item.device_id
 from (
-  select d.workspace_id, d.user_id, min(d.session_id::text)::uuid as session_id
-  from dayframe_sync.watch_sync_devices d
-  join public.auth_sessions s on s.id = d.session_id and s.revoked_at is null and s.expires_at > now()
-  group by d.workspace_id, d.user_id
-  having count(distinct d.session_id) = 1
-) phone
-where t.session_id is null and t.invalidated_at is null
-  and t.workspace_id = phone.workspace_id and t.user_id = phone.user_id;
+  select correction.id, min(segment.device_id) as device_id
+  from public.location_timeline_corrections correction
+  join public.activity_events event on event.id = correction.created_from_event_id
+  join (
+    select workspace_id, user_id, client_segment_id, device_id from public.stay_segments
+    union all
+    select workspace_id, user_id, client_segment_id, device_id from public.commute_segments
+  ) segment on segment.workspace_id = correction.workspace_id and segment.user_id = correction.user_id
+    and segment.client_segment_id = event.raw_payload ->> 'itemId'
+  where correction.device_id is null
+  group by correction.id
+  having count(distinct segment.device_id) = 1
+) item
+where item.id = c.id;
 
 -- When a person last cleared their location history: older readings that arrive later are not stored.
 create table if not exists dayframe_sync.location_evidence_purges (
@@ -99,3 +134,22 @@ create trigger check_workspace_references
 
 alter table dayframe_sync.location_evidence_purges enable row level security;
 revoke all on table dayframe_sync.location_evidence_purges from anon, authenticated;
+
+-- Health imports and learned places are one person's, like the location tables (202607200001): another member
+-- of the workspace can neither read nor change them with their own sign-in. The server is unaffected.
+do $$
+declare
+  table_name text;
+begin
+  foreach table_name in array array['learned_places', 'health_sleep_segments', 'health_workouts']
+  loop
+    execute format('alter table public.%I enable row level security', table_name);
+    execute format('drop policy if exists "workspace members can read" on public.%I', table_name);
+    execute format('drop policy if exists "workspace members can write" on public.%I', table_name);
+    execute format('drop policy if exists "users can manage own rows" on public.%I', table_name);
+    execute format(
+      'create policy "users can manage own rows" on public.%I for all using (user_id = auth.uid() and public.dayframe_is_workspace_member(workspace_id)) with check (user_id = auth.uid() and public.dayframe_is_workspace_member(workspace_id))',
+      table_name
+    );
+  end loop;
+end $$;

@@ -48,6 +48,7 @@ enum DayframeShortcutDirectEventClient {
     let activityId: String
     let entryId: String
     let clientEventId: String
+    let occurredAt: Date
   }
 
   private static let allowedAPIBaseURLs = Set([
@@ -223,7 +224,8 @@ enum DayframeShortcutDirectEventClient {
         token: pushToken.lowercased(),
         activityId: activityId,
         entryId: entryId,
-        clientEventId: event.localId
+        clientEventId: event.localId,
+        occurredAt: event.occurredAt
       ))
     else {
       DayframeShortcutDeliveryDiagnosticStore.record(.requestInvalid)

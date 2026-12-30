@@ -996,7 +996,8 @@ create table if not exists location_timeline_corrections (
   created_from_event_id uuid references activity_events(id) on delete set null,
   created_at timestamptz not null default now(),
   replaced_at timestamptz,
-  replaced_by_id uuid references location_timeline_corrections(id) on delete set null
+  replaced_by_id uuid references location_timeline_corrections(id) on delete set null,
+  device_id text
 );
 create index if not exists idx_location_timeline_corrections_span
   on location_timeline_corrections(workspace_id, user_id, span_started_at, span_stopped_at)

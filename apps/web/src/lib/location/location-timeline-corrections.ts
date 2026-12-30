@@ -59,16 +59,17 @@ function correctionFromRow(row: CorrectionRow): TimelineCorrection {
   };
 }
 
-/** The person's active corrections overlapping [from, to), oldest first, for replay to apply again. */
-export async function activeTimelineCorrections(client: pg.PoolClient, session: RequestSession, from: string, to: string) {
+/** The person's active corrections to this device's day overlapping [from, to), oldest first, for replay to apply again. */
+export async function activeTimelineCorrections(client: pg.PoolClient, session: RequestSession, from: string, to: string, deviceId: string) {
   const result = await client.query<CorrectionRow>(
     `select id, subject, kind, span_started_at as "spanStartedAt", span_stopped_at as "spanStoppedAt", target,
             created_at as "createdAt"
        from location_timeline_corrections
       where workspace_id = $1 and user_id = $2 and replaced_at is null
         and span_started_at < $4::timestamptz and span_stopped_at > $3::timestamptz
+        and (device_id is null or device_id = $5)
       order by created_at, id`,
-    [session.workspaceId, session.userId, from, to]);
+    [session.workspaceId, session.userId, from, to, deviceId]);
   return result.rows.map(correctionFromRow);
 }
 
@@ -78,13 +79,13 @@ export async function activeTimelineCorrections(client: pg.PoolClient, session: 
  */
 export async function withTimelineCorrections(
   client: pg.PoolClient, session: RequestSession, segments: LocationSegment[], processingAt: string,
-  joinedStayIds?: Map<string, string>
+  deviceId: string, joinedStayIds?: Map<string, string>
 ): Promise<LocationSegment[]> {
   if (!segments.length) return segments;
   const from = segments.reduce((min, segment) => Math.min(min, Date.parse(segment.startedAt)), Number.POSITIVE_INFINITY);
   const nowMs = Date.parse(processingAt);
   const to = segments.reduce((max, segment) => Math.max(max, segment.stoppedAt ? Date.parse(segment.stoppedAt) : nowMs), from);
-  const corrections = await activeTimelineCorrections(client, session, new Date(from).toISOString(), new Date(Math.max(to, from + 1)).toISOString());
+  const corrections = await activeTimelineCorrections(client, session, new Date(from).toISOString(), new Date(Math.max(to, from + 1)).toISOString(), deviceId);
   if (!corrections.length) return segments;
   // A place the person picked that has since been deleted (or a learned place no longer accepted) is no
   // longer theirs to apply: that correction is skipped, never written back (Codex r2 on #566).
@@ -111,6 +112,7 @@ export async function withTimelineCorrections(
 
 type SegmentRow = {
   id: string; startedAt: Date; stoppedAt: Date | null; createdFromEventId: string | null; metadata: Record<string, unknown>;
+  deviceId?: string | null;
 };
 
 type CorrectionReader = Pick<pg.PoolClient, "query">;
@@ -121,7 +123,8 @@ async function readSegment(
 ) {
   // Trusted table name; the item is the timeline's id for it (its client segment id).
   const result = await client.query<SegmentRow>(
-    `select id, started_at as "startedAt", stopped_at as "stoppedAt", created_from_event_id as "createdFromEventId", metadata
+    `select id, started_at as "startedAt", stopped_at as "stoppedAt", created_from_event_id as "createdFromEventId", metadata,
+            device_id as "deviceId"
        from ${table}
       where workspace_id = $1 and user_id = $2 and client_segment_id = $3 and status <> 'superseded'
       order by updated_at desc
@@ -510,19 +513,20 @@ export async function correctLocationTimeline(input: unknown, session: RequestSe
       [session.workspaceId, session.userId, JSON.stringify({ subject: applied.subject, kind: applied.kind, itemId: applied.itemId, target }), clientEventId]);
     const inserted = await client.query<CorrectionRow>(
       `insert into location_timeline_corrections
-         (workspace_id, user_id, subject, kind, span_started_at, span_stopped_at, target, created_from_event_id)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
+         (workspace_id, user_id, subject, kind, span_started_at, span_stopped_at, target, created_from_event_id, device_id)
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
        returning id, subject, kind, span_started_at as "spanStartedAt", span_stopped_at as "spanStoppedAt", target,
                  created_at as "createdAt"`,
       [session.workspaceId, session.userId, applied.subject, applied.kind, span.startedAt, span.stoppedAt,
-        JSON.stringify(target), event.rows[0].id]);
+        JSON.stringify(target), event.rows[0].id, row.deviceId ?? null]);
     const correction = correctionFromRow(inserted.rows[0]);
     // A newer correction of the same kind for the same item replaces the older one.
     const replaced = await client.query(
       `update location_timeline_corrections set replaced_at = now(), replaced_by_id = $1
         where workspace_id = $2 and user_id = $3 and id <> $1 and replaced_at is null
-          and subject = $4 and kind = $5 and span_started_at = $6::timestamptz and span_stopped_at = $7::timestamptz`,
-      [correction.id, session.workspaceId, session.userId, applied.subject, applied.kind, span.startedAt, span.stoppedAt]);
+          and subject = $4 and kind = $5 and span_started_at = $6::timestamptz and span_stopped_at = $7::timestamptz
+          and (device_id is null or device_id is not distinct from $8)`,
+      [correction.id, session.workspaceId, session.userId, applied.subject, applied.kind, span.startedAt, span.stoppedAt, row.deviceId ?? null]);
     if (inBlock && applied.kind === "place") {
       await moveBlocksToPlace(client, session, request.itemId, row, applied, correction.id, Boolean(replaced.rowCount));
     }

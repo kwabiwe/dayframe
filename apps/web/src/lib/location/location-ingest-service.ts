@@ -108,6 +108,17 @@ export async function ingestLocationEvidence(
     const cleared = new Set(purge ? batch.evidence
       .filter((item) => Date.parse(item.occurredAt) <= purge.purgedAt.getTime())
       .map((item) => item.clientEvidenceId) : []);
+    if (purge) {
+      // Its first delivery was stored and then cleared, whatever the phone's clock says about its readings.
+      const { rows: [received] } = await client.query<{ createdAt: Date }>(
+        `select created_at as "createdAt" from activity_events
+         where workspace_id = $1 and user_id = $2 and client_event_id = $3`,
+        [session.workspaceId, session.userId, batchEventId(batch)]
+      );
+      if (received && received.createdAt.getTime() <= purge.purgedAt.getTime()) {
+        for (const item of batch.evidence) cleared.add(item.clientEvidenceId);
+      }
+    }
     const outsideWindow = new Set([...outsideReplayWindow, ...cleared]);
     observeLocationStage(options, "evidence_cleanup");
     await client.query(

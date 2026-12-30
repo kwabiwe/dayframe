@@ -802,6 +802,7 @@ export function buildReportDataQuery(
               'confidence', pe.confidence,
               'reviewStatus', pe.review_status,
               'description', pe.description,
+              'updatedAt', pe.updated_at,
               'startedAt', pe.started_at,
               'stoppedAt', pe.stopped_at,
               'durationSeconds', pe.clipped_seconds,
@@ -924,6 +925,7 @@ class ReportSqlBuilder {
              te.review_status,
              te.description,
              te.started_at,
+             te.updated_at,
              te.stopped_at,
              coalesce(te.stopped_at, ${now}::timestamptz) as effective_stopped_at
       from time_entries te

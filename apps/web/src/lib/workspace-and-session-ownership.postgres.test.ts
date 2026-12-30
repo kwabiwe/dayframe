@@ -186,5 +186,26 @@ describeWithDatabase("Workspace and session ownership on disposable PostgreSQL",
     expect(result.acknowledgedEvidenceIds).toEqual(["reading-20", "reading-5"]);
     const { rows } = await database.query("select client_evidence_id from location_evidence where workspace_id = $1", [mine.session.workspaceId]);
     expect(rows.map((row) => row.client_evidence_id)).toEqual(["reading-5"]);
+
+    // Sent again after clearing, from a phone whose clock runs ahead: it was already here, so it stays cleared.
+    const batch = {
+      clientBatchId: `batch-${randomUUID()}`, deviceId: "qa-device", algorithmVersion: LOCATION_ENGINE_V2_CONFIG.algorithmVersion,
+      timeZone: "Europe/London", rolloutMode: "v2_shadow", evidence: [{ ...reading(-1), clientEvidenceId: "reading-ahead" }]
+    };
+    await ingestLocationEvidence(batch, mine.session);
+    await database.query("delete from location_evidence where workspace_id = $1", [mine.session.workspaceId]);
+    await database.query("update dayframe_sync.location_evidence_purges set purged_at = clock_timestamp() where workspace_id = $1", [mine.session.workspaceId]);
+    expect((await ingestLocationEvidence(batch, mine.session)).acknowledgedEvidenceIds).toEqual(["reading-ahead"]);
+    expect((await database.query("select 1 from location_evidence where workspace_id = $1", [mine.session.workspaceId])).rowCount).toBe(0);
+  });
+
+  it("ends a removed member's sessions in that workspace", async () => {
+    const { inspectLocalSession } = await import("./auth/local");
+    const guest = await person("Guest", mine.session.workspaceId);
+    expect((await inspectLocalSession(guest.token)).reason).toBe("session_valid");
+    await database.query("delete from workspace_members where workspace_id = $1 and user_id = $2", [mine.session.workspaceId, guest.session.userId]);
+    expect((await inspectLocalSession(guest.token)).reason).toBe("session_revoked");
+    expect((await inspectLocalSession(mine.token)).reason).toBe("session_valid");
+    await database.query("delete from users where id = $1", [guest.session.userId]);
   });
 });

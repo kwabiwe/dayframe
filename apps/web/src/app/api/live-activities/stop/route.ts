@@ -5,7 +5,7 @@ import {
   isDatabaseReadinessError,
   isMissingRequiredColumnError
 } from "@/lib/db";
-import { processActivityEvent } from "@/lib/event-service";
+import { processActivityEvent, TimerStopBeforeStartError } from "@/lib/event-service";
 import {
   LiveActivityControlError,
   resolveLiveActivityControlSession
@@ -16,7 +16,9 @@ const StopSchema = z.object({
   token: z.string().regex(/^[0-9a-f]+$/i).min(32).max(512),
   activityId: z.string().trim().min(1).max(128),
   entryId: z.string().uuid(),
-  clientEventId: z.string().trim().min(1).max(160)
+  clientEventId: z.string().trim().min(1).max(160),
+  // When Stop was tapped; older apps send none.
+  occurredAt: z.string().datetime({ offset: true }).optional()
 });
 
 export async function POST(request: Request) {
@@ -30,7 +32,7 @@ export async function POST(request: Request) {
     const result = await processActivityEvent({
       source: "shortcut",
       type: "timer_stop",
-      occurredAt: new Date(),
+      occurredAt: new Date(Math.min(Date.now(), stop.occurredAt ? Date.parse(stop.occurredAt) : Infinity)),
       clientEventId: stop.clientEventId,
       rawPayload: {
         origin: "ios_live_activity",
@@ -57,6 +59,12 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Live Activity control is unavailable." },
         { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    if (error instanceof TimerStopBeforeStartError) {
+      return NextResponse.json(
+        { code: error.code, error: error.message },
+        { status: error.status, headers: { "Cache-Control": "no-store" } }
       );
     }
     if (isMissingRequiredColumnError(error) || isDatabaseReadinessError(error)) {

@@ -185,13 +185,25 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(shortWithoutFix.reviewItemId).toBeUndefined();
     expect(shortWithoutFix.timeEntryId).toBeUndefined();
 
+    // Resized or archived while the visit waited on the phone: it happened, so it is asked, never dropped.
+    const resized = visit(230);
+    const late = await processActivityEvent({ ...resized, rawPayload: { ...resized.rawPayload, radiusMeters: 120 } }, session);
+    expect(late.reviewItemId).toBeDefined();
+    expect(late.timeEntryId).toBeUndefined();
+    await pool.query("update places set archived_at = now() where id = $1", [placeId]);
+    const archivedSince = await processActivityEvent(visit(260), session);
+    expect(archivedSince.reviewItemId).toBeDefined();
+    await pool.query("update places set archived_at = now() - interval '6 hours' where id = $1", [placeId]);
+    expect((await processActivityEvent(visit(290), session)).candidate.action).toBe("record_only");
+    await pool.query("update places set archived_at = null where id = $1", [placeId]);
+
     expect(await patch({ visitCaptureOptIn: false })).toBe(200);
     const revoked = await processActivityEvent(visit(120), session);
     expect(revoked.candidate.action).toBe("record_only");
     expect(revoked.reviewItemId).toBeUndefined();
     expect(revoked.timeEntryId).toBeUndefined();
     const stats = await getPlaceVisitStats(session);
-    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 4 })]);
+    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 5 })]);
   });
 
   it("a name-only PATCH keeps the place's logging defaults and other fields", async () => {

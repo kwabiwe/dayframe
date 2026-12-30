@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/event-service", () => ({
-  processActivityEvent: mocks.processActivityEvent
+  processActivityEvent: mocks.processActivityEvent,
+  TimerStopBeforeStartError: class TimerStopBeforeStartError extends Error { status = 422; code = "timer_stop_before_start"; }
 }));
 
 vi.mock("@/lib/live-activity-push", () => ({
@@ -73,6 +74,19 @@ describe("/api/live-activities/stop", () => {
       }
     }, session);
     expect(mocks.scheduleLiveActivityNotification).toHaveBeenCalledWith(session);
+  });
+
+  it("ends the block when Stop was tapped, never later than now", async () => {
+    const stop = (occurredAt: string) => POST(new Request("https://dayframe.test/api/live-activities/stop", {
+      method: "POST", body: JSON.stringify({ ...body, occurredAt })
+    }));
+    const tapped = new Date(Date.now() - 20_000);
+    expect((await stop(tapped.toISOString())).status).toBe(201);
+    expect(mocks.processActivityEvent.mock.lastCall![0].occurredAt).toEqual(tapped);
+    // A phone clock that runs ahead cannot end a block in the future.
+    await stop(new Date(Date.now() + 3_600_000).toISOString());
+    expect(mocks.processActivityEvent.mock.lastCall![0].occurredAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect((await stop("yesterday")).status).toBe(400);
   });
 
   it("returns idempotent duplicate delivery as success", async () => {

@@ -256,7 +256,7 @@ export async function replayLocationEvidence(
   // them again to the whole day would undo the order they were made in (Codex r4 on #603).
   // Stays "I didn't leave" folded into another: the journey in progress from one leaves the one that stands for it.
   const joinedStayIds = new Map<string, string>();
-  const corrected = await withTimelineCorrections(client, session, output.segmentUpserts, options.processingAt, joinedStayIds);
+  const corrected = await withTimelineCorrections(client, session, output.segmentUpserts, options.processingAt, options.deviceId, joinedStayIds);
   const protectedReplacement = await excludeProtectedReplacements(client, session, options, corrected, output.acceptedEvidence, places,
     output.broadReadingTimes);
   const seen = new Set<LocationSegment>(corrected);
@@ -265,7 +265,7 @@ export async function replayLocationEvidence(
   const rebuilt = protectedReplacement.segments.filter((segment) => !seen.has(segment) &&
     !(segment.kind === "commute" && segment.shapedByCorrection));
   const rebuiltCorrected = rebuilt.length
-    ? new Map((await withTimelineCorrections(client, session, rebuilt, options.processingAt)).map((segment) => [segment.clientSegmentId, segment]))
+    ? new Map((await withTimelineCorrections(client, session, rebuilt, options.processingAt, options.deviceId)).map((segment) => [segment.clientSegmentId, segment]))
     : null;
   const segments = rebuiltCorrected
     ? protectedReplacement.segments.flatMap((segment) => seen.has(segment) || (segment.kind === "commute" && segment.shapedByCorrection) ? [segment]

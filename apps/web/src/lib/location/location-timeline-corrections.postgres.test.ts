@@ -220,7 +220,9 @@ describeWithDatabase("timeline corrections on disposable PostgreSQL (location v4
         { kind: "stay", clientSegmentId: "seg-a", startedAt: at(0), stoppedAt: at(480), placeId: null, learnedPlaceId: null, placeMatchKind: "unknown" },
         { kind: "commute", clientSegmentId: "trip-2", startedAt: at(700), stoppedAt: at(760) }
       ] as Parameters<typeof withTimelineCorrections>[2];
-      const corrected = await withTimelineCorrections(client, session, segments, at(1_000));
+      const corrected = await withTimelineCorrections(client, session, segments, at(1_000), "device-1");
+      // Another iPhone or iPad was somewhere else at the same time: its day keeps its own places and times.
+      expect(await withTimelineCorrections(client, session, segments, at(1_000), "device-2")).toBe(segments);
       expect(corrected.map((segment) => [segment.clientSegmentId, segment.startedAt, segment.stoppedAt, "setByYou" in segment]))
         .toEqual([["seg-a", at(10), at(470), true]]);
       await expect(client.query(
@@ -301,7 +303,7 @@ describeWithDatabase("timeline corrections on disposable PostgreSQL (location v4
     try {
       const replayed = await withTimelineCorrections(client, session, [
         { kind: "stay", clientSegmentId: "seg-c", startedAt: at(760), stoppedAt: null, placeId: null, learnedPlaceId: null, placeMatchKind: "unknown" }
-      ] as Parameters<typeof withTimelineCorrections>[2], at(1_000));
+      ] as Parameters<typeof withTimelineCorrections>[2], at(1_000), "device-1");
       expect(replayed[0]).toMatchObject({ placeId: null });
     } finally {
       client.release();
