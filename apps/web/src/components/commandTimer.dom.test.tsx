@@ -46,6 +46,19 @@ describe("Blocks command block", () => {
     expect(screen.getByText("Added 45m to Focus.")).not.toBeNull();
   });
 
+  it("sends an unconfirmed duration command again under the same id and times, and a confirmed one afresh", async () => {
+    runtime = runtimeFixture({ categoryId: "focus", description: "Plan launch 45m" });
+    const create = runtime.createManualEntry as ReturnType<typeof vi.fn>;
+    create.mockResolvedValueOnce({ ok: false, unconfirmed: true, error: "Not confirmed" });
+    render(<PersistentTimerBar />);
+    const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add 45m ending now" })); });
+    await press();
+    await press();
+    expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+    await press();
+    expect(create.mock.calls[2][1]).not.toBe(create.mock.calls[0][1]);
+  });
+
   // Codex r5 on #361: only a choice from the `@` Activities list sets the activity and removes
   // its `@query`; an `@word` left in the text is description text, saved as written.
   it("a typed @word left in the text does not change the activity square", () => {
@@ -192,6 +205,8 @@ describe("Command block menus and switch toasts (UIA-202/209/210)", () => {
     const covering = timeEntry({ id: "b", startedAt: "2026-08-14T09:30:00.000Z", stoppedAt: "2026-08-14T09:40:00.000Z" });
     expect(guard({ ...(runtime.shellData as BootstrapData), activeEntry: null, entries: [covering] })).toContain("covers that time");
     expect(guard({ ...(runtime.shellData as BootstrapData), activeEntry: null, entries: [] })).toBeNull();
+    // Never into another account or workspace.
+    expect(guard({ ...(runtime.shellData as BootstrapData), activeEntry: null, entries: [], workspace: { id: "other" } } as unknown as BootstrapData)).toContain("changed");
   });
 
   it("says why a refused restore cannot happen, and offers Try again with the same start after a failure (Codex r1 on #469)", async () => {
@@ -468,6 +483,7 @@ function runtimeFixture(overrides: {
     entries: activeEntry ? [activeEntry] : [],
     tags: [{ id: "deep-work", name: "Deep work", normalizedName: "deep work", usageCount: 2 }],
     taskSuggestions: overrides.taskSuggestions ?? [],
+    user: { id: "user" },
     workspace: { id: "workspace", name: "Personal" }
   } as unknown as BootstrapData;
   return {

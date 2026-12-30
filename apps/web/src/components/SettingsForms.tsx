@@ -484,23 +484,34 @@ export function TripLoggingSwitch({ refresh, revision, stored, userId }: {
   );
 }
 
-export function DataPrivacySettings() {
-  const [confirmDelete, setConfirmDelete] = useState(false);
+export function DataPrivacySettings({ userId, workspaceId }: { userId: string; workspaceId: string }) {
+  /** Whose history the open confirmation is about: the server refuses any other owner's. */
+  const [confirming, setConfirming] = useState<{ userId: string; workspaceId: string } | null>(null);
+  const confirmDelete = confirming?.userId === userId && confirming.workspaceId === workspaceId;
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function deleteEvidence() {
-    if (deleting) return;
+    if (deleting || !confirming) return;
     setDeleting(true);
     setMessage(null);
     setError(null);
     try {
-      const response = await clientFetch("/api/location/evidence", { method: "DELETE" });
+      const response = await clientFetch("/api/location/evidence", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(confirming)
+      });
+      if (response.status === 409) {
+        setConfirming(null);
+        setError("The account or workspace changed, so nothing was deleted. Reload this page, then try again.");
+        return;
+      }
       if (!response.ok) throw new Error("Unable to delete recent location evidence.");
       const payload = (await response.json()) as { deletedEvidenceCount?: number };
       const count = payload.deletedEvidenceCount ?? 0;
-      setConfirmDelete(false);
+      setConfirming(null);
       setMessage(count === 1 ? "Deleted 1 recent location evidence item." : `Deleted ${count} recent location evidence items.`);
     } catch {
       setError("Unable to delete recent location evidence. Check your connection and try again.");
@@ -534,7 +545,7 @@ export function DataPrivacySettings() {
         label="Recent location evidence"
         detail="Recent location evidence is normally deleted after 7 days. Blocks and saved places stay."
         action={(
-          <Button variant="danger" compact onClick={() => setConfirmDelete(true)}>
+          <Button variant="danger" compact onClick={() => setConfirming({ userId, workspaceId })}>
             Delete recent evidence
           </Button>
         )}
@@ -547,13 +558,13 @@ export function DataPrivacySettings() {
           description="This removes recent raw location evidence for your current account and workspace."
           footer={(
             <>
-              <Button variant="ghost" disabled={deleting} onClick={() => setConfirmDelete(false)}>Cancel</Button>
+              <Button variant="ghost" disabled={deleting} onClick={() => setConfirming(null)}>Cancel</Button>
               <Button variant="danger" disabled={deleting} onClick={() => void deleteEvidence()}>
                 {deleting ? "Deleting…" : "Delete evidence"}
               </Button>
             </>
           )}
-          onClose={() => setConfirmDelete(false)}
+          onClose={() => setConfirming(null)}
           role="alertdialog"
           title="Delete recent location evidence?"
         >

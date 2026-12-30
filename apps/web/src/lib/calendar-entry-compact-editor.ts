@@ -28,6 +28,8 @@ export type CalendarEntryCompactPatch = {
   tagNames?: string[];
   startedAt?: string;
   stoppedAt?: string;
+  /** The version whose times were edited: the server refuses new times for a block written since. */
+  expectedUpdatedAt?: string;
 };
 
 export type CalendarEntryCompactSavePlan = {
@@ -92,6 +94,10 @@ export const emptyCalendarEntryCompactDirty: CalendarEntryCompactDirty = {
   stoppedAtTime: false,
   duration: false
 };
+
+export function calendarEntryCompactTimesEdited(dirty: CalendarEntryCompactDirty, draft: Pick<CalendarEntryCompactDraft, "temporalOwner">) {
+  return draft.temporalOwner !== "source" || dirty.startedAtDate || dirty.startedAtTime || dirty.stoppedAtDate || dirty.stoppedAtTime || dirty.duration;
+}
 
 export function calendarEntryCompactInitialDraft(entry: TimeEntryRow): CalendarEntryCompactDraft {
   return initialDraft({
@@ -342,11 +348,10 @@ export function buildCalendarEntryCompactSavePlan({
   const description = draft.description.trim() || null;
   const categoryId = draft.categoryId || null;
   const tagNames = [...draft.tagNames];
-  const window = resolveDraftWindow({
-    draft,
-    originalStartedAt: entry.startedAt,
-    originalStoppedAt: entry.stoppedAt
-  });
+  // Times nobody edited here are the block's own, so a correction made elsewhere is never undone.
+  const window = calendarEntryCompactTimesEdited(dirty, draft)
+    ? resolveDraftWindow({ draft, originalStartedAt: entry.startedAt, originalStoppedAt: entry.stoppedAt })
+    : { startedAt: entry.startedAt, stoppedAt: entry.stoppedAt };
   validateStartNotFuture(window.startedAt, now);
   validateFinishDayNotAfterToday(window.stoppedAt, entry.stoppedAt, now);
 

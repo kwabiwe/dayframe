@@ -28,7 +28,7 @@ import { SwitchActivityDialog } from "@/components/SwitchActivityDialog";
 import { displayTypedTime, maskTimeInput, parseTimeInput } from "@/lib/calendar-grid";
 import { useClockFormat } from "@/components/ClockFormat";
 import { timeEntryAccentColor, timeEntryTitle } from "@/lib/display";
-import { dateTimeLocalInputToIso, formatClockDuration, formatDuration, formatTime } from "@/lib/format";
+import { formatClockDuration, formatDuration, formatTime, localMinuteNearest } from "@/lib/format";
 import { validateManualTimeEntryWindow } from "@/lib/manual-time-entry";
 import type { BootstrapData } from "@/lib/queries";
 import { searchTaskSuggestions } from "@/lib/task-suggestion-search";
@@ -101,6 +101,10 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   // "Switched to …" / "Already recording …" after a quick start (UIA-209; no Undo: no un-switch).
   const [notice, setNotice] = useState<TimerNotice | null>(null);
+  /** What the start panel opened on, so saving it acts on that block and that instant. */
+  const [startEditing, setStartEditing] = useState<{ entryId: string; startedAt: string; date: string; time: string } | null>(null);
+  /** The last "30m …" command whose save was never confirmed: sent again exactly as it was. */
+  const unconfirmedCommandRef = useRef<{ key: string; commandId: string; startedAt: string; stoppedAt: string } | null>(null);
   const noticeSequence = useRef(0);
   // Phones get the shorter idle prompt (UIA-210); measured after hydration.
   const [narrowCommand, setNarrowCommand] = useState(false);
@@ -380,13 +384,18 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
       const stoppedAt = new Date();
       stoppedAt.setSeconds(0, 0);
       const startedAt = new Date(stoppedAt.getTime() - command.durationSeconds * 1000);
+      const key = JSON.stringify([data!.user.id, data!.workspace.id, submitted]);
+      const save = unconfirmedCommandRef.current?.key === key ? unconfirmedCommandRef.current : {
+        key, commandId: newBlockCommandId("manual"), startedAt: startedAt.toISOString(), stoppedAt: stoppedAt.toISOString()
+      };
       const outcome = await createManualEntry({
         categoryId: categoryId || undefined,
         description: command.description || undefined,
         tagNames: submitted.tagNames,
-        startedAt: startedAt.toISOString(),
-        stoppedAt: stoppedAt.toISOString()
-      });
+        startedAt: save.startedAt,
+        stoppedAt: save.stoppedAt
+      }, save.commandId);
+      unconfirmedCommandRef.current = !outcome.ok && outcome.unconfirmed ? save : null;
       if (!outcome.ok) {
         setCommandNotice(outcome.error);
         return;
@@ -524,6 +533,7 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
     const discarded = active;
     if (!discarded) return;
     const restoreDraft = { ...timerDraft };
+    const owner = data!;
     const name = timeEntryTitle({
       ...discarded,
       description: restoreDraft.description.trim() || discarded.description,
@@ -538,7 +548,9 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
     // the same start, so the discarded time is never lost to a later retry (Codex r1 on #469).
     const restore = async () => {
       const outcome = await startTimer(restoreDraft, {
-        guard: (snapshot) => discardedBlockRestoreBlocker(snapshot, discarded),
+        guard: (snapshot) => snapshot.user.id !== owner.user.id || snapshot.workspace.id !== owner.workspace.id
+          ? DISCARD_RESTORE_REFUSALS[2]
+          : discardedBlockRestoreBlocker(snapshot, discarded),
         startedAt: discarded.startedAt
       });
       if (outcome.ok) return;
@@ -643,16 +655,25 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
   function openStartEditor() {
     if (!active) return;
     const startedAt = new Date(active.startedAt);
-    setStartDateDraft(dateKey(startedAt));
-    setStartTimeDraft(`${startedAt.getHours().toString().padStart(2, "0")}:${startedAt.getMinutes().toString().padStart(2, "0")}`);
+    const date = dateKey(startedAt);
+    const time = `${startedAt.getHours().toString().padStart(2, "0")}:${startedAt.getMinutes().toString().padStart(2, "0")}`;
+    setStartEditing({ entryId: active.id, startedAt: active.startedAt, date, time });
+    setStartDateDraft(date);
+    setStartTimeDraft(time);
     setStartEditError(null);
     setStartDatePickerOpen(false);
     setStartEditorOpen(true);
   }
 
   async function saveStartTime() {
+    if (!startEditing) return;
+    if (startDateDraft === startEditing.date && startTimeDraft === startEditing.time) {
+      setStartEditorOpen(false);
+      window.requestAnimationFrame(() => focusQuietly(startEditorTriggerRef.current));
+      return;
+    }
     const time = parseTimeInput(startTimeDraft);
-    const startedAt = time ? dateTimeLocalInputToIso(`${startDateDraft}T${time}`) : null;
+    const startedAt = time ? localMinuteNearest(`${startDateDraft}T${time}`, startEditing.startedAt) : null;
     if (!startedAt) {
       setStartEditError("Use a valid start date and time.");
       return;
@@ -661,7 +682,8 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
       setStartEditError("Start time cannot be in the future.");
       return;
     }
-    const outcome = await updateActiveStartTime(startedAt);
+    // Only the block this panel opened: never one that replaced it meanwhile.
+    const outcome = await updateActiveStartTime(startedAt, { expectedEntryIds: [startEditing.entryId] });
     if (outcome.ok) {
       setStartEditorOpen(false);
       // Focus goes back to the clock without a ring box until the keyboard is used (owner, 30 Oct 2026).
@@ -1185,13 +1207,13 @@ function ManualEntryEditor({
     tagNames: string[];
     startedAt: string;
     stoppedAt: string;
-  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  }, commandId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }) {
   // Fixed for this opening, so a re-render never moves the draft under the person.
   const [capturedNow] = useState(() => new Date());
   const [source] = useState(() => manualEntrySource(data.dateRange.selectedDate));
 
-  async function save(plan: CalendarEntryCompactCreatePlan) {
+  async function save(plan: CalendarEntryCompactCreatePlan, commandId: string) {
     const { startedAt, stoppedAt } = plan.input;
     // No day after today (owner decision D2), however Start or Finish was set (Codex r1 on #422).
     const todayKey = dateKey(new Date());
@@ -1204,7 +1226,7 @@ function ManualEntryEditor({
     } catch (validationError) {
       return { ok: false, error: validationError instanceof Error ? validationError.message : "Check the time values." } as const;
     }
-    return onCreate({ ...plan.input, ...validatedWindow });
+    return onCreate({ ...plan.input, ...validatedWindow }, commandId);
   }
 
   return (

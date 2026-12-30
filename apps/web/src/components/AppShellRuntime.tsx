@@ -57,6 +57,7 @@ import {
   timerDraftForEntry,
   timerDraftsEqual,
   timerDraftVersion,
+  BLOCK_NOT_RUNNING_MESSAGE,
   type TimerDetailField,
   type TimerDraft,
   type TimerDraftInput,
@@ -76,6 +77,8 @@ type CategoryMutationOutcome =
   | { ok: true; category: CategoryRow }
   | { ok: false; error: string };
 
+type ManualEntryOutcome = { ok: true } | { ok: false; error: string; unconfirmed?: boolean };
+
 type ManualEntryInput = {
   categoryId?: string;
   description?: string;
@@ -89,7 +92,8 @@ type RuntimeContext = {
   clearTimerError: () => void;
   closeManualEntry: () => void;
   createCategory: (name: string, color?: DayframePaletteKey, icon?: string) => Promise<CategoryMutationOutcome>;
-  createManualEntry: (input: ManualEntryInput) => Promise<MutationOutcome>;
+  /** `commandId` names one draft: saving it again after a lost reply never adds a second block. */
+  createManualEntry: (input: ManualEntryInput, commandId: string) => Promise<ManualEntryOutcome>;
   deleteActiveTimer: () => Promise<MutationOutcome>;
   /**
    * Splits the running block at `atMs` (owner 28 Oct 2026, as Toggl): it ends there, and its second part
@@ -1765,12 +1769,37 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     };
   }, [keepWorkspaceDraft, pendingOwner, restorePendingDetails]);
 
+  // An editor's save to the running block. Bounded, so a stalled one never holds Stop back; each attempt
+  // carries one command id, so a repeat of an edit that landed changes nothing.
+  const deliverRunningEdit = useCallback(async (targetId: string, body: Record<string, unknown>, fallback: string) => {
+    const generation = workspaceGenerationRef.current;
+    const commandId = newBlockCommandId("edit");
+    const result = await deliverWebTimerWrite(async (signal) => {
+      const response = await sendDetailsPatch(targetId, body, undefined, { signal, commandId });
+      if (response.status >= 500) return null;
+      if (!response.ok && response.status !== 409) {
+        const error = await responseError(response, `${fallback}: ${response.status}`);
+        return signal.aborted ? null : { kind: "refused" as const, error };
+      }
+      const reply = await readTimerDetailsReply(response);
+      if (signal.aborted) return null;
+      if (reply.kind !== "saved") return { kind: "conflict" as const, entry: reply.kind === "conflict" ? reply.entry : undefined };
+      return { kind: "saved" as const, updatedAt: reply.entry ? serverVersion(reply.entry.updatedAt) : reply.updatedAt ?? undefined };
+    }, () => generation === workspaceGenerationRef.current);
+    if (result) return result;
+    if (generation === workspaceGenerationRef.current) void refresh({ force: true });
+    return { kind: "refused" as const, error: "tocblocs couldn’t confirm this change. Check the block before trying again." };
+  }, [refresh, sendDetailsPatch]);
+
   const updateActiveEntryFromCalendarUntracked = useCallback(async (
     input: ActiveEntryCompactMutationInput
   ): Promise<MutationOutcome> => {
     const snapshot = dataRef.current;
     if (!snapshot?.activeEntry) return { ok: false, error: "There is no running block to edit." };
     const activeEntry = snapshot.activeEntry;
+    if ((serverEntryId(input.entryId) ?? input.entryId) !== (serverEntryId(activeEntry.id) ?? activeEntry.id)) {
+      return { ok: false, error: BLOCK_NOT_RUNNING_MESSAGE };
+    }
     const draftSnapshot = draftRef.current;
     const previousBase = baseFor(activeEntry);
     refreshRequestRef.current += 1;
@@ -1797,15 +1826,9 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         }, entryId);
         detailsSavesInFlightRef.current += 1;
         try {
-          const response = await clientFetch(`/api/time-entries/${entryId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-          });
-          if (!response.ok) {
-            throw new Error(await responseError(response, `Unable to save the block details: ${response.status}`));
-          }
-          return (await response.json()) as { updatedAt?: string };
+          const saved = await deliverRunningEdit(serverEntryId(entryId) ?? entryId, { ...payload }, "Unable to save the block details");
+          if (saved.kind !== "saved") throw new Error(saved.kind === "conflict" ? DETAILS_CONFLICT_MESSAGE : saved.error);
+          return { updatedAt: saved.updatedAt };
         } finally {
           detailsSavesInFlightRef.current -= 1;
         }
@@ -1816,7 +1839,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       snapshot
     });
     return outcome;
-  }, [baseFor, commitData, refresh, setTimerDraft, setTimerDraftBase]);
+  }, [baseFor, commitData, deliverRunningEdit, refresh, serverEntryId, setTimerDraft, setTimerDraftBase]);
   const updateActiveEntryFromCalendar = useCallback(
     (...args: Parameters<typeof updateActiveEntryFromCalendarUntracked>) => trackTimerAction(() => updateActiveEntryFromCalendarUntracked(...args)),
     [updateActiveEntryFromCalendarUntracked, trackTimerAction]
@@ -1854,31 +1877,26 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       try {
         // A block shown at its optimistic id right after an accepted Start is edited at its real id
         // ("← From 10:15" edits the start straight after starting).
-        const response = await clientFetch(`/api/time-entries/${serverEntryId(snapshot.activeEntry!.id) ?? snapshot.activeEntry!.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          // No `stoppedAt`: this tab's copy says "running", and echoing that would reopen a block
-          // another device stopped meanwhile; the server checks the start against the row's own end
-          // (stability audit 22 Oct 2026, Codex on #527).
-          body: JSON.stringify({
-            ...(patch?.body ?? {}),
-            startedAt
-          })
-        });
-        if (response.status === 409) {
-          const conflict = await response.json().catch(() => null) as { entry?: TimeEntryRow } | null;
-          if (!adoptServerDetails(snapshot.activeEntry!.id, conflict?.entry)) {
+        // No `stoppedAt`: this tab's copy says "running", and echoing that would reopen a block
+        // another device stopped meanwhile; the server checks the start against the row's own end
+        // (stability audit 22 Oct 2026, Codex on #527).
+        const saved = await deliverRunningEdit(
+          serverEntryId(snapshot.activeEntry!.id) ?? snapshot.activeEntry!.id,
+          { ...(patch?.body ?? {}), startedAt },
+          "Unable to update start time"
+        );
+        if (saved.kind === "conflict") {
+          if (!adoptServerDetails(snapshot.activeEntry!.id, saved.entry)) {
             commitData(snapshot, "optimistic");
             setTimerDraftBase(base, snapshot.activeEntry!.id);
           }
           setTimerError(DETAILS_CONFLICT_MESSAGE);
           return { ok: false, error: DETAILS_CONFLICT_MESSAGE } as const;
         }
-        if (!response.ok) throw new Error(await responseError(response, `Unable to update start time: ${response.status}`));
-        const result = (await response.json()) as { updatedAt?: string };
-        if (result.updatedAt && dataRef.current) {
+        if (saved.kind === "refused") throw new Error(saved.error);
+        if (saved.updatedAt && dataRef.current) {
           commitData(
-            applyAuthoritativeActiveEntryVersion(dataRef.current, snapshot.activeEntry!.id, result.updatedAt),
+            applyAuthoritativeActiveEntryVersion(dataRef.current, snapshot.activeEntry!.id, saved.updatedAt),
             "canonical"
           );
         }
@@ -1898,23 +1916,35 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       await refresh({ force: true });
     }
     return result.ran ? result.value : { ok: false, error: "A block update is already in progress." };
-  }, [adoptServerDetails, baseFor, commitData, refresh, serverEntryId, setTimerDraftBase]);
+  }, [adoptServerDetails, baseFor, commitData, deliverRunningEdit, refresh, serverEntryId, setTimerDraftBase]);
   const updateActiveStartTime = useCallback(
     (...args: Parameters<typeof updateActiveStartTimeUntracked>) => trackTimerAction(() => updateActiveStartTimeUntracked(...args)),
     [updateActiveStartTimeUntracked, trackTimerAction]
   );
 
-  const createManualEntry = useCallback(async (input: ManualEntryInput): Promise<MutationOutcome> => {
+  const createManualEntry = useCallback(async (
+    input: ManualEntryInput, commandId: string
+  ): Promise<ManualEntryOutcome> => {
+    const generation = workspaceGenerationRef.current;
+    const sameOwner = () => generation === workspaceGenerationRef.current;
     const result = await mutationGateRef.current.run(async () => {
       setIsTimerBusy(true);
       try {
-        const response = await clientFetch("/api/time-entries", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "manual", ...input })
-        });
-        if (!response.ok) throw new Error(await responseError(response, `Unable to add the block: ${response.status}`));
-        return { ok: true } as const;
+        const delivered = await deliverWebTimerWrite<ManualEntryOutcome>(async (signal) => {
+          const response = await clientFetch("/api/time-entries", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [TIME_ENTRY_CLIENT_COMMAND_ID_HEADER]: commandId },
+            body: JSON.stringify({ mode: "manual", ...input }),
+            signal
+          });
+          if (response.status >= 500) return null;
+          if (response.ok) return { ok: true };
+          return { ok: false, error: await responseError(response, `Unable to add the block: ${response.status}`) };
+        }, sameOwner);
+        return delivered ?? {
+          ok: false, unconfirmed: true,
+          error: "tocblocs couldn’t confirm the new block. Try again: it won’t be added twice."
+        } as const;
       } catch (error) {
         return { ok: false, error: errorMessage(error, "Unable to add this block.") } as const;
       } finally {

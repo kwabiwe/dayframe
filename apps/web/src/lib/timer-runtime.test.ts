@@ -403,7 +403,7 @@ describe("shell timer runtime", () => {
       gate,
       getCurrentData: () => data,
       getCurrentDraft: () => draft,
-      input: { plan: compactPlan() },
+      input: { entryId: "active-calendar", plan: compactPlan() },
       refresh,
       send: async (entryId, payload) => {
         requests.push({ entryId, payload: { ...payload } });
@@ -460,7 +460,7 @@ describe("shell timer runtime", () => {
       gate: createTimerMutationGate(),
       getCurrentData: () => data,
       getCurrentDraft: () => draft,
-      input: { plan },
+      input: { entryId: "active-calendar", plan },
       refresh: async () => undefined,
       send,
       setBusy: () => undefined,
@@ -492,7 +492,7 @@ describe("shell timer runtime", () => {
       gate: createTimerMutationGate(),
       getCurrentData: () => data,
       getCurrentDraft: () => draft,
-      input: { plan: compactPlan() },
+      input: { entryId: "active-calendar", plan: compactPlan() },
       refresh: async () => undefined,
       send: async () => { throw new Error("Server kept the previous timer"); },
       setBusy: (nextBusy) => { busy = nextBusy; },
@@ -524,7 +524,7 @@ describe("shell timer runtime", () => {
         gate: createTimerMutationGate(),
         getCurrentData: () => data,
         getCurrentDraft: () => draft,
-        input: { plan: compactPlan() },
+        input: { entryId: "active-calendar", plan: compactPlan() },
         refresh: async () => undefined,
         send: async () => {
           if (change === "a workspace switch") {

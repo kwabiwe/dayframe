@@ -59,7 +59,7 @@ describe("command timer start panel", () => {
     expect((screen.getByLabelText("Time") as HTMLInputElement).value).toBe(hhmm);
 
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(runtime.updateActiveStartTime).toHaveBeenCalledWith(stoppedAt.toISOString());
+    expect(runtime.updateActiveStartTime).toHaveBeenCalledWith(stoppedAt.toISOString(), { expectedEntryIds: ["running"] });
     await waitFor(() => expect(panel.classList.contains("is-open")).toBe(false));
   });
 

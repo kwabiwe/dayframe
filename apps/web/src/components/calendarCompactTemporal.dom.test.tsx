@@ -72,6 +72,7 @@ describe("Calendar compact temporal DOM", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0].payload).toEqual({
+      expectedUpdatedAt: expect.any(String),
       startedAt: localIso(`2026-08-02T${savedStart}`),
       stoppedAt: localIso(`2026-08-02T${savedFinish}`)
     });
@@ -502,7 +503,7 @@ describe("End time inference (owner, 21 Oct 2026)", () => {
 
     await user.tab();
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(onSave.mock.calls[0][0].payload).toEqual({ stoppedAt: localIso("2026-08-02T21:30") });
+    expect(onSave.mock.calls[0][0].payload).toEqual({ expectedUpdatedAt: expect.any(String), stoppedAt: localIso("2026-08-02T21:30") });
   });
 
   it("reads an End at or before Start's time as the next day (+1), never over 24 h", async () => {

@@ -173,7 +173,7 @@ describe("Calendar click-to-create DOM interactions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add block" }));
 
     await waitFor(() => expect(runtime.createManualEntry).toHaveBeenCalledOnce());
-    expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({ tagNames: ["New tag"] }));
+    expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({ tagNames: ["New tag"] }), expect.stringMatching(/^web-manual-/));
   });
 
   it("does not reset or replace a dirty editor when the selected block is double-clicked", async () => {
@@ -611,7 +611,7 @@ describe("Calendar drag-to-create and 5-minute resize (W13)", () => {
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 9, 0).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 9, 45).toISOString()
-    }));
+    }), expect.stringMatching(/^web-manual-/));
   });
 
   it("starts the ghost and the draft slot right of a bracketed day's rail, as its blocks do (location v3 PR 14b)", async () => {
@@ -988,7 +988,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 11, 0).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 12, 0).toISOString()
-    }));
+    }), expect.stringMatching(/^web-manual-/));
   });
 
   it("keeps a ghost that ends at now above the now line, even at its 12px minimum (Codex r1 on #369)", async () => {
@@ -1013,7 +1013,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 11, 55).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 12, 0).toISOString()
-    }));
+    }), expect.stringMatching(/^web-manual-/));
   });
 
   it("keeps a short ghost ending just before now above the now line (Codex r2 on #369)", async () => {
@@ -1071,7 +1071,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 11, 0).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 12, 0).toISOString()
-    }));
+    }), expect.stringMatching(/^web-manual-/));
   });
 
   it("keeps an ordinary past drag working on today", async () => {
@@ -1092,7 +1092,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 9, 0).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 9, 45).toISOString()
-    }));
+    }), expect.stringMatching(/^web-manual-/));
     expect(toast()).toBeNull();
   });
 
@@ -1121,7 +1121,7 @@ describe("Calendar create in future time (owner decision 12 Oct 2026, option B)"
     expect(runtime.createManualEntry).toHaveBeenCalledWith(expect.objectContaining({
       startedAt: new Date(2026, 7, 2, 11, 45).toISOString(),
       stoppedAt: new Date(2026, 7, 2, 12, 0).toISOString()
-    }));
+    }), expect.stringMatching(/^web-manual-/));
   });
 
   it("cancels a future press quietly on Escape or pointer cancel", async () => {

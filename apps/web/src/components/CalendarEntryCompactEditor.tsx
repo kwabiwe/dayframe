@@ -56,7 +56,7 @@ type CalendarEntryCompactEditorProps = CalendarEntryCompactEditorSharedProps & (
       mode: "create";
       source: CalendarEntryCompactCreateSource;
       onDraftChange: (plan: CalendarEntryCompactCreatePlan | null) => void;
-      onSave: (plan: CalendarEntryCompactCreatePlan) => Promise<MutationOutcome>;
+      onSave: (plan: CalendarEntryCompactCreatePlan, commandId: string) => Promise<MutationOutcome>;
     }
 );
 

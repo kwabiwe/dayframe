@@ -34,6 +34,7 @@ describe("Timeline inline entry editing", () => {
     expect(edit.draft.stoppedAtTime).toBe("10:00");
     expect(edit.draft.duration).toBe("1h 30m");
     expect(plan.payload).toEqual({
+      expectedUpdatedAt: expect.any(String),
       startedAt: localIso("2026-08-10T08:30")
     });
   });
@@ -50,7 +51,7 @@ describe("Timeline inline entry editing", () => {
 
     expect(edit.draft.stoppedAtTime).toBe("10:15");
     expect(edit.draft.duration).toBe("1h 15m");
-    expect(plan.payload).toEqual({ stoppedAt: localIso("2026-08-10T10:15") });
+    expect(plan.payload).toEqual({ expectedUpdatedAt: expect.any(String), stoppedAt: localIso("2026-08-10T10:15") });
   });
 
   it.each([
@@ -70,7 +71,7 @@ describe("Timeline inline entry editing", () => {
       edit = updateTimelineInlineTime(edit, entry, "finish", shown + key);
     }
     const plan = buildTimelineInlineSavePlan(edit, entry, localDate("2026-08-11T00:00"));
-    expect(plan.payload).toEqual({ stoppedAt: localIso(`2026-08-10T${saved}`) });
+    expect(plan.payload).toEqual({ expectedUpdatedAt: expect.any(String), stoppedAt: localIso(`2026-08-10T${saved}`) });
   });
 
   it("clears a typed 12-hour time key by key with Backspace (Codex r2 on #446)", () => {
@@ -95,7 +96,7 @@ describe("Timeline inline entry editing", () => {
     expect(partial.draft.stoppedAtTime).toBe("102");
     expect(complete.draft.stoppedAtTime).toBe("10:25");
     expect(buildTimelineInlineSavePlan(complete, entry, localDate("2026-08-11T00:00")).payload)
-      .toEqual({ stoppedAt: localIso("2026-08-10T10:25") });
+      .toEqual({ expectedUpdatedAt: expect.any(String), stoppedAt: localIso("2026-08-10T10:25") });
   });
 
   it("waits on a partial colon time while typing and saves its minute as tens (owner, 15 Oct 2026)", () => {
@@ -112,7 +113,7 @@ describe("Timeline inline entry editing", () => {
     expect(partial.draft.duration).toBe("1h");
     // Saving reads it as 09:40, never 00:94 or 09:04.
     expect(buildTimelineInlineSavePlan(partial, entry, localDate("2026-08-11T00:00")).payload)
-      .toEqual({ stoppedAt: localIso("2026-08-10T09:40") });
+      .toEqual({ expectedUpdatedAt: expect.any(String), stoppedAt: localIso("2026-08-10T09:40") });
   });
 
   it("retains an incomplete picker value and rejects it at commit time", () => {

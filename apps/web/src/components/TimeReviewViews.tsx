@@ -32,7 +32,7 @@ import { blockStyle as activityBlockStyle } from "@/lib/block-style";
 import type { BootstrapData, CategoryRow, PlaceRow, ReviewItemRow, TimeEntryRow } from "@/lib/queries";
 import { pendingReviewSpans } from "@/lib/today-view";
 import {
-  dateTimeLocalInputToIso,
+  localMinuteNearest,
   formatDuration,
   formatTime
 } from "@/lib/format";
@@ -1336,8 +1336,8 @@ export function CalendarReview({
     setSelectedTarget(nextTarget);
   }
 
-  async function saveCalendarCreate(plan: CalendarEntryCompactCreatePlan) {
-    return createManualEntry(plan.input);
+  async function saveCalendarCreate(plan: CalendarEntryCompactCreatePlan, commandId: string) {
+    return createManualEntry(plan.input, commandId);
   }
 
   /** Card G: a split or duplicate written through the entry endpoints, then the Calendar refreshed. */
@@ -1360,7 +1360,7 @@ export function CalendarReview({
     plan: CalendarEntryCompactSavePlan
   ) {
     if (!entry.stoppedAt) {
-      return updateActiveEntryFromCalendar({ plan });
+      return updateActiveEntryFromCalendar({ entryId: entry.id, plan });
     }
     try {
       const response = await clientFetch(`/api/time-entries/${entry.id}`, {
@@ -1441,11 +1441,11 @@ export function CalendarReview({
         edge === "start" ? clampMinutes(snappedMinutes, timelineStart, originalEnd - calendarSnapMinutes) : originalStart;
       const nextEndMinutes =
         edge === "end" ? clampMinutes(snappedMinutes, originalStart + calendarSnapMinutes, timelineEnd) : originalEnd;
-      finalDraft = {
-        entryId: entry.id,
-        startedAt: edge === "start" ? isoForDateMinutes(day, nextStartMinutes) : entry.startedAt,
-        stoppedAt: edge === "end" ? isoForDateMinutes(day, nextEndMinutes) : entry.stoppedAt as string
-      };
+      const startedAt = edge === "start" ? isoForDateMinutes(day, nextStartMinutes, entry.startedAt) : entry.startedAt;
+      const stoppedAt = edge === "end" ? isoForDateMinutes(day, nextEndMinutes, entry.stoppedAt as string) : entry.stoppedAt as string;
+      // An hour the clocks skip has no time to save: the edge stays where it last was.
+      if (!startedAt || !stoppedAt || startedAt >= stoppedAt) return;
+      finalDraft = { entryId: entry.id, startedAt, stoppedAt };
       setResizeDraft(finalDraft);
       const edgeMinutes = edge === "start" ? nextStartMinutes : nextEndMinutes;
       const durationSeconds = Math.max(
@@ -2798,14 +2798,12 @@ function formatCalendarDateKey(day: Date) {
   ].join("-");
 }
 
-function isoForDateMinutes(day: Date, minutes: number) {
-  const target = new Date(day);
-  const clampedMinutes = Math.max(0, Math.round(minutes));
-  target.setHours(0, clampedMinutes, 0, 0);
-  const localTime = `${target.getHours().toString().padStart(2, "0")}:${target.getMinutes().toString().padStart(2, "0")}`;
-  const iso = dateTimeLocalInputToIso(`${formatCalendarDateKey(target)}T${localTime}`);
-  if (!iso) throw new Error("Invalid calendar time.");
-  return iso;
+/** A Grid minute as an instant: null in an hour the clocks skip, the nearest to `original` in one they repeat. */
+function isoForDateMinutes(day: Date, minutes: number, original: string) {
+  const clamped = Math.max(0, Math.round(minutes));
+  const date = addDays(day, Math.floor(clamped / 1_440));
+  const time = [Math.floor((clamped % 1_440) / 60), clamped % 60].map((part) => String(part).padStart(2, "0")).join(":");
+  return localMinuteNearest(`${formatCalendarDateKey(date)}T${time}`, original);
 }
 
 function addDays(input: Date, days: number) {

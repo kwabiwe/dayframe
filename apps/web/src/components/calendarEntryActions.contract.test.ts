@@ -123,7 +123,7 @@ describe("shared web time-entry quick editor", () => {
   });
 
   it("routes active edits through the shell mutation and keeps List ownership", () => {
-    expect(timeline).toContain("updateActiveEntryFromCalendar({ plan })");
+    expect(timeline).toContain("updateActiveEntryFromCalendar({ entryId: entry.id, plan })");
     expect(runtime).toContain("runActiveEntryCompactMutation");
     expect(entries).toContain('continueEntry(editingEntry, "editor")');
     expect(entries).toContain("onDeleteEntries([entry])");

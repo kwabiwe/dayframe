@@ -148,7 +148,8 @@ describe("Calendar compact editor temporal model", () => {
     expect(same.resolved.startedAt).toBe(source.startedAt);
     expect(same.payload.startedAt).toBeUndefined();
 
-    const typed = savePlan(source, { ...initial, startedAtTime: "7:30 am", stoppedAtDate: initial.startedAtDate, stoppedAtTime: "12:00 PM" });
+    const typed = savePlan(source, { ...initial, startedAtTime: "7:30 am", stoppedAtDate: initial.startedAtDate, stoppedAtTime: "12:00 PM" },
+      undefined, { ...emptyCalendarEntryCompactDirty, startedAtTime: true, stoppedAtDate: true, stoppedAtTime: true });
     expect(typed.resolved.startedAt).toBe(dateTimeLocalInputToIso(`${initial.startedAtDate}T07:30`));
     expect(typed.resolved.stoppedAt).toBe(dateTimeLocalInputToIso(`${initial.startedAtDate}T12:00`));
   });

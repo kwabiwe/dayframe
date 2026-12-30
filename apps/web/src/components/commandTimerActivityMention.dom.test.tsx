@@ -50,6 +50,8 @@ function renderBar({ activeEntry = null, categories = ACTIVITIES, description = 
 } = {}) {
   const calls = spies();
   const data = {
+    user: { id: "user" },
+    workspace: { id: "workspace" },
     activeEntry,
     categories,
     categoryUsage: [],

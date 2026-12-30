@@ -77,7 +77,7 @@ describe("TimeEntryQuickEditorModal", () => {
     await user.click(screen.getByRole("button", { name: "Add block" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       input: expect.objectContaining({ categoryId: "focus", description: "Call w Gradiant" })
-    })));
+    }), expect.stringMatching(/^web-manual-/)));
   });
 
   it("keeps a typed @word when Activities is dismissed", async () => {
@@ -374,6 +374,7 @@ describe("TimeEntryQuickEditorModal", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
     expect(onSave.mock.calls[0][0].payload).toEqual({
       description: "Plan release follow-up",
+      expectedUpdatedAt: expect.any(String),
       startedAt: localIso("2026-08-04T08:30"),
       stoppedAt: localIso("2026-08-04T09:30")
     });
@@ -392,7 +393,54 @@ describe("TimeEntryQuickEditorModal", () => {
     expect(finish.value).toBe("10:25");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
-    expect(onSave.mock.calls[0][0].payload).toEqual({ stoppedAt: localIso("2026-08-04T10:25") });
+    expect(onSave.mock.calls[0][0].payload).toEqual({ expectedUpdatedAt: expect.any(String), stoppedAt: localIso("2026-08-04T10:25") });
+  });
+
+  it("never writes back old times after they were corrected elsewhere: a details-only save leaves them alone", async () => {
+    const onSave = vi.fn<SaveHandler>().mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+    const opened = timeEntry();
+    const { rerender } = renderModal({ onSave, sourceEntry: opened });
+    const description = await screen.findByLabelText<HTMLInputElement>("Description");
+    await user.type(description, " notes");
+    const corrected = { ...opened, stoppedAt: "2026-08-04T09:45:00.000Z", updatedAt: "2026-08-04T11:00:00.000Z" };
+    rerender(createElement(TimeEntryQuickEditorModal, modalProps({ onSave, sourceEntry: corrected })));
+    expect((screen.getByLabelText("End time") as HTMLInputElement).value).toBe("10:45");
+    expect(description.value).toBe("Plan release notes");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0].payload).toEqual({ description: "Plan release notes" });
+  });
+
+  it("saves edited times against the version they were typed over, not a later correction", async () => {
+    const onSave = vi.fn<SaveHandler>().mockResolvedValue({ ok: false, error: "Changed elsewhere" });
+    const user = userEvent.setup();
+    const opened = timeEntry();
+    const { rerender } = renderModal({ onSave, sourceEntry: opened });
+    const finish = await screen.findByLabelText<HTMLInputElement>("End time");
+    await user.clear(finish);
+    await user.type(finish, "1025");
+    const corrected = { ...opened, stoppedAt: "2026-08-04T09:45:00.000Z", updatedAt: "2026-08-04T11:00:00.000Z" };
+    rerender(createElement(TimeEntryQuickEditorModal, modalProps({ onSave, sourceEntry: corrected })));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0].payload.expectedUpdatedAt).toBe(new Date(opened.updatedAt).toISOString());
+  });
+
+  it("sends one new block under one id, however often Save is pressed", async () => {
+    const onSave = vi.fn().mockResolvedValue({ ok: false, error: "Not confirmed" });
+    const { capturedNow, categories, isTimerBusy, onClose, peerEntries, taskSuggestions, tags } = modalProps();
+    render(createElement(TimeEntryQuickCreateModal, {
+      capturedNow, categories, isTimerBusy, onClose, peerEntries, taskSuggestions, tags, onSave,
+      source: { startedAt: "2026-08-04T09:25:00.000Z", stoppedAt: "2026-08-04T10:30:00.000Z" }
+    }));
+    const user = userEvent.setup();
+    const add = await screen.findByRole("button", { name: "Add block" });
+    await user.click(add);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await user.click(add);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1][1]).toBe(onSave.mock.calls[0][1]);
   });
 
   it("normalises three compact digits on blur before Save", async () => {
@@ -408,6 +456,7 @@ describe("TimeEntryQuickEditorModal", () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
     expect(onSave.mock.calls[0][0].payload).toEqual({
+      expectedUpdatedAt: expect.any(String),
       startedAt: localIso("2026-08-04T07:25"),
       stoppedAt: localIso("2026-08-04T08:25")
     });

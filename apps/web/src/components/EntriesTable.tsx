@@ -1339,7 +1339,7 @@ export function EntriesTable({
       ? await saveGroupedTimeEntryDescription(current.target.entryIds, nextDescription)
       : entry.stoppedAt
         ? await saveTimeEntryQuickEdit(entry.id, plan)
-        : await updateActiveEntryFromCalendar({ plan });
+        : await updateActiveEntryFromCalendar({ entryId: entry.id, plan });
     const latest = inlineEditorRef.current;
 
     if (!outcome.ok) {
@@ -2007,7 +2007,7 @@ export function EntriesTable({
           onSave={async (plan) => {
             const outcome = editingEntry.stoppedAt
               ? await saveTimeEntryQuickEdit(editingEntry.id, plan)
-              : await updateActiveEntryFromCalendar({ plan });
+              : await updateActiveEntryFromCalendar({ entryId: editingEntry.id, plan });
             if (outcome.ok) {
               refreshRouteIfNeeded(await onChanged?.(savedListChange(editingEntry, plan, outcome)));
             }

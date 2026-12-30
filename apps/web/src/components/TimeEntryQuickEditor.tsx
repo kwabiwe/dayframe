@@ -21,6 +21,7 @@ import {
   calendarEntryCompactCreateInitialDraft,
   calendarEntryCompactDraftsHaveChanges,
   calendarEntryCompactInitialDraft,
+  calendarEntryCompactTimesEdited,
   calendarEntryLocalDayOffset,
   emptyCalendarEntryCompactDirty,
   isCalendarEntryCompactTimeInputReadyToSynchronize,
@@ -43,7 +44,7 @@ import { useClockFormat } from "@/components/ClockFormat";
 import { clientFetch } from "@/lib/client-auth-fetch";
 import { dateTimeLocal, formatDuration, formatSourceLabel, formatTime } from "@/lib/format";
 import { overlapNoticeForCandidate } from "@/lib/overlap-notice";
-import { clampSplit, defaultSplit, splitBounds, type SplitBounds } from "@/lib/time-entry-split";
+import { clampSplit, defaultSplit, newBlockCommandId, splitBounds, type SplitBounds } from "@/lib/time-entry-split";
 import type { OverlapPeerEntry } from "@/lib/overlap-notice";
 import type { CategoryRow, TagRow, TimeEntryRow } from "@/lib/queries";
 
@@ -93,7 +94,7 @@ export type TimeEntryQuickEditorProps = TimeEntryQuickEditorBaseProps & (
       allowLaterToday?: boolean;
       source: CalendarEntryCompactCreateSource;
       onDraftChange: (plan: CalendarEntryCompactCreatePlan | null) => void;
-      onSave: (plan: CalendarEntryCompactCreatePlan) => Promise<TimeEntryQuickEditorMutationOutcome>;
+      onSave: (plan: CalendarEntryCompactCreatePlan, commandId: string) => Promise<TimeEntryQuickEditorMutationOutcome>;
     }
 );
 
@@ -146,6 +147,11 @@ export function useTimeEntryQuickEditor(props: TimeEntryQuickEditorProps) {
   const exitTimeoutRef = useRef<number | null>(null);
   const onDraftChangeRef = useRef(onCreateDraftChange);
   const previousStoppedAtRef = useRef(entry?.stoppedAt ?? null);
+  // The copy of the block whose times this draft shows; edited times are saved against its version.
+  const timesBaseRef = useRef(entry);
+  const timesEdited = calendarEntryCompactTimesEdited(dirty, draft);
+  // One save, retried or not, is one block.
+  const [createCommandId] = useState(() => newBlockCommandId("manual"));
   const selectedCategory = props.categories.find((category) => category.id === draft.categoryId) ?? null;
   const taskSuggestions = useMemo(() => props.taskSuggestions ?? [], [props.taskSuggestions]);
   const taskSuggestionCandidates = props.taskSuggestionCandidates;
@@ -394,7 +400,25 @@ export function useTimeEntryQuickEditor(props: TimeEntryQuickEditorProps) {
     const previousStoppedAt = previousStoppedAtRef.current;
     const nextStoppedAt = entry?.stoppedAt ?? null;
     previousStoppedAtRef.current = nextStoppedAt;
-    if (!entry || previousStoppedAt || !nextStoppedAt) return;
+    if (!entry) return;
+    const base = timesBaseRef.current;
+    const sameTimes = base?.startedAt === entry.startedAt && base.stoppedAt === entry.stoppedAt;
+    if (sameTimes || !timesEdited || !previousStoppedAt) timesBaseRef.current = entry;
+    if (previousStoppedAt && nextStoppedAt && !sameTimes && !timesEdited) {
+      // Corrected elsewhere while open: show its times as they are now.
+      const corrected = calendarEntryCompactInitialDraft(entry);
+      const times = {
+        startedAtDate: corrected.startedAtDate,
+        startedAtTime: corrected.startedAtTime,
+        stoppedAtDate: corrected.stoppedAtDate,
+        stoppedAtTime: corrected.stoppedAtTime,
+        duration: corrected.duration,
+        durationSeconds: corrected.durationSeconds
+      };
+      setDraft((current) => ({ ...current, ...times }));
+      setInitialDraft((current) => ({ ...current, ...times }));
+    }
+    if (previousStoppedAt || !nextStoppedAt) return;
     const stoppedDraft = calendarEntryCompactInitialDraft(entry);
     setDraft((current) => {
       const merged = {
@@ -425,7 +449,7 @@ export function useTimeEntryQuickEditor(props: TimeEntryQuickEditorProps) {
       duration: stoppedDraft.duration,
       durationSeconds: stoppedDraft.durationSeconds
     }));
-  }, [entry]);
+  }, [entry, timesEdited]);
 
   useEffect(() => {
     if (!createSource) return;
@@ -528,12 +552,17 @@ export function useTimeEntryQuickEditor(props: TimeEntryQuickEditorProps) {
       finishDismiss(true);
       return;
     }
+    const payload = props.mode === "entry" ? (plan as CalendarEntryCompactSavePlan).payload : null;
+    const timesVersion = Date.parse(timesBaseRef.current?.updatedAt ?? "");
+    if (payload && entry?.stoppedAt && (payload.startedAt || payload.stoppedAt) && Number.isFinite(timesVersion)) {
+      payload.expectedUpdatedAt = new Date(timesVersion).toISOString();
+    }
     if (!beginMutation("save")) return;
     let outcome: TimeEntryQuickEditorMutationOutcome;
     try {
       outcome = props.mode === "entry"
         ? await props.onSave(plan as CalendarEntryCompactSavePlan)
-        : await props.onSave(plan as CalendarEntryCompactCreatePlan);
+        : await props.onSave(plan as CalendarEntryCompactCreatePlan, createCommandId);
     } catch {
       outcome = { ok: false, error: "Unable to save this block. Check your connection and try again." };
     }

@@ -130,6 +130,13 @@ export function dateTimeLocalInputToIsoCandidates(value: unknown): string[] {
   return [...new Set(candidates)].sort();
 }
 
+/** The instant a typed local minute means: of a repeated one (clocks going back), the nearest to `original`. Null when the minute doesn't exist. */
+export function localMinuteNearest(value: string, original: string) {
+  const originalMs = Date.parse(original);
+  const distance = (iso: string) => Math.abs(Date.parse(iso) - originalMs);
+  return dateTimeLocalInputToIsoCandidates(value).sort((left, right) => distance(left) - distance(right))[0] ?? null;
+}
+
 export function durationInputValue(seconds: number) {
   const safe = Math.max(0, Math.round(seconds));
   const hours = Math.floor(safe / 3600);

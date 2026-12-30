@@ -96,7 +96,7 @@ export function ReportDetailsTable({ report }: { report: ReportResult }) {
           onSave={async (plan) => {
             const outcome = editingEntry.stoppedAt
               ? await saveTimeEntryQuickEdit(editingEntry.id, plan)
-              : await updateActiveEntryFromCalendar({ plan });
+              : await updateActiveEntryFromCalendar({ entryId: editingEntry.id, plan });
             if (outcome.ok) startTransition(() => router.refresh());
             return outcome;
           }}

@@ -122,6 +122,9 @@ export function buildTimelineInlineSavePlan(
       edit.draft.stoppedAtDate !== sourceDraft.stoppedAtDate ||
       edit.draft.stoppedAtTime !== sourceDraft.stoppedAtTime;
     if (!timeChanged) return unchangedTimelineInlineSavePlan(entry, now);
+    if (edit.sourceStoppedAt && (entry.startedAt !== edit.sourceStartedAt || entry.stoppedAt !== edit.sourceStoppedAt)) {
+      throw new Error("This block changed somewhere else. Open it again to see it as it is now.");
+    }
 
     // Typed times keep the block within 24 h unless the End date was chosen (Codex r1 on #504).
     // A running row has no End date to choose, so its live elapsed time is never limited (Codex r5).
@@ -132,17 +135,19 @@ export function buildTimelineInlineSavePlan(
       entry: sourceEntry,
       now
     }), typedTimes);
-    return {
-      ...sourcePlan,
-      payload: {
-        ...(sourcePlan.resolved.startedAt !== entry.startedAt
-          ? { startedAt: sourcePlan.resolved.startedAt }
-          : {}),
-        ...(sourcePlan.resolved.stoppedAt && sourcePlan.resolved.stoppedAt !== entry.stoppedAt
-          ? { stoppedAt: sourcePlan.resolved.stoppedAt }
-          : {})
-      }
+    const payload: CalendarEntryCompactSavePlan["payload"] = {
+      ...(sourcePlan.resolved.startedAt !== entry.startedAt
+        ? { startedAt: sourcePlan.resolved.startedAt }
+        : {}),
+      ...(sourcePlan.resolved.stoppedAt && sourcePlan.resolved.stoppedAt !== entry.stoppedAt
+        ? { stoppedAt: sourcePlan.resolved.stoppedAt }
+        : {})
     };
+    // The server refuses new times for a finished block written since this list loaded.
+    if (entry.stoppedAt && Object.keys(payload).length && Number.isFinite(Date.parse(entry.updatedAt))) {
+      payload.expectedUpdatedAt = new Date(entry.updatedAt).toISOString();
+    }
+    return { ...sourcePlan, payload };
   }
 
   return buildCalendarEntryCompactSavePlan({

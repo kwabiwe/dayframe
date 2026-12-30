@@ -119,6 +119,7 @@ vi.mock("@/lib/client-auth-fetch", () => ({
 
 vi.setConfig({ testTimeout: 20_000 });
 
+const { clientFetch } = await import("@/lib/client-auth-fetch");
 const { AppShellRuntimeProvider, useAppShellRuntime } = await import("./AppShellRuntime");
 const { PersistentTimerBar } = await import("./PersistentTimerBar");
 
@@ -337,6 +338,46 @@ describe("one tab: a stale copy answered after its own save never writes back", 
   });
 });
 
+describe("full review, 30 Dec 2026", () => {
+  const planFor = (description: string) => ({
+    durationSeconds: 60,
+    payload: { description },
+    resolved: { categoryId: "work", description, tagNames: [], startedAt: server.entry!.startedAt, stoppedAt: null }
+  } as unknown as Parameters<Runtime["updateActiveEntryFromCalendar"]>[0]["plan"]);
+
+  it("an editor opened on one block never saves onto the block that replaced it", async () => {
+    server.entry = entry({ description: "BAU" });
+    const tab = await openTab();
+    server.entry = entry({ id: "replacement", description: "Other work" });
+    await tab.refresh();
+    let outcome: unknown;
+    await act(async () => { outcome = await tab.runtime().updateActiveEntryFromCalendar({ entryId: "041b6dd9", plan: planFor("wrong block") }); });
+    expect(outcome).toMatchObject({ ok: false });
+    expect(server.patches).toEqual([]);
+    expect(tab.input.value).toBe("Other work");
+  });
+
+  it("an editor save whose reply never comes is given up, so Stop is not held back", async () => {
+    server.entry = entry({ description: "BAU" });
+    const tab = await openTab();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(clientFetch).mockImplementationOnce(stalled).mockImplementationOnce(stalled);
+      let outcome: unknown;
+      act(() => { void tab.runtime().updateActiveEntryFromCalendar({ entryId: "041b6dd9", plan: planFor("stalled") }).then((value) => { outcome = value; }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_500); });
+      expect(outcome).toMatchObject({ ok: false });
+      expect(tab.runtime().isTimerBusy).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+const stalled: typeof fetch = (_url, init) => new Promise((_resolve, reject) => {
+  init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+});
+
 describe("Codex r1 on #387", () => {
   it("an editor save (quick/inline editor) owns the base: typing while it is pending is saved, never a false 409", async () => {
     server.entry = entry({ description: "BAU" });
@@ -354,7 +395,7 @@ describe("Codex r1 on #387", () => {
       }
     } as unknown as Parameters<Runtime["updateActiveEntryFromCalendar"]>[0]["plan"];
     let saved: Promise<unknown> = Promise.resolve();
-    act(() => { saved = tab.runtime().updateActiveEntryFromCalendar({ plan }); });
+    act(() => { saved = tab.runtime().updateActiveEntryFromCalendar({ entryId: server.entry!.id, plan }); });
     await waitFor(() => expect(server.patches).toHaveLength(1));
     await waitFor(() => expect(tab.input.value).toBe("from quick editor"));
     // Newer typing in the bar while the editor's PATCH is pending.

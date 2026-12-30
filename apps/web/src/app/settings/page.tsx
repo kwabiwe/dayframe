@@ -83,7 +83,7 @@ export default function SettingsPage() {
             note="Your health and location data stay private and are never used for analytics."
             title="Privacy and data"
           >
-            <DataPrivacySettings />
+            <DataPrivacySettings userId={data.user.id} workspaceId={data.workspace.id} />
           </SetCard>
           <SetCard glyph="message-circle" id="help" title="Help">
             <HelpSettings authMode={authMode} />

@@ -44,7 +44,7 @@ describe("Calendar click-to-create contract", () => {
   });
 
   it("saves through the existing manual-entry runtime with no hidden metadata", () => {
-    expect(source).toContain("return createManualEntry(plan.input)");
+    expect(source).toContain("return createManualEntry(plan.input, commandId)");
     expect(createPlan).toContain("tagNames,");
     expect(createPlan).not.toMatch(/CalendarEntryCompactCreatePlan[\s\S]*placeId/s);
     const createManualEntry = runtime.slice(

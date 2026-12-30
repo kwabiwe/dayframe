@@ -430,7 +430,7 @@ export function TodayView({ initialData }: { initialData: BootstrapData; rendere
             if (stale) return { ok: false, error: stale };
             const outcome = editingEntry.stoppedAt
               ? await saveTimeEntryQuickEdit(editingEntry.id, plan)
-              : await updateActiveEntryFromCalendar({ plan });
+              : await updateActiveEntryFromCalendar({ entryId: editingEntry.id, plan });
             if (outcome.ok) await refreshData();
             return outcome;
           }}

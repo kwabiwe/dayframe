@@ -48,7 +48,11 @@ export type TimerStartRequestPayload = {
   tagNames: string[];
 };
 
+export const BLOCK_NOT_RUNNING_MESSAGE = "That block is no longer running. Close this and edit it again.";
+
 export type ActiveEntryCompactMutationInput = {
+  /** The block the editor opened: never saved onto one that has replaced it. */
+  entryId: string;
   plan: CalendarEntryCompactSavePlan;
 };
 
@@ -482,7 +486,8 @@ export async function runTimerStartMutation({
  */
 export const DISCARD_RESTORE_REFUSALS = [
   "Another block is running now, so the discarded one can't come back.",
-  "Another block now covers that time, so the discarded one can't come back."
+  "Another block now covers that time, so the discarded one can't come back.",
+  "The account or workspace changed, so the block wasn't brought back."
 ] as const;
 
 export function discardedBlockRestoreBlocker(snapshot: BootstrapData, discarded: Pick<TimeEntryRow, "id" | "startedAt">, now = Date.now()) {
