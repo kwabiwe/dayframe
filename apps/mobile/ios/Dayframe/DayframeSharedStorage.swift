@@ -317,7 +317,7 @@ enum DayframeNativeShortcutQueue {
 
   /// The body runs under the cross-process file lock and inside a finite background assertion (see
   /// `DayframeSharedFileLock`); it must do only file I/O, never UserDefaults or a bridge call.
-  private static func withSharedQueueLock<T>(_ body: (URL, (() -> Bool) -> Bool) -> T) -> T? {
+  private static func withSharedQueueLock<T>(_ body: (URL, @escaping (() -> Bool) -> Bool) -> T) -> T? {
     guard
       let containerURL = DayframeSharedStorageConfiguration.containerURL,
       let queueURL = sharedQueueURL

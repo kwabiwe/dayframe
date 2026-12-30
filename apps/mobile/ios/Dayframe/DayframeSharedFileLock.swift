@@ -30,7 +30,7 @@ enum DayframeSharedFileLock {
     at lockURL: URL,
     name: String,
     timeout: TimeInterval = 2,
-    _ body: (_ commit: (() -> Bool) -> Bool) -> T
+    _ body: (_ commit: @escaping (() -> Bool) -> Bool) -> T
   ) -> T? {
     let beginAssertion = providerLock.withLock { provider }
     guard let assertion = beginAssertion(name) else {
