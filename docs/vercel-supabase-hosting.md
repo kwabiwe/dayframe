@@ -64,7 +64,7 @@ Do not paste the Supabase service-role key into chat unless an admin-only backen
 
 Never copy production database or Supabase credentials into Vercel Preview. Preview must use the staging project; Production must use production. Set `NEXT_PUBLIC_DAYFRAME_DEPLOYMENT_ENV=staging` for Preview so signed-in web surfaces show the staging badge. Keep the variable absent in Production.
 
-After changing Preview variables, create a new Preview deployment; existing deployments retain their original environment snapshot. The web Ignore Build Step compares the whole Git range since the last successful deployment. Mobile and documentation changes alone skip the web build. Changes to web, shared packages, dependencies or deployment configuration build normally. For an explicit staging deployment, set the build variable `DAYFRAME_FORCE_WEB_BUILD=1`. Point the stable staging hostname at the selected Preview with:
+After changing Preview variables, create a new Preview deployment; existing deployments retain their original environment snapshot. The web Ignore Build Step compares the whole Git range since the last successful deployment. Mobile and documentation changes alone skip the web build. The comparison needs Git history, so never list `.git` in `.vercelignore`: Vercel applies that file first, and every build then runs. The build log gives the reason for each decision. Changes to web, shared packages, dependencies or deployment configuration build normally. For an explicit staging deployment, set the build variable `DAYFRAME_FORCE_WEB_BUILD=1`. Point the stable staging hostname at the selected Preview with:
 
 ```bash
 vercel alias set <preview-deployment-url> dayframe-staging.vercel.app

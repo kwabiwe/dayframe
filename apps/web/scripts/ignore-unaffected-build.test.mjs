@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "vitest";
@@ -58,4 +58,9 @@ test("compares the entire range from the last successful deployment", { timeout:
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("keeps the Git history Vercel needs for the comparison", () => {
+  const ignored = readFileSync(new URL("../../../.vercelignore", import.meta.url), "utf8").split("\n").map((line) => line.trim());
+  assert.equal(ignored.some((line) => /^\/?(\*\*\/)?\.git(\/.*)?$/.test(line)), false);
 });
