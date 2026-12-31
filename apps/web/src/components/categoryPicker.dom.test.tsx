@@ -107,6 +107,8 @@ describe("CategoryPicker", () => {
     expect(create).toHaveBeenNthCalledWith(2, "Writing", undefined, "writing");
     expect(submit).not.toHaveBeenCalled();
 
+    // The first picker hands focus back a frame after it closes; opening the second before then would close it again.
+    await waitFor(() => expect(document.activeElement).toBe(firstTrigger));
     const secondTrigger = screen.getByTestId("second-picker").querySelector("button") as HTMLButtonElement;
     await user.click(secondTrigger);
     expect(screen.getByRole("option", { name: "Writing" })).not.toBeNull();
