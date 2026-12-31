@@ -22,7 +22,8 @@ export const SESSION_ERROR_CODES = SESSION_REASON_CODES.filter(
 export type PublicAuthErrorCode =
   | Exclude<SessionReasonCode, "session_valid">
   | "insufficient_scope"
-  | "integration_token_invalid";
+  | "integration_token_invalid"
+  | "account_changed";
 
 export class AuthError extends Error {
   status: number;

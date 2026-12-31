@@ -444,8 +444,9 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
     // replaced, timed to the switch. A Start superseded by a later one announces nothing. It is
     // asked for before the bar shows its draft, so the runtime keeps the outgoing block's edits.
     const started = startTimer(draft, { dedupeRunning: true, ...switchTarget });
-    // The guarded picker waits for the runtime to accept the switch before changing the draft.
-    if (!switchTarget) setTimerDraft(draft);
+    // Over a running block the bar keeps that block's words until the runtime accepts the switch and shows the
+    // new ones: a refused switch must not leave them on the old block.
+    if (!switchTarget && !active) setTimerDraft(draft);
     void started.then((outcome) => {
       if (!outcome.ok) {
         if (switchTarget && (outcome.error === SWITCH_BLOCK_CHANGED || outcome.error === SWITCH_ACTIVITY_UNAVAILABLE)) {

@@ -3,6 +3,7 @@ import { PlaceEditorPage } from "@/components/PlaceEditorPage";
 import { PlaceEditor } from "@/components/PlaceEditor";
 import { resolvePageSession } from "@/lib/auth/server";
 import { getPlacesBootstrap } from "@/lib/queries";
+import { webOwnerKey } from "@/lib/web-owner";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ export default async function EditPlacePage({
       title="Edit place"
     >
       <PlaceEditor
+        key={webOwnerKey(session)}
+        owner={webOwnerKey(session)}
         categories={data.categories}
         mode="edit"
         place={place}

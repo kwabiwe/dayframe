@@ -15,6 +15,7 @@ import {
 } from "@dayframe/shared";
 import type { CategoryRow, LearnedPlaceRow, PlaceRow } from "@/lib/queries";
 import { clientFetch } from "@/lib/client-auth-fetch";
+import { WEB_OWNER_HEADER } from "@/lib/web-owner";
 import type { WebPlaceSuggestion } from "@/lib/place-search";
 import {
   applyWebPlaceSuggestion,
@@ -43,7 +44,8 @@ export function PlaceEditor({
   place,
   places,
   savedPlaceVisitsOnly = false,
-  role = null
+  role = null,
+  owner
 }: {
   categories: CategoryRow[];
   learnedPlace?: LearnedPlaceRow | null;
@@ -53,6 +55,8 @@ export function PlaceEditor({
   savedPlaceVisitsOnly?: boolean;
   /** Adding a new place straight into the Home or Work slot. */
   role?: PlaceRole | null;
+  /** The account and workspace this form was opened in (webOwnerKey); it saves nowhere else. */
+  owner: string;
 }) {
   const router = useRouter();
   const entity = place ?? learnedPlace ?? null;
@@ -209,7 +213,7 @@ export function PlaceEditor({
     try {
       const response = await clientFetch("/api/places", {
         method: mode === "edit" ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [WEB_OWNER_HEADER]: owner },
         body: JSON.stringify({
           ...(mode === "edit" && place ? { id: place.id } : {}),
           ...(mode === "learned" && learnedPlace ? { learnedPlaceId: learnedPlace.id } : {}),

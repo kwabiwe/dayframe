@@ -14,6 +14,7 @@ import {
   type TimerStateFingerprint
 } from "@dayframe/shared";
 import { clientFetch } from "@/lib/client-auth-fetch";
+import { setTabOwner } from "@/lib/web-owner";
 import { joinSplitTimeEntries, newBlockCommandId, splitRunningTimeEntry } from "@/lib/time-entry-split";
 import { onBeforeSessionChange } from "@/lib/session-change";
 import { WEB_TIMER_POLL_SCOPE_HEADER, webTimerPollOwner, webTimerStatePollDelay } from "@/lib/timer-state-poll";
@@ -269,6 +270,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   // completion state can never match it again. Only an accepted Start's handoff from its
   // optimistic block to the real one keeps the token.
   const scopeCounterRef = useRef(0);
+  const draftOwnerRef = useRef<string | null>(null);
   const [timerDraftScope, setTimerDraftScope] = useState("idle#0");
   // Optimistic block id → the real block id its Start's POST returned (Codex r10). Recorded the
   // moment the server accepts the Start, so saves and Stop target the real block straight away,
@@ -355,6 +357,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         })
       : null;
     dataRef.current = nextData;
+    if (nextData?.user?.id) setTabOwner({ userId: nextData.user.id, workspaceId: nextData.workspace.id });
     lastCommitAtRef.current = nextData ? Date.now() : 0;
     if (!nextData || source === "canonical" || source === "hydrate") {
       lastFullBootstrapAtRef.current = nextData ? Date.now() : 0;
@@ -417,12 +420,16 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
 
   useEffect(() => {
     const activeEntryVersion = timerDraftVersion(data?.activeEntry);
-    if (activeEntryVersionRef.current === activeEntryVersion) return;
+    // Text typed with nothing running belongs to the account and workspace it was typed in.
+    const draftOwner = draftOwnerRef.current;
+    if (data?.user) draftOwnerRef.current = `${data.user.id}:${data.workspace.id}`;
+    const ownerChanged = draftOwner !== null && draftOwnerRef.current !== draftOwner;
+    if (activeEntryVersionRef.current === activeEntryVersion && !ownerChanged) return;
     activeEntryVersionRef.current = activeEntryVersion;
     const activeEntryId = data?.activeEntry?.id ?? null;
     const canonicalDraft = timerDraftForEntry(data?.activeEntry);
     const previousEntryId = timerDraftEntryIdRef.current;
-    const activeEntryChanged = previousEntryId !== activeEntryId;
+    const activeEntryChanged = ownerChanged || previousEntryId !== activeEntryId;
     const rollbackDraft = rollbackDraftRef.current;
     rollbackDraftRef.current = null;
     const rolledBack = activeEntryChanged && rollbackDraft?.entryId === activeEntryId;
@@ -444,7 +451,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     timerDraftEntryIdRef.current = activeEntryId;
     setTimerDraftBase(reconciled.base, activeEntryId);
     if (!timerDraftsEqual(reconciled.draft, draftRef.current)) setTimerDraft(reconciled.draft);
-  }, [data?.activeEntry, setTimerDraft, setTimerDraftBase]);
+  }, [data?.activeEntry, data?.user, data?.workspace, setTimerDraft, setTimerDraftBase]);
 
   const refresh = useCallback<RuntimeContext["refresh"]>(async ({ force = false, onCommit, signal } = {}) => {
     if (!force && mutationGateRef.current.isActive()) return dataRef.current;

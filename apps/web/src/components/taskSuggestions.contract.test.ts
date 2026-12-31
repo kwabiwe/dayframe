@@ -43,7 +43,7 @@ describe("web task suggestion interaction", () => {
     // block's edits (Codex r10 on #361).
     const quickAction = timerSource.slice(timerSource.indexOf("function startQuickAction("), timerSource.indexOf("function switchActivity("));
     expect(quickAction).toMatch(
-      /const started = startTimer\(draft, \{ dedupeRunning: true, \.\.\.switchTarget \}\);[\s\S]*?if \(!switchTarget\) setTimerDraft\(draft\);/
+      /const started = startTimer\(draft, \{ dedupeRunning: true, \.\.\.switchTarget \}\);[\s\S]*?if \(!switchTarget && !active\) setTimerDraft\(draft\);/
     );
   });
 });

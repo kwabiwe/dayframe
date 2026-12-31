@@ -37,6 +37,17 @@ describe("resolveRequestSession", () => {
     expect(session.workspaceId).toBe(workspaceId);
   });
 
+  it("refuses a change from a page opened for another account or workspace", async () => {
+    const workspaceId = "00000000-0000-4000-8000-000000000011";
+    const send = (owner?: string) => resolveRequestSession(new Request("https://dayframe.test/api/places", {
+      method: "POST", headers: { cookie: `${DEV_WORKSPACE_COOKIE}=${workspaceId}`, ...(owner && { "x-dayframe-web-owner": owner }) }
+    }));
+    const { userId } = await send();
+    await expect(send(`${userId}:${workspaceId}`)).resolves.toMatchObject({ workspaceId });
+    await expect(send(`${userId}:other`)).rejects.toMatchObject({ status: 409, code: "account_changed" });
+    await expect(send(`other:${workspaceId}`)).rejects.toMatchObject({ status: 409, code: "account_changed" });
+  });
+
   it("accepts bearer integration tokens when a route opts in", async () => {
     process.env.DAYFRAME_AUTH_MODE = "local";
     process.env.DAYFRAME_INGEST_TOKEN = "integration-token";

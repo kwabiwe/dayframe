@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CategoryRow, PlaceRow } from "@/lib/queries";
 
@@ -12,6 +12,7 @@ vi.mock("@/lib/client-auth-fetch", () => ({ clientFetch: vi.fn() }));
 vi.mock("./PlaceMapPreview", () => ({ PlaceMapPreview: () => <div data-testid="map" /> }));
 vi.mock("./PlaceSearchCombobox", () => ({ PlaceSearchCombobox: () => <input aria-label="Search for a place" /> }));
 
+const { clientFetch } = await import("@/lib/client-auth-fetch");
 const { PlaceEditor } = await import("./PlaceEditor");
 const { PlaceEditorPage } = await import("./PlaceEditorPage");
 
@@ -36,7 +37,7 @@ describe("Place editor in Blocks (UIA-308)", () => {
   it("has the iPhone's back link, title and groups, with coral only for Save", () => {
     render(
       <PlaceEditorPage subtitle="Changes apply to new visits." title="Edit place">
-        <PlaceEditor categories={categories} mode="edit" place={place()} places={[place()]} />
+        <PlaceEditor owner="user-1:workspace-1" categories={categories} mode="edit" place={place()} places={[place()]} />
       </PlaceEditorPage>
     );
     expect(screen.getByRole("link", { name: "Places" }).getAttribute("href")).toBe("/places");
@@ -48,7 +49,7 @@ describe("Place editor in Blocks (UIA-308)", () => {
   });
 
   it("picks a size from 50, 100 and 200 m and keeps another saved size until one is picked", () => {
-    render(<PlaceEditor categories={categories} mode="edit" place={place({ radiusMeters: 150 })} places={[place()]} />);
+    render(<PlaceEditor owner="user-1:workspace-1" categories={categories} mode="edit" place={place({ radiusMeters: 150 })} places={[place()]} />);
     const sizes = within(screen.getByRole("radiogroup", { name: "Place radius" }));
     expect(sizes.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).checked)).toEqual([false, false, false]);
     expect(screen.getByText(/This place uses 150 m/)).toBeTruthy();
@@ -61,13 +62,21 @@ describe("Place editor in Blocks (UIA-308)", () => {
     expect(new Set(sizes.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).name))).toEqual(new Set(["df-pe-radius"]));
   });
 
+  it("saves only to the account and workspace it was opened in", async () => {
+    vi.mocked(clientFetch).mockResolvedValueOnce(new Response("{}", { status: 409 }));
+    render(<PlaceEditor owner="user-1:workspace-1" categories={categories} mode="edit" place={place()} places={[place()]} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(clientFetch).toHaveBeenCalled());
+    expect(new Headers(vi.mocked(clientFetch).mock.calls[0][1]?.headers).get("x-dayframe-web-owner")).toBe("user-1:workspace-1");
+  });
+
   it("defaults to automatic logging in the new place editor", () => {
-    render(<PlaceEditor categories={categories} mode="create" places={[]} />);
+    render(<PlaceEditor owner="user-1:workspace-1" categories={categories} mode="create" places={[]} />);
     expect((screen.getByRole("switch", { name: "Log automatically" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("offers Log automatically while suggestions are enabled and preserves existing preferences", () => {
-    render(<PlaceEditor categories={categories} mode="edit" place={place()} places={[place()]} />);
+    render(<PlaceEditor owner="user-1:workspace-1" categories={categories} mode="edit" place={place()} places={[place()]} />);
     const autoLog = screen.getByRole("switch", { name: "Log automatically" }) as HTMLInputElement;
     expect(autoLog.checked).toBe(false);
     expect(autoLog.disabled).toBe(false);
@@ -82,7 +91,7 @@ describe("Place editor in Blocks (UIA-308)", () => {
     expect(autoLog.disabled).toBe(true);
     expect(screen.getByText(/Turn on Suggest visits here first/)).toBeTruthy();
     cleanup();
-    render(<PlaceEditor categories={categories} mode="edit" place={place({ role: "home", autoLog: true } as Partial<PlaceRow>)} places={[place()]} />);
+    render(<PlaceEditor owner="user-1:workspace-1" categories={categories} mode="edit" place={place({ role: "home", autoLog: true } as Partial<PlaceRow>)} places={[place()]} />);
     expect((screen.getByRole("switch", { name: "Log automatically" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText("Home visits can be long and broad; consider leaving this off.")).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Log automatically" }).getAttribute("aria-describedby")).toBe("place-auto-log-help place-auto-log-caution");
@@ -97,7 +106,7 @@ describe("Replace the old place (location v3 PR 15, PRD D19 A10)", () => {
   };
 
   it("offers to archive the old Home only when the new Home is within 300 m, on by default", () => {
-    render(<PlaceEditor categories={categories} mode="create" place={null} places={[oldHome]} role="home" />);
+    render(<PlaceEditor owner="user-1:workspace-1" categories={categories} mode="create" place={null} places={[oldHome]} role="home" />);
     typeCoordinate("10.51", "20.1"); // about 1.1 km from the old Home
     expect(screen.queryByRole("switch", { name: "Replace the old place" })).toBeNull();
     typeCoordinate("10.502", "20.1"); // about 222 m

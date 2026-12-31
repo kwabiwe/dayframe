@@ -1,4 +1,5 @@
 import { isSignedOutPath } from "@/lib/signed-out-paths";
+import { withTabOwner } from "@/lib/web-owner";
 
 type ClientAuthEnvironment = {
   pathname: string;
@@ -15,7 +16,7 @@ const LOGIN_REDIRECT_CODES = new Set([
 let loginRedirectStarted = false;
 
 export async function clientFetch(input: RequestInfo | URL, init?: RequestInit) {
-  const response = await fetch(input, init);
+  const response = await fetch(input, withTabOwner(init));
   await handleClientAuthResponse(response);
   return response;
 }

@@ -445,6 +445,32 @@ describe("Codex r6: no autosave hold; lists belong to their block", () => {
     expect(server.completed?.description).toBe("Fix bug new @wri");
   });
 
+  it("a quick start refused because the edits could not be saved leaves them on the running block", async () => {
+    const { input, stop } = await renderShell(entry({ description: "Fix bug" }));
+    const user = userEvent.setup();
+    await user.click(input);
+    await user.keyboard("{End} more");
+    server.losePatchReplies = 10;
+    await user.click(screen.getByRole("button", { name: "Start Writing (2)" }));
+    await waitFor(() => expect(server.losePatchReplies).toBeLessThan(10));
+    await wait(1_500);
+    expect(server.posts).toEqual([]);
+    expect(input.value).toBe("Fix bug more");
+    server.losePatchReplies = 0;
+    await act(async () => { await stop(); });
+    expect(server.completed).toMatchObject({ id: "active", categoryId: "focus", description: "Fix bug more" });
+  });
+
+  it("text typed with nothing running goes when the workspace changes", async () => {
+    const { input, refresh } = await renderShell(null);
+    await userEvent.setup().type(input, "Private consultation 30m");
+    await refresh();
+    expect(input.value).toBe("Private consultation 30m");
+    server.workspace = "workspace-2";
+    await refresh();
+    await waitFor(() => expect(input.value).toBe(""));
+  });
+
   it("unmounting after the debounce has already saved the edit", async () => {
     const { input, unmount } = await renderShell(entry({ description: "Fix bug" }));
     const user = userEvent.setup();

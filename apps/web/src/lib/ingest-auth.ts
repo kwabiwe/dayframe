@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { APP_SESSION_COOKIE, inspectLocalSession } from "./auth/local";
 import { query } from "./db";
+import { WEB_OWNER_HEADER, webOwnerKey } from "./web-owner";
 import {
   AuthError,
   devWorkspaceIdFromCookieHeader,
@@ -33,6 +34,16 @@ export async function resolveRequestSession(
   request: Request,
   options: ResolveSessionOptions = {}
 ): Promise<RequestSession> {
+  const session = await resolveSession(request, options);
+  // A page left open while another tab signed in as someone else, or switched workspace.
+  const pageOwner = request.headers.get(WEB_OWNER_HEADER);
+  if (pageOwner !== null && pageOwner !== webOwnerKey(session)) {
+    throw new AuthError("The account or workspace changed. Reload the page, then try again.", 409, "account_changed");
+  }
+  return session;
+}
+
+async function resolveSession(request: Request, options: ResolveSessionOptions): Promise<RequestSession> {
   const requiredScopes = options.requiredScopes ?? [];
   const authMode = getAuthMode();
   const bearer = bearerToken(request);
