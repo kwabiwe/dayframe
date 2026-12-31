@@ -196,6 +196,13 @@ deploying the server that starts Live Activities by push. It adds one private,
 owner-scoped token table and a nullable time zone on `watch_sync_devices`, and
 backfills nothing. The earlier server ignores both, so it is safe to apply first.
 
+Apply `supabase/migrations/202612300002_workspace_and_session_ownership.sql` before
+deploying the server that binds push tokens and corrections to a session and device.
+First confirm that no row refers to another workspace's record and no live session
+lacks a membership. It closes direct table access for the `anon` and
+`authenticated` roles, so nothing may read tables through the Supabase API. The
+earlier server keeps working with it.
+
 Production runs the reminder through Supabase Cron. Apply
 `202612030001_forgotten_timer_cron.sql` before deploying the
 dispatcher that reads the private due-reminder view. The migration installs
