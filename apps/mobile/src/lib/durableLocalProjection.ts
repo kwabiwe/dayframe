@@ -322,7 +322,7 @@ export function isWaitingLockScreenStop(event: QueuedEvent) {
     !isPermanentlyFailedQueuedEvent(event);
 }
 
-function queuedStartEntry(
+export function queuedStartEntry(
   bootstrap: MobileBootstrap,
   event: {
     categoryId?: string | null; projectId?: string | null; description?: string | null;
@@ -330,9 +330,13 @@ function queuedStartEntry(
   },
   entryId: string
 ): MobileTimeEntry {
+  // A link may name its activity instead; the server matches the name the same way.
+  const named = event.categoryId ? null : event.rawPayload?.categoryName;
   const category = event.categoryId
     ? bootstrap.categories.find((candidate) => candidate.id === event.categoryId)
-    : null;
+    : typeof named === "string"
+      ? bootstrap.categories.find((candidate) => candidate.name.toLowerCase() === named.trim().toLowerCase())
+      : null;
   const tagNames = Array.isArray(event.rawPayload?.tagNames)
     ? event.rawPayload.tagNames.filter((name): name is string => typeof name === "string")
     : [];
@@ -342,7 +346,7 @@ function queuedStartEntry(
     projectName: null,
     projectColor: null,
     clientName: null,
-    categoryId: event.categoryId ?? null,
+    categoryId: event.categoryId ?? category?.id ?? null,
     categoryName: category?.name ?? null,
     categoryColor: category?.color ?? null,
     placeName: null,

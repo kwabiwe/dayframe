@@ -22,8 +22,8 @@ describe("shortcut Stop requests", () => {
     const unsubscribe = subscribeShortcutStopRequests(listener);
     expect(requestShortcutStop(1_000)).toBe(true);
     expect(listener).toHaveBeenCalledOnce();
-    expect(takeShortcutStopRequest(1_500)).toBe(true);
-    expect(takeShortcutStopRequest(1_600)).toBe(false);
+    expect(takeShortcutStopRequest(1_500)).toBe(1_000);
+    expect(takeShortcutStopRequest(1_600)).toBeNull();
     unsubscribe();
     requestShortcutStop(10_000);
     expect(listener).toHaveBeenCalledOnce();
@@ -32,26 +32,26 @@ describe("shortcut Stop requests", () => {
   it("coalesces the same link reported by both URL handlers", () => {
     expect(requestShortcutStop(1_000)).toBe(true);
     expect(requestShortcutStop(1_000 + SHORTCUT_STOP_COALESCE_MS - 1)).toBe(false);
-    expect(takeShortcutStopRequest(1_100)).toBe(true);
-    expect(takeShortcutStopRequest(1_200)).toBe(false);
+    expect(takeShortcutStopRequest(1_100)).toBe(1_000);
+    expect(takeShortcutStopRequest(1_200)).toBeNull();
     expect(requestShortcutStop(1_000 + SHORTCUT_STOP_COALESCE_MS)).toBe(true);
   });
 
   it("expires unused, so a late hand-off cannot stop a block started afterwards", () => {
     requestShortcutStop(1_000);
-    expect(takeShortcutStopRequest(1_000 + SHORTCUT_STOP_REQUEST_TTL_MS + 1)).toBe(false);
-    expect(takeShortcutStopRequest(1_000 + SHORTCUT_STOP_REQUEST_TTL_MS + 2)).toBe(false);
+    expect(takeShortcutStopRequest(1_000 + SHORTCUT_STOP_REQUEST_TTL_MS + 1)).toBeNull();
+    expect(takeShortcutStopRequest(1_000 + SHORTCUT_STOP_REQUEST_TTL_MS + 2)).toBeNull();
   });
 
   it("has nothing to take before any link", () => {
-    expect(takeShortcutStopRequest(1_000)).toBe(false);
+    expect(takeShortcutStopRequest(1_000)).toBeNull();
   });
 
   it("is void after a sign-out, sign-in or account switch, so it never stops another account's block", () => {
     requestShortcutStop(1_000);
     account.epoch += 1;
-    expect(takeShortcutStopRequest(1_500)).toBe(false);
+    expect(takeShortcutStopRequest(1_500)).toBeNull();
     requestShortcutStop(5_000);
-    expect(takeShortcutStopRequest(5_500)).toBe(true);
+    expect(takeShortcutStopRequest(5_500)).toBe(5_000);
   });
 });

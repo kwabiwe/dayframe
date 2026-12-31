@@ -1,8 +1,20 @@
 import * as ExpoLinking from "expo-linking";
 import { enqueueEvent } from "./api";
-import { requestShortcutStop } from "./shortcutStopRequests";
+import { requestShortcutStop, SHORTCUT_STOP_COALESCE_MS } from "./shortcutStopRequests";
+import { OPTIMISTIC_TIMER_ID_PREFIX } from "./timerPresentation";
 
 type ShortcutQuery = Record<string, string | string[] | undefined>;
+
+let linkStarts = 0;
+let lastStart: { key: string; at: number; saved: Promise<unknown> } | null = null;
+let queuedStartIds: string[] = [];
+
+/** Blocks started by a link since this was last asked: the Dashboard shows them without waiting for a reload. */
+export function takeQueuedLinkStarts() {
+  const ids = queuedStartIds;
+  queuedStartIds = [];
+  return ids;
+}
 
 export async function handleDayframeUrl(url: string) {
   const parsed = ExpoLinking.parse(url);
@@ -21,23 +33,43 @@ export async function enqueueShortcutAction(
   const workspaceName = firstString(query.workspaceName) ?? firstString(query.workspace);
 
   if (action === "action/start") {
-    return enqueueEvent({
+    const now = Date.now();
+    // Both URL handlers report the same link, as with a Stop.
+    const key = JSON.stringify([categoryId, categoryName, description, workspaceName]);
+    if (lastStart?.key === key && now - lastStart.at < SHORTCUT_STOP_COALESCE_MS) return lastStart.saved;
+    const occurredAt = new Date(now);
+    const localId = `${OPTIMISTIC_TIMER_ID_PREFIX}${now}:link${++linkStarts}`;
+    // A Start like the app's own, so the block shows and can be stopped before it reaches the server.
+    const saved = enqueueEvent({
+      localId,
       source: "shortcut",
-      type: "shortcut_action",
+      type: "timer_start",
+      occurredAt,
       categoryId,
       description,
       rawPayload: {
         ...rawPayload,
+        startedAt: occurredAt.toISOString(),
         ...(categoryName ? { categoryName } : {}),
         ...(workspaceName ? { workspaceName } : {})
       }
+    }).then((queue) => {
+      queuedStartIds.push(localId);
+      return queue;
     });
+    const start = { key, at: now, saved };
+    lastStart = start;
+    saved.catch(() => { if (lastStart === start) lastStart = null; });
+    return saved;
   }
 
   if (action === "action/stop") {
     // The link names no entry, and an untargeted Stop is never replayed: the Dashboard stops the block it
     // shows as running, through its targeted Stop outbox (`shortcutStopRequests.ts`).
-    requestShortcutStop();
+    const requestedAt = Date.now();
+    // A Start opened just before it is saved first, so it is there to stop.
+    await lastStart?.saved.catch(() => undefined);
+    requestShortcutStop(requestedAt);
     return null;
   }
 

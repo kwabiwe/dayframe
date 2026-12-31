@@ -12,7 +12,7 @@ vi.mock("../lib/mobileAccount", () => ({ currentMobileAccountEpoch: () => accoun
 const { requestShortcutStop, resetShortcutStopRequestsForTests } = await import("../lib/shortcutStopRequests");
 const { useShortcutStopHandoff } = await import("./useShortcutStopHandoff");
 
-function Probe({ ready, stop }: { ready: boolean; stop: () => Promise<boolean> }) {
+function Probe({ ready, stop }: { ready: boolean; stop: (requestedAt: number) => Promise<boolean> }) {
   useShortcutStopHandoff(ready, stop);
   return null;
 }
@@ -44,8 +44,9 @@ describe("useShortcutStopHandoff", () => {
     act(() => {
       tree = create(<Probe ready stop={stop} />);
     });
-    act(() => void requestShortcutStop());
-    expect(stop).toHaveBeenCalledOnce();
+    const requestedAt = Date.now() - 5;
+    act(() => void requestShortcutStop(requestedAt));
+    expect(stop).toHaveBeenCalledExactlyOnceWith(requestedAt);
     act(() => tree.unmount());
   });
 

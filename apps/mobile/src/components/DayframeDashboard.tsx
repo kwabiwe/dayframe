@@ -163,7 +163,7 @@ import {
   type TimeEntryUpdatePatch
 } from "@/lib/api";
 import { useRefusedTimerStartRollback } from "@/lib/useRefusedTimerStartRollback";
-import { handleDayframeUrl } from "@/lib/deepLinks";
+import { handleDayframeUrl, takeQueuedLinkStarts } from "@/lib/deepLinks";
 import { useShortcutStopHandoff } from "@/components/useShortcutStopHandoff";
 import { DAYFRAME_BACKEND_ID } from "@/lib/backendIdentity";
 import { resolveCalendarManualEntryRequest } from "@/lib/calendarManualEntry";
@@ -200,7 +200,8 @@ import {
 } from "@/lib/mobileAccount";
 import {
   projectDurableLocalWork,
-  type DurableLocalWork
+  type DurableLocalWork,
+  queuedStartEntry
 } from "@/lib/durableLocalProjection";
 import { projectCompletedEntryCopy, rollbackRejectedCompletedCopy } from "@/lib/completedEntryCopyProjection";
 import { readDurableLocalWork, readQueuedAndNativeStops } from "@/lib/durableLocalWork";
@@ -1723,19 +1724,22 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   // A `dayframe://action/stop` link stops the block shown as running, once timer state is loaded,
   // through the same targeted Stop as the button (a request that waits too long, or that arrived for
   // another account lifetime, is dropped).
-  const stopActiveTimerRef = useRef<(expectedEntryId: string) => Promise<boolean>>(async () => false);
-  useShortcutStopHandoff(authState === "authenticated" && data !== null, async () => {
+  const stopActiveTimerRef = useRef<(expectedEntryId: string, requestedStoppedAt?: string) => Promise<boolean>>(async () => false);
+  useShortcutStopHandoff(authState === "authenticated" && data !== null, async (requestedAt) => {
+    await showQueuedLinkStart();
     const shown = latestData.current?.activeEntry?.id;
-    return shown ? stopActiveTimerRef.current(shown) : false;
+    return shown ? stopActiveTimerRef.current(shown, new Date(requestedAt).toISOString()) : false;
   });
 
   useEffect(() => {
     const subscription = Linking.addEventListener("url", async ({ url }) => {
       await handleDayframeUrl(url);
+      await showQueuedLinkStart();
     });
     Linking.getInitialURL().then(async (url) => {
       if (!url) return;
       await handleDayframeUrl(url);
+      await showQueuedLinkStart();
     });
     return () => subscription.remove();
   }, []);
@@ -3291,6 +3295,24 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       void syncQueuedEventsAndReload();
     }
     return true;
+  }
+
+  /** A block a link started, shown at once: a reload that would show it may be waiting for a connection. */
+  async function showQueuedLinkStart() {
+    const before = latestData.current;
+    if (!before) return; // The first load shows it.
+    const localId = takeQueuedLinkStarts().at(-1);
+    if (!localId) return;
+    const generation = noticeSessionGeneration.current;
+    const owner = timerStopOwner(before);
+    const event = (await readQueue(owner).catch(() => [])).find((item) => item.localId === localId);
+    const current = latestData.current;
+    if (!event || !current || generation !== noticeSessionGeneration.current || !sameTimerStopOwner(timerStopOwner(current), owner) ||
+      mobileTimeEntryById(current, timerEntryIdentity(localId)) || mobileTimeEntryById(current, localId) ||
+      (current.activeEntry && Date.parse(current.activeEntry.startedAt) > event.occurredAt.getTime())) return;
+    if (current.activeEntry) runningSplit.finishBeforeTimerChange(current.activeEntry.id);
+    updateDashboardData((shown) => shown && optimisticStartTimer(shown, queuedStartEntry(shown, event, localId)));
+    if (connectivityCurrent.current.isOnline) void syncQueuedEventsAndReload();
   }
 
   function rejectOptimisticTimerStart(

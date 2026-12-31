@@ -31,15 +31,15 @@ export function requestShortcutStop(now = Date.now()) {
 }
 
 /**
- * Takes the pending request: true only for one that has not expired and arrived in the current account
- * lifetime. Either way it is gone.
+ * Takes the pending request: when it was asked for, or null unless it has not expired and arrived in the
+ * current account lifetime. Either way it is gone.
  */
 export function takeShortcutStopRequest(now = Date.now()) {
   const request = pending;
   pending = null;
   return request !== null &&
     now - request.at <= SHORTCUT_STOP_REQUEST_TTL_MS &&
-    request.accountEpoch === currentMobileAccountEpoch();
+    request.accountEpoch === currentMobileAccountEpoch() ? request.at : null;
 }
 
 export function subscribeShortcutStopRequests(listener: () => void) {

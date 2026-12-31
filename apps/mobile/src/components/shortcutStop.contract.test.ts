@@ -5,9 +5,9 @@ const dashboard = readFileSync(new URL("./DayframeDashboard.tsx", import.meta.ur
 
 describe("shortcut Stop hand-off contract", () => {
   it("the Dashboard hands Stop requests to its targeted Stop only when authenticated with timer state", () => {
-    expect(dashboard).toContain("useShortcutStopHandoff(authState === \"authenticated\" && data !== null, async () => {");
+    expect(dashboard).toContain("useShortcutStopHandoff(authState === \"authenticated\" && data !== null, async (requestedAt) => {\n    await showQueuedLinkStart();");
     // The block shown as the link arrives is the one it stops, whatever is running once Undo settles.
-    expect(dashboard).toContain("return shown ? stopActiveTimerRef.current(shown) : false;");
+    expect(dashboard).toContain("return shown ? stopActiveTimerRef.current(shown, new Date(requestedAt).toISOString()) : false;");
     expect(dashboard).toContain("stopActiveTimerRef.current = stopActiveTimer;");
     // stopActiveTimer persists a Stop aimed at the running entry, never an untargeted one.
     const start = dashboard.indexOf("async function stopActiveTimer(");

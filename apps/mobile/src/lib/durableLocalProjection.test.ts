@@ -19,6 +19,16 @@ describe("durable dashboard projection", () => {
     expect(projected.entries.filter((entry) => entry.id === LOCAL_ID)).toHaveLength(1);
   });
 
+  it("shows a link's Start with the activity it named, and stops it offline like any other", () => {
+    const start = { ...queuedStart(), source: "shortcut" as const, categoryId: undefined };
+    const named = { ...start, rawPayload: { ...start.rawPayload, categoryName: " DEEP WORK " } };
+    expect(projectDurableLocalWork(bootstrap(), work({ activityEvents: [named] })).activeEntry)
+      .toMatchObject({ id: LOCAL_ID, categoryId: "category-b", categoryName: "Deep work" });
+    const stopped = projectDurableLocalWork(bootstrap(), work({ activityEvents: [named], timerStops: [pendingStop()] }));
+    expect(stopped.activeEntry).toBeNull();
+    expect(stopped.entries.find((item) => item.id === LOCAL_ID)?.stoppedAt).toBe("2026-08-22T10:25:00.000Z");
+  });
+
   it("uses a confirmed correlation without rendering local and canonical copies", () => {
     const canonicalId = "canonical-entry";
     const server = bootstrap({
