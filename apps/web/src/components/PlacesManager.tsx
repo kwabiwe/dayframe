@@ -20,6 +20,7 @@ import {
 } from "@dayframe/shared";
 import type { ArchivedPlaceRow, LearnedPlaceRow, PlaceRow } from "@/lib/queries";
 import { clientFetch } from "@/lib/client-auth-fetch";
+import { WEB_OWNER_HEADER } from "@/lib/web-owner";
 import { PlaceRoleSlots } from "./PlaceRoleSlots";
 import { StoppedTripsSection } from "./StoppedTripsSection";
 import { Button, IconButton, ModalDialog } from "./ui/Primitives";
@@ -35,6 +36,7 @@ export function PlacesManager({
   archivedPlaces = [],
   learnedPlaces,
   now,
+  owner,
   places,
   timeZone = null,
   visits = []
@@ -44,6 +46,8 @@ export function PlacesManager({
   learnedPlaces: LearnedPlaceRow[];
   /** The server's time when the page was read, so "Last visit today" renders the same on both sides. */
   now: string;
+  /** The account and workspace these places are from (`webOwnerKey`); a change here saves nowhere else. */
+  owner: string;
   places: PlaceRow[];
   timeZone?: string | null;
   /** The person's visits per place (location v3 PR 16c): last visit and visits in 30 days. */
@@ -83,7 +87,8 @@ export function PlacesManager({
     setDeleteError(null);
     try {
       const response = await clientFetch(`/api/places?id=${encodeURIComponent(place.id)}`, {
-        method: "DELETE"
+        method: "DELETE",
+        headers: { [WEB_OWNER_HEADER]: owner }
       });
       if (!response.ok) {
         // The server's own sentence (a 409 says why the delete was refused) beats a generic line.
@@ -107,7 +112,7 @@ export function PlacesManager({
     try {
       const response = await clientFetch("/api/places/archive", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [WEB_OWNER_HEADER]: owner },
         body: JSON.stringify({ id: place.id, archived })
       });
       if (!response.ok) {
@@ -131,7 +136,7 @@ export function PlacesManager({
     try {
       const response = await clientFetch("/api/learned-places", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [WEB_OWNER_HEADER]: owner },
         body: JSON.stringify({ id: learnedPlace.id, status: "ignored" })
       });
       if (!response.ok) throw new Error("Unable to ignore this learned place.");
@@ -150,7 +155,7 @@ export function PlacesManager({
     try {
       const response = await clientFetch(
         `/api/learned-places?id=${encodeURIComponent(learnedPlace.id)}`,
-        { method: "DELETE" }
+        { method: "DELETE", headers: { [WEB_OWNER_HEADER]: owner } }
       );
       if (!response.ok) throw new Error("Unable to forget this learned place.");
       setSelectedLearnedPlace(null);
@@ -178,7 +183,7 @@ export function PlacesManager({
         <Link className="df-rbtn df-rbtn--sm" href="/places/new">Add place</Link>
       </div>
 
-      <PlaceRoleSlots places={places} onChanged={refresh} />
+      <PlaceRoleSlots owner={owner} places={places} onChanged={refresh} />
 
       {layout.searchable ? (
         <div className="places-search" role="search">
@@ -411,7 +416,7 @@ export function PlacesManager({
         </div>
       </section>
 
-      <StoppedTripsSection />
+      <StoppedTripsSection owner={owner} />
 
       {deletingPlace ? (
         <ModalDialog

@@ -19,7 +19,7 @@ describe("Places › Trips (PRD D19, A4)", () => {
     mocks.fetch.mockImplementation(async (_url: string, init?: RequestInit) => init?.method === "POST"
       ? new Response(JSON.stringify({ ok: true }), { status: 200 })
       : new Response(JSON.stringify({ trips: [{ patternKey: "key-1", label: "Synthetic A → Synthetic B", stoppedAt: "2026-10-17T07:00:00.000Z" }] }), { status: 200 }));
-    render(<StoppedTripsSection />);
+    render(<StoppedTripsSection owner="user-a:workspace-a" />);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Trips you log yourself" })).toBeTruthy());
     expect(screen.getByText("Synthetic A → Synthetic B")).toBeTruthy();
     await userEvent.setup().click(screen.getByRole("button", { name: "Log automatically again" }));
@@ -31,12 +31,12 @@ describe("Places › Trips (PRD D19, A4)", () => {
 
   it("shows nothing when no trip is stopped, or when offline", async () => {
     mocks.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ trips: [] }), { status: 200 }));
-    const { container, unmount } = render(<StoppedTripsSection />);
+    const { container, unmount } = render(<StoppedTripsSection owner="user-a:workspace-a" />);
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalled());
     expect(container.textContent).toBe("");
     unmount();
     mocks.fetch.mockRejectedValueOnce(new TypeError("Network request failed"));
-    const offline = render(<StoppedTripsSection />);
+    const offline = render(<StoppedTripsSection owner="user-a:workspace-a" />);
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
     expect(offline.container.textContent).toBe("");
   });
@@ -49,7 +49,7 @@ describe("Places › Trips (PRD D19, A4)", () => {
     mocks.fetch.mockImplementation(async (_url: string, init?: RequestInit) => init?.method === "POST"
       ? new Response(JSON.stringify({ ok: true }), { status: 200 })
       : new Response(JSON.stringify({ trips }), { status: 200 }));
-    render(<StoppedTripsSection />);
+    render(<StoppedTripsSection owner="user-a:workspace-a" />);
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Log automatically again" })).toHaveLength(2));
     const user = userEvent.setup();
     screen.getAllByRole("button", { name: "Log automatically again" })[0].focus();

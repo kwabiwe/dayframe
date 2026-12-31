@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DayframeIcon } from "@/components/blocks/DayframeIcon";
 import { clientFetch } from "@/lib/client-auth-fetch";
+import { WEB_OWNER_HEADER } from "@/lib/web-owner";
 
 type StoppedTrip = { patternKey: string; label: string; stoppedAt: string };
 
@@ -11,7 +12,8 @@ type StoppedTrip = { patternKey: string; label: string; stoppedAt: string };
  * like this"), each with "Log automatically again". Shown only when there are any; read once when
  * Places opens.
  */
-export function StoppedTripsSection() {
+/** `owner`: the account and workspace these trips are from (`webOwnerKey`); a change here saves nowhere else. */
+export function StoppedTripsSection({ owner }: { owner: string }) {
   const [trips, setTrips] = useState<StoppedTrip[] | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -53,7 +55,7 @@ export function StoppedTripsSection() {
     try {
       const response = await clientFetch("/api/location/name-patterns", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [WEB_OWNER_HEADER]: owner },
         body: JSON.stringify({ action: "resume_trips", patternKey: trip.patternKey })
       });
       if (!response.ok) throw new Error();

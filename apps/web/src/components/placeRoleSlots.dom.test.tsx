@@ -30,7 +30,7 @@ describe("PlaceRoleSlots", () => {
   });
 
   it("shows Home with its address underneath and an empty Work slot", () => {
-    render(<PlaceRoleSlots places={[home, flat, gym]} onChanged={vi.fn()} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[home, flat, gym]} onChanged={vi.fn()} />);
 
     const homeRow = screen.getByRole("heading", { name: "Home" }).closest("article")!;
     expect(within(homeRow).getByText("12 Example Street")).toBeTruthy();
@@ -42,7 +42,7 @@ describe("PlaceRoleSlots", () => {
   it("moves Home to another place and renames the old one Previous home", async () => {
     clientFetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const onChanged = vi.fn();
-    render(<PlaceRoleSlots places={[home, flat, gym]} onChanged={onChanged} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[home, flat, gym]} onChanged={onChanged} />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Change Home" }));
@@ -65,7 +65,7 @@ describe("PlaceRoleSlots", () => {
   it("offers Replace the old place when the new Home is within 300 m, on by default (PRD D19 A10)", async () => {
     clientFetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const near = { ...flat, latitude: home.latitude! + 0.002, longitude: home.longitude }; // about 222 m
-    render(<PlaceRoleSlots places={[home, near, gym]} onChanged={vi.fn()} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[home, near, gym]} onChanged={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Change Home" }));
     const dialog = screen.getByRole("dialog", { name: "Set Home" });
@@ -81,7 +81,7 @@ describe("PlaceRoleSlots", () => {
   it("does not archive the old Home when the person turns Replace off, or when the new one is far", async () => {
     clientFetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const near = { ...flat, latitude: home.latitude! + 0.002, longitude: home.longitude };
-    render(<PlaceRoleSlots places={[home, near, gym]} onChanged={vi.fn()} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[home, near, gym]} onChanged={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Change Home" }));
     const dialog = screen.getByRole("dialog", { name: "Set Home" });
@@ -98,7 +98,7 @@ describe("PlaceRoleSlots", () => {
   it("clears Home keeping its name by default, and offers a new place in the slot", async () => {
     clientFetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const onChanged = vi.fn();
-    render(<PlaceRoleSlots places={[home, flat]} onChanged={onChanged} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[home, flat]} onChanged={onChanged} />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Change Home" }));
@@ -118,7 +118,7 @@ describe("PlaceRoleSlots", () => {
     let resolve: (response: Response) => void = () => undefined;
     clientFetch.mockReturnValue(new Promise<Response>((done) => { resolve = done; }));
     const onChanged = vi.fn();
-    render(<PlaceRoleSlots places={[home, flat]} onChanged={onChanged} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[home, flat]} onChanged={onChanged} />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Change Home" }));
@@ -141,7 +141,7 @@ describe("PlaceRoleSlots", () => {
   it("offers to rename a place named Home when Home is first given to another place", async () => {
     clientFetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const namedHome = place({ id: "30000000-0000-4000-8000-000000000009", name: "Home" });
-    render(<PlaceRoleSlots places={[namedHome, flat]} onChanged={vi.fn()} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[namedHome, flat]} onChanged={vi.fn()} />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Set Home" }));
@@ -156,7 +156,7 @@ describe("PlaceRoleSlots", () => {
 
   it("says when choosing the Work place will empty Work", async () => {
     const office = place({ id: "30000000-0000-4000-8000-000000000004", name: "Office tower", role: "work" });
-    render(<PlaceRoleSlots places={[home, office]} onChanged={vi.fn()} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[home, office]} onChanged={vi.fn()} />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Change Home" }));
@@ -167,14 +167,14 @@ describe("PlaceRoleSlots", () => {
   });
 
   it("goes straight to adding a place when none are saved yet", () => {
-    render(<PlaceRoleSlots places={[]} onChanged={vi.fn()} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[]} onChanged={vi.fn()} />);
 
     expect(screen.getByRole("link", { name: "Set Home" }).getAttribute("href")).toBe("/places/new?role=home");
     expect(screen.getByRole("link", { name: "Set Work" }).getAttribute("href")).toBe("/places/new?role=work");
   });
 
   it("asks for a place before saving an empty slot", async () => {
-    render(<PlaceRoleSlots places={[flat]} onChanged={vi.fn()} />);
+    render(<PlaceRoleSlots owner="user-a:workspace-a" places={[flat]} onChanged={vi.fn()} />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Set Work" }));

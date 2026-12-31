@@ -16,6 +16,7 @@ import {
 } from "@dayframe/shared";
 import type { PlaceRow } from "@/lib/queries";
 import { clientFetch } from "@/lib/client-auth-fetch";
+import { WEB_OWNER_HEADER } from "@/lib/web-owner";
 import { Button, ModalDialog, SelectField, TextField } from "./ui/Primitives";
 
 type Editing = {
@@ -36,9 +37,12 @@ const ROLE_GLYPHS = { home: "house", work: "briefcase" } as const;
  * changing it moves only the role, so entries stay on the place they were recorded at.
  */
 export function PlaceRoleSlots({
+  owner,
   places,
   onChanged
 }: {
+  /** The account and workspace these places are from (`webOwnerKey`); a change here saves nowhere else. */
+  owner: string;
   places: PlaceRow[];
   onChanged: (message: string) => void;
 }) {
@@ -90,7 +94,7 @@ export function PlaceRoleSlots({
     try {
       const response = await clientFetch("/api/places/role", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [WEB_OWNER_HEADER]: owner },
         body: JSON.stringify({
           ...placeRoleRequest({
             role: editing.role,

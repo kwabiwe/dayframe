@@ -44,14 +44,16 @@ describe("Places delete (location v3 bug 6)", () => {
   it("shows a refused delete's sentence inside the open dialog, and clears it when reopened", async () => {
     const sentence = "This place couldn't be deleted because some of its location history couldn't be cleared. Nothing was changed.";
     mocks.clientFetch.mockResolvedValue(new Response(JSON.stringify({ error: sentence, code: "place_delete_blocked" }), { status: 409 }));
-    render(<PlacesManager learnedPlaces={[]} now={NOW} places={[place]} />);
+    render(<PlacesManager owner="user-a:workspace-a" learnedPlaces={[]} now={NOW} places={[place]} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Gym" }));
     const dialog = screen.getByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(within(screen.getByRole("alertdialog")).getByRole("alert").textContent).toBe(sentence));
-    expect(mocks.clientFetch).toHaveBeenCalledWith(`/api/places?id=${place.id}`, { method: "DELETE" });
+    expect(mocks.clientFetch).toHaveBeenCalledWith(`/api/places?id=${place.id}`, {
+      method: "DELETE", headers: { "x-dayframe-web-owner": "user-a:workspace-a" }
+    });
     expect(mocks.refresh).not.toHaveBeenCalled();
 
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
@@ -63,7 +65,7 @@ describe("Places delete (location v3 bug 6)", () => {
 describe("Archive place (location v3 PR 15, PRD D19 A10)", () => {
   it("archives from the delete dialog instead of deleting", async () => {
     mocks.clientFetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    render(<PlacesManager learnedPlaces={[]} now={NOW} places={[place]} />);
+    render(<PlacesManager owner="user-a:workspace-a" learnedPlaces={[]} now={NOW} places={[place]} />);
     fireEvent.click(screen.getByRole("button", { name: "Delete Gym" }));
     const dialog = screen.getByRole("alertdialog");
     expect(dialog.textContent).toContain("Archive instead keeps its name on past blocks");
@@ -78,7 +80,7 @@ describe("Archive place (location v3 PR 15, PRD D19 A10)", () => {
   it("lists archived places with Restore", async () => {
     mocks.clientFetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const archived = { id: "30000000-0000-4000-8000-000000000009", name: "Old flat", archivedAt: "2026-10-20T09:00:00.000Z" };
-    render(<PlacesManager archivedPlaces={[archived]} learnedPlaces={[]} now={NOW} places={[place]} />);
+    render(<PlacesManager owner="user-a:workspace-a" archivedPlaces={[archived]} learnedPlaces={[]} now={NOW} places={[place]} />);
     const section = screen.getByRole("region", { name: "Archived" });
     expect(within(section).getByText("Old flat")).toBeTruthy();
     fireEvent.click(within(section).getByRole("button", { name: "Restore Old flat" }));
@@ -89,7 +91,7 @@ describe("Archive place (location v3 PR 15, PRD D19 A10)", () => {
   });
 
   it("shows no Archived section without archived places", () => {
-    render(<PlacesManager learnedPlaces={[]} now={NOW} places={[place]} />);
+    render(<PlacesManager owner="user-a:workspace-a" learnedPlaces={[]} now={NOW} places={[place]} />);
     expect(screen.queryByRole("region", { name: "Archived" })).toBeNull();
   });
 });
@@ -112,7 +114,7 @@ describe("Places search, sections and last visit (location v3 PR 16c)", () => {
   const regionNames = () => screen.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby") && region.querySelector("h2")?.textContent);
 
   it("keeps a short list as one list with no search, and shows the last visit", () => {
-    render(<PlacesManager learnedPlaces={[]} now={NOW} places={[place]} timeZone="Europe/London"
+    render(<PlacesManager owner="user-a:workspace-a" learnedPlaces={[]} now={NOW} places={[place]} timeZone="Europe/London"
       visits={[{ placeId: place.id, lastVisitAt: "2026-10-20T19:00:00.000Z", visitsLast30Days: 1 }]} />);
     expect(screen.queryByRole("searchbox")).toBeNull();
     const list = screen.getByRole("region", { name: "Your places" });
@@ -120,7 +122,7 @@ describe("Places search, sections and last visit (location v3 PR 16c)", () => {
   });
 
   it("adds search and Frequent, Recent and All from nine places, Home only in All", () => {
-    render(<PlacesManager learnedPlaces={[]} now={NOW} places={many} timeZone="Europe/London" visits={visits} />);
+    render(<PlacesManager owner="user-a:workspace-a" learnedPlaces={[]} now={NOW} places={many} timeZone="Europe/London" visits={visits} />);
     expect(screen.getByRole("searchbox", { name: "Search places" })).toBeTruthy();
     expect(regionNames()).toEqual(expect.arrayContaining(["Frequent", "Recent", "All places"]));
     const frequent = screen.getByRole("region", { name: "Frequent" });
@@ -138,7 +140,7 @@ describe("Places search, sections and last visit (location v3 PR 16c)", () => {
 
   it("searches saved and archived places, and Escape or Clear search brings the sections back", () => {
     const archived = { id: "30000000-0000-4000-8000-000000000199", name: "Old Cedar Hall", archivedAt: "2026-10-20T09:00:00.000Z" };
-    render(<PlacesManager archivedPlaces={[archived]} learnedPlaces={[]} now={NOW} places={many} visits={visits} />);
+    render(<PlacesManager owner="user-a:workspace-a" archivedPlaces={[archived]} learnedPlaces={[]} now={NOW} places={many} visits={visits} />);
     const input = screen.getByRole("searchbox", { name: "Search places" });
     fireEvent.change(input, { target: { value: "cedar" } });
     expect(screen.queryByRole("region", { name: "Frequent" })).toBeNull();
@@ -160,7 +162,7 @@ describe("Places search, sections and last visit (location v3 PR 16c)", () => {
   });
 
   it("keeps the search status mounted before typing, so the first count is announced", () => {
-    render(<PlacesManager learnedPlaces={[]} now={NOW} places={many} visits={visits} />);
+    render(<PlacesManager owner="user-a:workspace-a" learnedPlaces={[]} now={NOW} places={many} visits={visits} />);
     const status = screen.getAllByRole("status").find((node) => node.classList.contains("sr-only"))!;
     expect(status.textContent).toBe("");
     fireEvent.change(screen.getByRole("searchbox", { name: "Search places" }), { target: { value: "cedar" } });
@@ -171,7 +173,7 @@ describe("Places search, sections and last visit (location v3 PR 16c)", () => {
   it("hydrates without a time zone cookie, then shows the browser's own day", async () => {
     // 00:30 UTC: the 22:30 UTC visit was yesterday in UTC, but today in New York.
     const props = {
-      learnedPlaces: [], now: "2026-10-21T00:30:00.000Z", places: [place], timeZone: null,
+      owner: "user-a:workspace-a", learnedPlaces: [], now: "2026-10-21T00:30:00.000Z", places: [place], timeZone: null,
       visits: [{ placeId: place.id, lastVisitAt: "2026-10-20T22:30:00.000Z", visitsLast30Days: 1 }]
     };
     const html = renderToString(<PlacesManager {...props} />);
