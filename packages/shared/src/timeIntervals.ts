@@ -114,7 +114,7 @@ export function analyzeTimeIntervals(
   }
 
   intervals.sort(compareIntervals);
-  const meaningfulPairs = meaningfulOverlapPairs(intervals);
+  const { pairs: meaningfulPairs, neighbours } = overlapPairs(intervals, MINIMUM_MEANINGFUL_OVERLAP_MS);
 
   const analyzedEntries = intervals.map((interval) => {
     const overlappingEntryIds: string[] = [];
@@ -124,9 +124,7 @@ export function analyzeTimeIntervals(
       { at: interval.endMs, delta: -1 }
     ];
 
-    for (const other of intervals) {
-      if (other.id === interval.id) continue;
-      if (!meaningfulPairs.has(pairKey(interval.id, other.id))) continue;
+    for (const other of neighbours.get(interval.id) ?? []) {
       const startMs = Math.max(interval.startMs, other.startMs);
       const endMs = Math.min(interval.endMs, other.endMs);
       overlappingEntryIds.push(other.id);
@@ -249,25 +247,27 @@ export function layoutTimeIntervals(
   return layouts.sort((left, right) => left.id.localeCompare(right.id));
 }
 
-function meaningfulOverlapPairs(intervals: NormalizedInterval[]) {
+/** `intervals` in start order: each is compared only with those that start before it ends. */
+function overlapPairs(intervals: NormalizedInterval[], minimumOverlapMs: number) {
   const pairs = new Set<string>();
+  const neighbours = new Map<string, NormalizedInterval[]>();
+  const link = (from: NormalizedInterval, to: NormalizedInterval) => {
+    const linked = neighbours.get(from.id);
+    if (linked) linked.push(to);
+    else neighbours.set(from.id, [to]);
+  };
   for (let leftIndex = 0; leftIndex < intervals.length; leftIndex += 1) {
-    for (
-      let rightIndex = leftIndex + 1;
-      rightIndex < intervals.length;
-      rightIndex += 1
-    ) {
-      const left = intervals[leftIndex]!;
+    const left = intervals[leftIndex]!;
+    for (let rightIndex = leftIndex + 1; rightIndex < intervals.length; rightIndex += 1) {
       const right = intervals[rightIndex]!;
-      if (
-        intersectionDurationMs(left, right) >=
-        MINIMUM_MEANINGFUL_OVERLAP_MS
-      ) {
-        pairs.add(pairKey(left.id, right.id));
-      }
+      if (right.startMs >= left.endMs) break;
+      if (intersectionDurationMs(left, right) < minimumOverlapMs) continue;
+      pairs.add(pairKey(left.id, right.id));
+      link(left, right);
+      link(right, left);
     }
   }
-  return pairs;
+  return { pairs, neighbours };
 }
 
 function meaningfulOverlapMetrics(
@@ -283,15 +283,17 @@ function meaningfulOverlapMetrics(
   let additionalMs = 0;
   let concurrentMs = 0;
   let maxConcurrency = 1;
+  const active = new Set<NormalizedInterval>();
+  let upcoming = 0;
 
   for (let index = 0; index < points.length - 1; index += 1) {
     const startMs = points[index]!;
     const endMs = points[index + 1]!;
     if (endMs <= startMs) continue;
-    const active = intervals.filter(
-      (interval) => interval.startMs < endMs && interval.endMs > startMs
-    );
-    const components = collisionComponentsFromPairs(active, pairs)
+    for (const interval of active) if (interval.endMs <= startMs) active.delete(interval);
+    while (upcoming < intervals.length && intervals[upcoming]!.startMs <= startMs) active.add(intervals[upcoming++]!);
+    if (active.size < 2) continue;
+    const components = collisionComponentsFromPairs([...active], pairs)
       .filter((component) => component.length > 1);
     if (components.length === 0) continue;
     const segmentMs = endMs - startMs;
@@ -313,22 +315,7 @@ function collisionComponents(
   intervals: NormalizedInterval[],
   minimumOverlapMs: number
 ) {
-  const pairs = new Set<string>();
-  for (let leftIndex = 0; leftIndex < intervals.length; leftIndex += 1) {
-    for (
-      let rightIndex = leftIndex + 1;
-      rightIndex < intervals.length;
-      rightIndex += 1
-    ) {
-      const left = intervals[leftIndex]!;
-      const right = intervals[rightIndex]!;
-      const overlapMs = intersectionDurationMs(left, right);
-      if (overlapMs > 0 && overlapMs >= minimumOverlapMs) {
-        pairs.add(pairKey(left.id, right.id));
-      }
-    }
-  }
-  return collisionComponentsFromPairs(intervals, pairs);
+  return collisionComponentsFromPairs(intervals, overlapPairs(intervals, minimumOverlapMs).pairs);
 }
 
 function collisionComponentsFromPairs(

@@ -175,10 +175,14 @@ export async function getReports(session: RequestSession, input: ReportQueryInpu
     0,
     totalSeconds - analysis.additionalOverlappingActivitySeconds
   );
-  const goalIntervals = analysisEntries
-    .filter((entry) => entry.countsTowardGoal !== false)
-    .map((entry) => ({ id: entry.id, startedAt: entry.startedAt, stoppedAt: entry.stoppedAt }));
-  const goalExcludesTime = goalIntervals.length !== analysisEntries.length;
+  const goalExcludesTime = analysisEntries.some((entry) => entry.countsTowardGoal === false);
+  // Read once: each day of a year then only looks at its own blocks.
+  const spans = analysisEntries.map((entry) => ({
+    id: entry.id,
+    startedAt: Date.parse(entry.startedAt),
+    stoppedAt: entry.stoppedAt ? Date.parse(entry.stoppedAt) : Date.parse(capturedNow),
+    countsTowardGoal: entry.countsTowardGoal !== false
+  }));
   const dailySeries = arrayValue(row.dailySeries).map((point, index) => {
     const boundary = input.dayBoundaries[index];
     const pointSeconds = numberValue(point.seconds);
@@ -191,12 +195,11 @@ export async function getReports(session: RequestSession, input: ReportQueryInpu
         additionalOverlappingActivitySeconds: 0
       };
     }
+    const dayStart = Date.parse(boundary.start);
+    const dayEnd = Date.parse(boundary.end);
+    const daySpans = spans.filter((span) => span.startedAt < dayEnd && span.stoppedAt > dayStart);
     const dayAnalysis = analyzeTimeIntervals(
-      analysisEntries.map((entry) => ({
-        id: entry.id,
-        startedAt: entry.startedAt,
-        stoppedAt: entry.stoppedAt
-      })),
+      daySpans,
       {
         now: capturedNow,
         range: { start: boundary.start, end: boundary.end }
@@ -213,7 +216,7 @@ export async function getReports(session: RequestSession, input: ReportQueryInpu
       goalSeconds: goalExcludesTime
         ? Math.min(
           coveredSeconds,
-          analyzeTimeIntervals(goalIntervals, {
+          analyzeTimeIntervals(daySpans.filter((span) => span.countsTowardGoal), {
             now: capturedNow,
             range: { start: boundary.start, end: boundary.end }
           }).timeCoveredSeconds

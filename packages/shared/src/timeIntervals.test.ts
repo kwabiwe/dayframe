@@ -15,6 +15,20 @@ const interval = (id: string, startHour: number, endHour: number): TimeIntervalI
 });
 
 describe("analyzeTimeIntervals", () => {
+  it("reads two years of blocks without comparing each with every other", () => {
+    const start = Date.UTC(2025, 0, 1);
+    const blocks = Array.from({ length: 16_060 }, (_, index) => ({
+      id: `block-${index}`, startedAt: start + index * 3_600_000, stoppedAt: start + index * 3_600_000 + 4_200_000
+    }));
+    const before = performance.now();
+    const result = analyzeTimeIntervals(blocks);
+    // Every block runs ten minutes into the next. The pairwise version took tens of seconds.
+    expect(performance.now() - before).toBeLessThan(3_000);
+    expect(result.additionalOverlappingActivitySeconds).toBe(16_059 * 600);
+    expect(result.maxConcurrency).toBe(2);
+    expect(result.entries[1]).toMatchObject({ overlappingEntryIds: ["block-0", "block-2"] });
+  });
+
   it("returns a stable empty summary", () => {
     expect(analyzeTimeIntervals([])).toMatchObject({
       entries: [],
