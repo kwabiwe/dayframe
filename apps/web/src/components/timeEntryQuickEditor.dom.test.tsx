@@ -406,7 +406,8 @@ describe("TimeEntryQuickEditorModal", () => {
     await user.type(description, " notes");
     const corrected = { ...opened, stoppedAt: "2026-08-04T09:45:00.000Z", updatedAt: "2026-08-04T11:00:00.000Z" };
     rerender(createElement(TimeEntryQuickEditorModal, modalProps({ onSave, sourceEntry: corrected })));
-    expect((screen.getByLabelText("End time") as HTMLInputElement).value).toBe("10:45");
+    const localEnd = new Date(corrected.stoppedAt).toTimeString().slice(0, 5);
+    expect((screen.getByLabelText("End time") as HTMLInputElement).value).toBe(localEnd);
     expect(description.value).toBe("Plan release notes");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
