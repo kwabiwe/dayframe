@@ -19,6 +19,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Minus } from "lucide-react";
 import { analyzeTimeIntervals, resolveActivityIcon, type ClockFormat, type TimeIntervalAnalysisEntry } from "@dayframe/shared";
 import { DayframeIcon } from "@/components/blocks/DayframeIcon";
+import { useOwnerState } from "@/components/useOwnerState";
+import { webOwnerKey } from "@/lib/web-owner";
 import { useAppShellRuntime } from "@/components/AppShellRuntime";
 import { useIsHydrated } from "@/components/useHydrationSafeNow";
 import { DatePickerPopover } from "@/components/DatePickerPopover";
@@ -380,7 +382,8 @@ export function EntriesTable({
     updateActiveEntryFromCalendar
   } = useAppShellRuntime();
   const [isPending, startTransition] = useTransition();
-  const [editingEntry, setEditingEntry] = useState<TimeEntryRow | null>(null);
+  const owner = shellData ? webOwnerKey({ userId: shellData.user.id, workspaceId: shellData.workspace.id }) : "";
+  const [editingEntry, setEditingEntry] = useOwnerState<TimeEntryRow | null>(owner, null);
   const [inlineEditor, setInlineEditor] = useState<TimelineInlineEditorState | null>(null);
   const [inlineStatus, setInlineStatus] = useState<string | null>(null);
   const [optimisticDescriptions, setOptimisticDescriptions] = useState<Map<string, OptimisticDescription>>(() => new Map());
@@ -1198,7 +1201,7 @@ export function EntriesTable({
     setContinuingEntryId(entry.id);
     setActionError(null);
     try {
-      const outcome = await startEntryAgain(entry);
+      const outcome = await startEntryAgain(entry, owner);
       if (!outcome.ok) {
         clearTimerError();
         if (surface === "row") setActionError(outcome.error);

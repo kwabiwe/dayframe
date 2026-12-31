@@ -53,7 +53,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         />
         <ClockFormatProvider serverFormat={serverClockFormat}>
           <Suspense fallback={<AppLoadingState />}>
-            {isAuthenticatedPageSession(session) ? <AccountBoundary>{children}</AccountBoundary> : children}
+            {isAuthenticatedPageSession(session) ? <AccountBoundary owner={{ userId: session.userId, workspaceId: session.workspaceId }}>{children}</AccountBoundary> : children}
           </Suspense>
         </ClockFormatProvider>
         <KeyboardFocusMarks />

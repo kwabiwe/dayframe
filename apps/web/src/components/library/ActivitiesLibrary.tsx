@@ -10,6 +10,8 @@ import {
   resolveActivityIcon,
   type DayframePaletteKey
 } from "@dayframe/shared";
+import { useOwnerState } from "@/components/useOwnerState";
+import { webOwnerKey } from "@/lib/web-owner";
 import { useAppShellRuntime, useRuntimePageData } from "@/components/AppShellRuntime";
 import { BlocksToast } from "@/components/blocks/BlocksToast";
 import { DayframeIcon } from "@/components/blocks/DayframeIcon";
@@ -60,7 +62,8 @@ export function ActivitiesLibrary({ initialData }: { initialData: BootstrapData 
   const activities = data.categories;
 
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<CategoryRow | "new" | null>(null);
+  const [editing, setEditing] = useOwnerState<CategoryRow | "new" | null>(
+    webOwnerKey({ userId: data.user.id, workspaceId: data.workspace.id }), null);
   const [archived, setArchived] = useState<CategoryRow[] | null>(null);
   const [archivedError, setArchivedError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);

@@ -111,6 +111,7 @@ import { calendarInitialScrollHour } from "@/lib/calendar-initial-scroll";
 import { useIsHydrated } from "@/components/useHydrationSafeNow";
 import { useLocationTimelines, useLocationTimelinesWithStatus } from "@/components/location/LocationListRows";
 import { useCalendarListWeeks } from "@/components/useCalendarListWeeks";
+import { webOwnerKey } from "@/lib/web-owner";
 import { calendarNavigationGeneration, subscribeToCalendarToday } from "@/lib/calendar-today-request";
 
 type CalendarHoursMode = "fullDay";
@@ -1269,7 +1270,7 @@ export function CalendarReview({
     setContinuingEntryId(entry.id);
     if (surface === "inline") setActionError(null);
     try {
-      const outcome = await startEntryAgain(entry);
+      const outcome = await startEntryAgain(entry, shellData ? webOwnerKey({ userId: shellData.user.id, workspaceId: shellData.workspace.id }) : "");
       if (!outcome.ok) {
         clearTimerError();
         if (surface === "inline") showActionError(outcome.error);

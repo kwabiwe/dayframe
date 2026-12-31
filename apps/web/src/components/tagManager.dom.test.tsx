@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe("Library › Tags", () => {
   it("lists tags with their block count and named Rename / Delete actions", () => {
-    render(<TagManager tags={[acme]} />);
+    render(<TagManager owner="user:workspace" tags={[acme]} />);
     expect(screen.getByText("#acme")).toBeTruthy();
     expect(screen.getByText("3 blocks")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Rename acme" })).toBeTruthy();
@@ -35,7 +35,7 @@ describe("Library › Tags", () => {
   it("keeps a refused new tag's name, and clears the field once one is created", async () => {
     const user = userEvent.setup();
     mocks.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: "That tag already exists." }), { status: 409 }));
-    render(<TagManager tags={[acme]} />);
+    render(<TagManager owner="user:workspace" tags={[acme]} />);
     const field = screen.getByPlaceholderText("New tag, like Planning") as HTMLInputElement;
     await user.type(field, "acme");
     await user.click(screen.getByRole("button", { name: /Create tag/ }));
@@ -47,13 +47,14 @@ describe("Library › Tags", () => {
     await user.type(field, "Planning");
     await user.click(screen.getByRole("button", { name: /Create tag/ }));
     await waitFor(() => expect(field.value).toBe(""));
-    expect(mocks.fetch).toHaveBeenLastCalledWith("/api/tags", expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Planning" }) }));
+    expect(mocks.fetch).toHaveBeenLastCalledWith("/api/tags", expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Planning" }),
+      headers: expect.objectContaining({ "x-dayframe-web-owner": "user:workspace" }) }));
   });
 
   it("renames inline and deletes after confirming", async () => {
     const user = userEvent.setup();
     mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    render(<TagManager tags={[acme]} />);
+    render(<TagManager owner="user:workspace" tags={[acme]} />);
     await user.click(screen.getByRole("button", { name: "Rename acme" }));
     const name = screen.getByLabelText("Name") as HTMLInputElement;
     await user.clear(name);
@@ -65,6 +66,6 @@ describe("Library › Tags", () => {
     const dialog = await screen.findByRole("alertdialog").catch(() => screen.getByRole("dialog"));
     expect(dialog.textContent).toContain("#acme will be removed from 3 blocks. The blocks stay.");
     await user.click(within(dialog).getByRole("button", { name: /Delete/ }));
-    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledWith(`/api/tags/${acme.id}`, { method: "DELETE" }));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledWith(`/api/tags/${acme.id}`, { method: "DELETE", headers: { "x-dayframe-web-owner": "user:workspace" } }));
   });
 });

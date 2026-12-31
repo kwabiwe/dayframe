@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, useEffect } from "react";
 import { computeAccessibleDescription, computeAccessibleName } from "dom-accessibility-api";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -25,7 +25,7 @@ vi.mock("@/lib/client-auth-fetch", () => ({
   clientFetch: (input: string, init?: RequestInit) => fetchMock(input, init)
 }));
 
-const { AppShellRuntimeProvider } = await import("@/components/AppShellRuntime");
+const { AppShellRuntimeProvider, useAppShellRuntime } = await import("@/components/AppShellRuntime");
 const { TodayView } = await import("./TodayView");
 
 // Local wall-clock times, so the test holds in any time zone.
@@ -386,6 +386,39 @@ describe("Today", () => {
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
       await act(async () => root.unmount());
     });
+  });
+
+  it("closes an open editor when the workspace changes, so Start again never crosses over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    let runtime!: ReturnType<typeof useAppShellRuntime>;
+    function Probe() {
+      const current = useAppShellRuntime();
+      useEffect(() => { runtime = current; });
+      return null;
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const data = bootstrap();
+    await act(async () => root.render(
+      <AppShellRuntimeProvider><TodayView initialData={data} renderedAt={renderedAt} /><Probe /></AppShellRuntimeProvider>
+    ));
+    const inbox = [...container.querySelectorAll<HTMLButtonElement>(".df-erow-main")].find((button) => button.textContent?.includes("Inbox"))!;
+    await act(async () => inbox.click());
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    const other = { id: "workspace-2", name: "Other" };
+    fetchMock.mockImplementation(async (input: string) => input.startsWith("/api/bootstrap")
+      ? new Response(JSON.stringify({ ...data, workspace: other, workspaces: [other], entries: [], historyEntries: [], dayEntries: [], weekEntries: [], activeEntry: null }))
+      : new Response("{}", { status: 404 }));
+    await act(async () => { await runtime.refresh({ force: true }); });
+    expect(runtime.shellData?.workspace.id).toBe("workspace-2");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    let outcome: unknown;
+    await act(async () => { outcome = await runtime.startEntryAgain(data.entries.find((entry) => entry.stoppedAt)!, "user:workspace"); });
+    expect(outcome).toMatchObject({ ok: false });
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    await act(async () => root.unmount());
   });
 
   it("never offers Delete or Start again on the running block", async () => {

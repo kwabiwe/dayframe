@@ -445,6 +445,24 @@ describe("Codex r6: no autosave hold; lists belong to their block", () => {
     expect(server.completed?.description).toBe("Fix bug new @wri");
   });
 
+  it("a quick start saves what is typed while the outgoing block's edits are still saving", async () => {
+    const { input } = await renderShell(entry({ description: "Fix bug" }));
+    const user = userEvent.setup();
+    await user.click(input);
+    await user.keyboard("{End} first edit");
+    server.holdNext = "patch";
+    await user.click(screen.getByRole("button", { name: "Start Writing (2)" }));
+    await waitFor(() => expect(server.release).toBeTruthy());
+    await user.click(input);
+    await user.keyboard("{End} plus private notes");
+    expect(server.posts).toEqual([]);
+    await act(async () => { server.release!(); });
+    await waitFor(() => expect(server.posts).toHaveLength(1), { timeout: 2_000 });
+    expect(server.completed?.description).toBe("Fix bug first edit plus private notes");
+    await waitFor(() => expect(input.value).toBe(""));
+    expect(server.entry?.description ?? "").toBe("");
+  });
+
   it("a quick start refused because the edits could not be saved leaves them on the running block", async () => {
     const { input, stop } = await renderShell(entry({ description: "Fix bug" }));
     const user = userEvent.setup();

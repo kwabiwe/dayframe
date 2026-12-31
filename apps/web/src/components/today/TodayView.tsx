@@ -6,6 +6,8 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent a
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { resolveActivityIcon, withGoalExclusions } from "@dayframe/shared";
 import { useAppShellRuntime, useRuntimePageData } from "@/components/AppShellRuntime";
+import { useOwnerState } from "@/components/useOwnerState";
+import { webOwnerKey } from "@/lib/web-owner";
 import { BlocksToast } from "@/components/blocks/BlocksToast";
 import { useTripOptOut } from "@/components/blocks/useTripOptOut";
 import { DayframeIcon } from "@/components/blocks/DayframeIcon";
@@ -103,7 +105,8 @@ export function TodayView({ initialData }: { initialData: BootstrapData; rendere
     [allEntries, hiddenEntryIds]
   );
 
-  const [editingEntry, setEditingEntry] = useState<TimeEntryRow | null>(null);
+  const owner = webOwnerKey({ userId: data.user.id, workspaceId: data.workspace.id });
+  const [editingEntry, setEditingEntry] = useOwnerState<TimeEntryRow | null>(owner, null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
   const [leavingIds, setLeavingIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -189,7 +192,7 @@ export function TodayView({ initialData }: { initialData: BootstrapData; rendere
     setStartingId(entry.id);
     setActionError(null);
     try {
-      const outcome = await startEntryAgain(entry);
+      const outcome = await startEntryAgain(entry, owner);
       if (!outcome.ok) clearTimerError();
       return outcome;
     } catch (error) {
@@ -197,7 +200,7 @@ export function TodayView({ initialData }: { initialData: BootstrapData; rendere
     } finally {
       setStartingId(null);
     }
-  }, [clearTimerError, isTimerBusy, startEntryAgain, startingId]);
+  }, [clearTimerError, isTimerBusy, owner, startEntryAgain, startingId]);
 
   // ⌘Z / Ctrl+Z takes back the pending delete while its toast is up.
   useEffect(() => {

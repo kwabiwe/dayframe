@@ -7,8 +7,10 @@ import { useRouter } from "next/navigation";
 import { DestructiveConfirmationDialog } from "@/components/DestructiveConfirmationDialog";
 import { clientFetch } from "@/lib/client-auth-fetch";
 import type { TagRow } from "@/lib/queries";
+import { WEB_OWNER_HEADER } from "@/lib/web-owner";
 
-export function TagManager({ tags }: { tags: TagRow[] }) {
+/** `owner`: the account and workspace these tags are from (`webOwnerKey`); a change here saves nowhere else. */
+export function TagManager({ owner, tags }: { owner: string; tags: TagRow[] }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -27,7 +29,7 @@ export function TagManager({ tags }: { tags: TagRow[] }) {
     setError(null);
     const response = await clientFetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", [WEB_OWNER_HEADER]: owner },
       body: JSON.stringify({ name })
     });
     if (!response.ok) {
@@ -66,7 +68,7 @@ export function TagManager({ tags }: { tags: TagRow[] }) {
     setDeleting(true);
     setError(null);
     try {
-      const response = await clientFetch(`/api/tags/${encodeURIComponent(tag.id)}`, { method: "DELETE" });
+      const response = await clientFetch(`/api/tags/${encodeURIComponent(tag.id)}`, { method: "DELETE", headers: { [WEB_OWNER_HEADER]: owner } });
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { error?: string } | null;
         throw new Error(payload?.error ?? `Unable to delete tag: ${response.status}`);

@@ -14,7 +14,7 @@ import {
   type TimerStateFingerprint
 } from "@dayframe/shared";
 import { clientFetch } from "@/lib/client-auth-fetch";
-import { setTabOwner } from "@/lib/web-owner";
+import { setTabOwner, webOwnerKey } from "@/lib/web-owner";
 import { joinSplitTimeEntries, newBlockCommandId, splitRunningTimeEntry } from "@/lib/time-entry-split";
 import { onBeforeSessionChange } from "@/lib/session-change";
 import { WEB_TIMER_POLL_SCOPE_HEADER, webTimerPollOwner, webTimerStatePollDelay } from "@/lib/timer-state-poll";
@@ -119,7 +119,8 @@ type RuntimeContext = {
   selectedDate: string;
   setTimerDraft: (draft: TimerDraft | ((current: TimerDraft) => TimerDraft)) => void;
   shellData: BootstrapData | null;
-  startEntryAgain: (entry: TimeEntryRow) => Promise<MutationOutcome>;
+  /** `owner` is the `webOwnerKey` of the data the block was shown in. */
+  startEntryAgain: (entry: TimeEntryRow, owner: string) => Promise<MutationOutcome>;
   startTimer: (
     input?: TimerDraftInput,
     options?: TimerStartOptions
@@ -1123,13 +1124,28 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         const entry = current?.activeEntry;
         const pending = entry ? outgoingDraftsRef.current.get(entry.id) : undefined;
         outgoingDraftsRef.current.clear();
-        if (current && entry && pending && serverEntryId(entry.id)) {
-          const outcome = await saveActiveDetails(current, pending.draft, pending.base);
+        const targetId = entry ? serverEntryId(entry.id) : null;
+        if (!current || !entry || !targetId) return;
+        // The bar shows this block until the switch, so what is typed while its edits save is its own too.
+        const shown = () => {
+          const active = dataRef.current?.activeEntry;
+          return sameOwner() && active && serverEntryId(active.id) === targetId && !projectedEndsRef.current.has(active.id) ? active : null;
+        };
+        const typed = () => {
+          const active = shown();
+          const details = active ? { draft: draftRef.current, base: baseFor(active) } : null;
+          return details && timerDraftEditedFields(details.draft, details.base).length ? details : null;
+        };
+        let details = pending ?? typed();
+        for (let saves = 0; details; saves += 1) {
+          if (saves === OUTGOING_DETAILS_MAX_SAVES) return { refused: OUTGOING_DETAILS_BUSY_MESSAGE };
+          const outcome = await saveActiveDetails(dataRef.current ?? current, details.draft, details.base);
           // Refused because the block changed elsewhere: the switch goes ahead, and the notice
           // that the edit was not kept stays on screen (Codex r1 on #387).
           if (!outcome.ok && outcome.error === DETAILS_CONFLICT_MESSAGE) return { notice: DETAILS_CONFLICT_SWITCH_MESSAGE };
           // Not saved or not known: once replaced, the block could not get them any more.
           if (!outcome.ok) return { refused: outcome.error };
+          details = typed();
         }
       },
       dedupeRunning: options.dedupeRunning,
@@ -1207,7 +1223,12 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     [startTimerUntracked, trackTimerAction]
   );
 
-  const startEntryAgain = useCallback(async (entry: TimeEntryRow): Promise<MutationOutcome> => {
+  const startEntryAgain = useCallback(async (entry: TimeEntryRow, owner: string): Promise<MutationOutcome> => {
+    // The block was shown for this account and workspace: its words never start in another one.
+    const current = dataRef.current;
+    if (!current || webOwnerKey({ userId: current.user.id, workspaceId: current.workspace.id }) !== owner) {
+      return { ok: false, error: "The account or workspace changed. Start again in the current workspace." };
+    }
     const decision = entryContinuationDecision(entry);
     if (!decision.ok) return decision;
     return startTimer(decision.draft);
@@ -2131,6 +2152,9 @@ function detailsHold(entry: TimeEntryRow, base: TimerDraft, fields: TimerDetailF
 const DETAILS_CONFLICT_MESSAGE = "This block was changed in another window or device, so its latest details are shown.";
 const DETAILS_CONFLICT_SWITCH_MESSAGE = "Switched. The block you left was changed in another window or device, so your edit to it was not saved.";
 const DETAILS_CONFLICT_STOP_MESSAGE = "Stopped. This block was changed in another window or device, so it kept those details.";
+// Typing that keeps outrunning its own save: the block stays, with all of it, instead of switching without the end of it.
+const OUTGOING_DETAILS_MAX_SAVES = 5;
+const OUTGOING_DETAILS_BUSY_MESSAGE = "This block’s details are still being typed. Switch again when you’ve finished.";
 const DETAILS_FAILED_MESSAGE = "Block details were not saved. Your previous values were restored.";
 const DETAILS_UNCONFIRMED_MESSAGE = "tocblocs couldn’t confirm the block details. Your edits are still here.";
 const DETAILS_FAILED_STOP_MESSAGE = "Stopped. Its latest details could not be saved, so it kept its previous details.";
