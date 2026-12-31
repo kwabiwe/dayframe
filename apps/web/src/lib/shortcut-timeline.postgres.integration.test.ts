@@ -606,6 +606,21 @@ describe.runIf(runDatabaseIntegration)("Shortcut Stops and late Shortcut Starts 
     expect(await timeline()).toEqual([["P", 0, 10], ["A", 10, 20], ["B", 20, 30]]);
   });
 
+  it("a block saved for later never ends a Start made before it", async () => {
+    const now = Math.round((Date.now() - base) / 60_000);
+    const manual = (start: number, stop: number) => pool.query(
+      `insert into time_entries (workspace_id, user_id, source, confidence, review_status, description, started_at, stopped_at)
+       values ($1, $2, 'manual_app', 'high', 'confirmed', 'Planned', $3, $4)`, [workspaceId, userId, at(start), at(stop)]);
+    await manual(now + 60, now + 120);
+    const block = async (name: string) => (await timeline()).find(([description]) => description === name);
+    await shortcutStart(now - 5, "Delayed");
+    expect(await block("Delayed")).toEqual(["Delayed", now - 5, null]);
+    await appStart(now - 1, "Fresh");
+    expect(await block("Fresh")).toEqual(["Fresh", now - 1, null]);
+    expect(await block("Delayed")).toEqual(["Delayed", now - 5, now - 1]);
+    expect(await block("Planned")).toEqual(["Planned", now + 60, now + 120]);
+  });
+
   it("repeats a Start's outcome when it is delivered again", async () => {
     await block(30, null, "mobile_app", "Q");
     const clientEventId = `shortcut:${randomUUID()}`;

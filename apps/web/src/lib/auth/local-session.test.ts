@@ -139,6 +139,7 @@ function currentSessionRow(
     expiresAt: Date;
     lastUsedAt: Date | null;
     revokedAt: Date | null;
+    isMember: boolean;
   }> = {}
 ) {
   return {
@@ -147,6 +148,7 @@ function currentSessionRow(
     lastUsedAt: new Date(),
     expiresAt: new Date(Date.now() + 60_000),
     revokedAt: null,
+    isMember: true,
     ...overrides
   };
 }

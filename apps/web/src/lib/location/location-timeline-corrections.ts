@@ -67,7 +67,8 @@ export async function activeTimelineCorrections(client: pg.PoolClient, session: 
        from location_timeline_corrections
       where workspace_id = $1 and user_id = $2 and replaced_at is null
         and span_started_at < $4::timestamptz and span_stopped_at > $3::timestamptz
-        and (device_id is null or device_id = $5)
+        -- One whose device is not known is never applied by time alone: it could rewrite another device's day.
+        and device_id = $5
       order by created_at, id`,
     [session.workspaceId, session.userId, from, to, deviceId]);
   return result.rows.map(correctionFromRow);

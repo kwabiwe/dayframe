@@ -64,6 +64,8 @@ export type LocationEvidenceIngestResult = {
   rolloutMode: LocationRolloutMode;
   clientAcknowledgedMode: boolean;
   warnings: string[];
+  /** When the person last cleared their history; the phone drops what it still holds and sends this from then on. */
+  historyMarker?: string;
 };
 
 export async function ingestLocationEvidence(
@@ -99,26 +101,18 @@ export async function ingestLocationEvidence(
       [session.workspaceId, session.userId]
     );
     phase("effect");
-    // Readings from before the person last cleared their history stay cleared, however late they arrive.
+    // Readings from before the person last cleared their history stay cleared, however late they arrive. The
+    // phone's own clock can't show that, so a batch must also carry the marker that clearing gave out: a phone
+    // that has not heard of it (or can't say so) sent readings from before it did.
     const { rows: [purge] } = await client.query<{ purgedAt: Date }>(
       `select purged_at as "purgedAt" from dayframe_sync.location_evidence_purges
        where workspace_id = $1 and user_id = $2`,
       [session.workspaceId, session.userId]
     );
+    const historyMarker = purge?.purgedAt.toISOString();
     const cleared = new Set(purge ? batch.evidence
-      .filter((item) => Date.parse(item.occurredAt) <= purge.purgedAt.getTime())
+      .filter((item) => batch.historyMarker !== historyMarker || Date.parse(item.occurredAt) <= purge.purgedAt.getTime())
       .map((item) => item.clientEvidenceId) : []);
-    if (purge) {
-      // Its first delivery was stored and then cleared, whatever the phone's clock says about its readings.
-      const { rows: [received] } = await client.query<{ createdAt: Date }>(
-        `select created_at as "createdAt" from activity_events
-         where workspace_id = $1 and user_id = $2 and client_event_id = $3`,
-        [session.workspaceId, session.userId, batchEventId(batch)]
-      );
-      if (received && received.createdAt.getTime() <= purge.purgedAt.getTime()) {
-        for (const item of batch.evidence) cleared.add(item.clientEvidenceId);
-      }
-    }
     const outsideWindow = new Set([...outsideReplayWindow, ...cleared]);
     observeLocationStage(options, "evidence_cleanup");
     await client.query(
@@ -273,7 +267,8 @@ export async function ingestLocationEvidence(
       replayVersion: batch.algorithmVersion,
       rolloutMode: rollout.effectiveMode,
       clientAcknowledgedMode: rollout.clientAcknowledgedMode,
-      warnings
+      warnings,
+      ...(historyMarker && { historyMarker })
     };
   }, options);
 }

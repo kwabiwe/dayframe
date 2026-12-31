@@ -59,6 +59,7 @@ type LocalSessionRow = {
   lastUsedAt: Date | null;
   expiresAt: Date;
   revokedAt: Date | null;
+  isMember: boolean;
 };
 
 export type LocalSessionResolution =
@@ -227,14 +228,19 @@ export async function inspectLocalSession(
             workspace_id as "workspaceId",
             last_used_at as "lastUsedAt",
             expires_at as "expiresAt",
-            revoked_at as "revokedAt"
+            revoked_at as "revokedAt",
+            exists (
+              select 1 from workspace_members m
+              where m.workspace_id = auth_sessions.workspace_id and m.user_id = auth_sessions.user_id
+            ) as "isMember"
      from auth_sessions
      where token_hash = $1`,
     [tokenHash]
   );
   const row = session.rows[0];
   if (!row) return { reason: "session_invalid" };
-  if (row.revokedAt) return { reason: "session_revoked" };
+  // Someone who left the workspace has no session in it, whenever that session was made.
+  if (row.revokedAt || !row.isMember) return { reason: "session_revoked" };
   if (row.expiresAt.getTime() <= Date.now()) return { reason: "session_expired" };
 
   if (
@@ -289,6 +295,7 @@ export async function switchLocalSessionWorkspace(token: string | null | undefin
        from workspace_members wm
        join current_session cs on cs.user_id = wm.user_id
        where wm.workspace_id = $2
+       for key share of wm
      )
      update auth_sessions
      set workspace_id = (select workspace_id from allowed_workspace),
@@ -328,6 +335,13 @@ export async function createSession(
   if (fence.rowCount) {
     throw new AuthError("Your password was just changed. Log in with the new one.", 401);
   }
+  // Held until the session is saved: leaving the workspace either comes first and refuses this sign-in, or
+  // waits and then ends the session it made.
+  const membership = await client.query(
+    "select 1 from workspace_members where workspace_id = $1 and user_id = $2 for key share",
+    [workspaceId, userId]
+  );
+  if (!membership.rowCount) throw new AuthError("Workspace is not available for this account.", 403);
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + APP_SESSION_TTL_SECONDS * 1000);
   await client.query(

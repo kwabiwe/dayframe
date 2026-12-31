@@ -140,6 +140,8 @@ export const LocationEvidenceBatchRequestSchema = z
     timeZone: z.string().trim().min(1).max(80),
     rolloutMode: LocationRolloutModeRequestSchema.default("v2_shadow"),
     semanticModeAcknowledgedAt: z.string().datetime({ offset: true }).optional(),
+    /** The server's word for when this account last cleared its location history, as this device last heard it. */
+    historyMarker: z.string().datetime({ offset: true }).optional(),
     evidence: z
       .array(LocationEvidenceUploadItemSchema)
       .min(1)

@@ -190,6 +190,9 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     const late = await processActivityEvent({ ...resized, rawPayload: { ...resized.rawPayload, radiusMeters: 120 } }, session);
     expect(late.reviewItemId).toBeDefined();
     expect(late.timeEntryId).toBeUndefined();
+    const short = visit(340, true, 3);
+    const lateShort = await processActivityEvent({ ...short, rawPayload: { ...short.rawPayload, radiusMeters: 120 } }, session);
+    expect(lateShort.reviewItemId).toBeDefined();
     await pool.query("update places set archived_at = now() where id = $1", [placeId]);
     const archivedSince = await processActivityEvent(visit(260), session);
     expect(archivedSince.reviewItemId).toBeDefined();
@@ -203,7 +206,7 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(revoked.reviewItemId).toBeUndefined();
     expect(revoked.timeEntryId).toBeUndefined();
     const stats = await getPlaceVisitStats(session);
-    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 5 })]);
+    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 7 })]);
   });
 
   it("a name-only PATCH keeps the place's logging defaults and other fields", async () => {

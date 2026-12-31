@@ -178,25 +178,30 @@ describeWithDatabase("Workspace and session ownership on disposable PostgreSQL",
         latitude: 1, longitude: 1, horizontalAccuracyMeters: 10 };
     };
     const { LOCATION_ENGINE_V2_CONFIG } = await import("@dayframe/shared");
-    const result = await ingestLocationEvidence({
+    const batchOf = (evidence: ReturnType<typeof reading>[], historyMarker?: string) => ({
       clientBatchId: `batch-${randomUUID()}`, deviceId: "qa-device", algorithmVersion: LOCATION_ENGINE_V2_CONFIG.algorithmVersion,
-      timeZone: "Europe/London", rolloutMode: "v2_shadow", evidence: [reading(20), reading(5)]
-    }, mine.session);
+      timeZone: "Europe/London", rolloutMode: "v2_shadow", historyMarker, evidence
+    });
+    const stored = async () => (await database.query(
+      "select client_evidence_id from location_evidence where workspace_id = $1", [mine.session.workspaceId])).rows.map((row) => row.client_evidence_id);
+    // A phone that has not heard of the clearing sent readings from before it, whatever their times say.
+    const unaware = await ingestLocationEvidence(batchOf([{ ...reading(-1), clientEvidenceId: "reading-unaware" }]), mine.session);
+    expect(unaware.acknowledgedEvidenceIds).toEqual(["reading-unaware"]);
+    expect(unaware.historyMarker).toEqual(expect.any(String));
+    expect(await stored()).toEqual([]);
+
+    const result = await ingestLocationEvidence(batchOf([reading(20), reading(5)], unaware.historyMarker), mine.session);
     // Both are acknowledged, so the phone drops them; only the later one is kept.
     expect(result.acknowledgedEvidenceIds).toEqual(["reading-20", "reading-5"]);
-    const { rows } = await database.query("select client_evidence_id from location_evidence where workspace_id = $1", [mine.session.workspaceId]);
-    expect(rows.map((row) => row.client_evidence_id)).toEqual(["reading-5"]);
+    expect(await stored()).toEqual(["reading-5"]);
 
-    // Sent again after clearing, from a phone whose clock runs ahead: it was already here, so it stays cleared.
-    const batch = {
-      clientBatchId: `batch-${randomUUID()}`, deviceId: "qa-device", algorithmVersion: LOCATION_ENGINE_V2_CONFIG.algorithmVersion,
-      timeZone: "Europe/London", rolloutMode: "v2_shadow", evidence: [{ ...reading(-1), clientEvidenceId: "reading-ahead" }]
-    };
+    // Made before the next clearing by a phone whose clock runs ahead, and sent (or sent again) after it.
+    const batch = batchOf([{ ...reading(-1), clientEvidenceId: "reading-ahead" }], unaware.historyMarker);
     await ingestLocationEvidence(batch, mine.session);
     await database.query("delete from location_evidence where workspace_id = $1", [mine.session.workspaceId]);
     await database.query("update dayframe_sync.location_evidence_purges set purged_at = clock_timestamp() where workspace_id = $1", [mine.session.workspaceId]);
     expect((await ingestLocationEvidence(batch, mine.session)).acknowledgedEvidenceIds).toEqual(["reading-ahead"]);
-    expect((await database.query("select 1 from location_evidence where workspace_id = $1", [mine.session.workspaceId])).rowCount).toBe(0);
+    expect(await stored()).toEqual([]);
   });
 
   it("ends a removed member's sessions in that workspace", async () => {
@@ -207,5 +212,47 @@ describeWithDatabase("Workspace and session ownership on disposable PostgreSQL",
     expect((await inspectLocalSession(guest.token)).reason).toBe("session_revoked");
     expect((await inspectLocalSession(mine.token)).reason).toBe("session_valid");
     await database.query("delete from users where id = $1", [guest.session.userId]);
+  });
+
+  it("gives no session to someone removed while they were signing in", async () => {
+    const { createSession, inspectLocalSession } = await import("./auth/local");
+    const guest = await person("Late guest", mine.session.workspaceId);
+    const owner = [mine.session.workspaceId, guest.session.userId];
+    const [removal, signIn] = await Promise.all([database.connect(), database.connect()]);
+    try {
+      await removal.query("begin");
+      await removal.query("delete from workspace_members where workspace_id = $1 and user_id = $2", owner);
+      await signIn.query("begin");
+      const outcome = createSession(signIn, guest.session.userId, mine.session.workspaceId, null, new Date()).then(() => "signed in", (error) => error.status);
+      await removal.query("select pg_sleep(0.2)");
+      await removal.query("commit");
+      expect(await outcome).toBe(403);
+      await signIn.query("rollback");
+    } finally {
+      removal.release();
+      signIn.release();
+    }
+    // One saved by any other route still opens nothing.
+    await database.query("update auth_sessions set revoked_at = null where id = $1", [guest.sessionId]);
+    expect((await inspectLocalSession(guest.token)).reason).toBe("session_revoked");
+    await database.query("delete from users where id = $1", [guest.session.userId]);
+  });
+
+  it("applies a timeline correction only to the device it was made on", async () => {
+    const { activeTimelineCorrections } = await import("./location/location-timeline-corrections");
+    const save = (deviceId: string | null) => database.query(
+      `insert into location_timeline_corrections (workspace_id, user_id, device_id, subject, kind, span_started_at, span_stopped_at, target)
+       values ($1, $2, $3, 'place', 'times', $4, $5, $6::jsonb)`,
+      [mine.session.workspaceId, mine.session.userId, deviceId, hour(9), hour(10), JSON.stringify({ startedAt: hour(9), stoppedAt: hour(11) })]);
+    await save(null);
+    await save("other-phone");
+    const client = await database.connect();
+    try {
+      const read = (deviceId: string) => activeTimelineCorrections(client, mine.session, hour(8), hour(12), deviceId);
+      expect(await read("this-phone")).toHaveLength(0);
+      expect(await read("other-phone")).toHaveLength(1);
+    } finally {
+      client.release();
+    }
   });
 });
