@@ -467,9 +467,10 @@ export async function runTimerStartMutation({
       const keptDraft = acceptedSnapshot.activeEntry
         ? timerDraftForEntry(acceptedSnapshot.activeEntry)
         : timerDraftsEqual(latestDraft, draft) ? draft : latestDraft;
-      // Another block that started elsewhere meanwhile stays, with what was typed for it.
-      const shown = getCurrentSnapshot?.()?.activeEntry;
-      if (!shown || shown.id === startedEntryId || shown.id === acceptedSnapshot.activeEntry?.id) {
+      // Another block that started elsewhere meanwhile stays, with what was typed for it; so does an
+      // answer that nothing is running any more.
+      const shownId = getCurrentSnapshot ? getCurrentSnapshot().activeEntry?.id : startedEntryId;
+      if (shownId === startedEntryId || shownId === acceptedSnapshot.activeEntry?.id) {
         onRollback?.(keptDraft, acceptedSnapshot.activeEntry?.id ?? null);
         commit(acceptedSnapshot);
         setDraft(keptDraft);

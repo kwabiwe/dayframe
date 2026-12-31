@@ -106,7 +106,8 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
   /** What the start panel opened on, so saving it acts on that block and that instant. */
   const [startEditing, setStartEditing] = useState<{ entryId: string; startedAt: string; date: string; time: string } | null>(null);
   /** The last "30m …" command whose save was never confirmed: sent again exactly as it was. */
-  const unconfirmedCommandRef = useRef<{ key: string; commandId: string; startedAt: string; stoppedAt: string } | null>(null);
+  const unconfirmedCommandRef = useRef<{ key: string; commandId: string; startedAt: string; stoppedAt: string; order: number } | null>(null);
+  const commandOrderRef = useRef(0);
   const noticeSequence = useRef(0);
   // Phones get the shorter idle prompt (UIA-210); measured after hydration.
   const [narrowCommand, setNarrowCommand] = useState(false);
@@ -390,8 +391,9 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
       const startedAt = new Date(stoppedAt.getTime() - command.durationSeconds * 1000);
       const owner = `${data!.user.id}:${data!.workspace.id}`;
       const key = JSON.stringify([owner, submitted]);
-      const save = unconfirmedCommandRef.current?.key === key ? unconfirmedCommandRef.current : {
-        key, commandId: newBlockCommandId("manual"), startedAt: startedAt.toISOString(), stoppedAt: stoppedAt.toISOString()
+      const order = ++commandOrderRef.current;
+      const save = unconfirmedCommandRef.current?.key === key ? { ...unconfirmedCommandRef.current, order } : {
+        key, commandId: newBlockCommandId("manual"), startedAt: startedAt.toISOString(), stoppedAt: stoppedAt.toISOString(), order
       };
       const outcome = await createManualEntry({
         categoryId: categoryId || undefined,
@@ -400,7 +402,10 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
         startedAt: save.startedAt,
         stoppedAt: save.stoppedAt
       }, save.commandId, owner);
-      unconfirmedCommandRef.current = !outcome.ok && outcome.unconfirmed ? save : null;
+      // A later command that is still unconfirmed keeps its own identity for its next try.
+      if ((unconfirmedCommandRef.current?.order ?? 0) <= order) {
+        unconfirmedCommandRef.current = !outcome.ok && outcome.unconfirmed ? save : null;
+      }
       if (!outcome.ok) {
         setCommandNotice(outcome.error);
         return;

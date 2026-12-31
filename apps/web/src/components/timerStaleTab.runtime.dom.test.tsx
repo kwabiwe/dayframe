@@ -489,6 +489,65 @@ describe("a block that started elsewhere meanwhile is another block", () => {
   });
 });
 
+describe("a server answer that lands while a timer change waits is kept", () => {
+  it("a Stop queued behind a Start still stops the block when a load shows the real one first", async () => {
+    const tab = await openTab();
+    server.holdNext = "start";
+    await tab.type("Plan{Enter}");
+    await waitFor(() => expect(server.release).not.toBeNull());
+    const releaseStart = server.release! as () => void;
+    let stopping!: Promise<unknown>;
+    act(() => { stopping = tab.runtime().stopTimer(); });
+    server.entry = entry({ id: "started-1", description: "Plan" });
+    await tab.refresh();
+    expect(tab.runtime().shellData?.activeEntry?.id).toBe("started-1");
+    let outcome: unknown;
+    await act(async () => { releaseStart(); outcome = await stopping; });
+    expect(outcome).toEqual({ ok: true });
+    expect(server.stops).toEqual(["started-1"]);
+  });
+
+  it("a refused Stop doesn't bring back a block the server has since said is stopped", async () => {
+    server.entry = entry({ id: "original" });
+    server.refuseStop = true;
+    const tab = await openTab();
+    server.holdNext = "stop";
+    let stopping!: Promise<unknown>;
+    act(() => { stopping = tab.runtime().stopTimer(); });
+    await waitFor(() => expect(server.release).not.toBeNull());
+    server.entry = null;
+    await tab.refresh();
+    await act(async () => { server.release!(); await stopping; });
+    expect(tab.runtime().shellData?.activeEntry ?? null).toBeNull();
+  });
+
+  it("a refused Stop brings the block back when nothing newer says otherwise", async () => {
+    server.entry = entry({ id: "original", description: "Before" });
+    server.refuseStop = true;
+    const tab = await openTab();
+    await act(async () => { await tab.runtime().stopTimer(); });
+    expect(tab.runtime().shellData?.activeEntry?.id).toBe("original");
+    expect(tab.input.value).toBe("Before");
+  });
+
+  it("a refused start time never writes old details over a newer copy of the block", async () => {
+    server.entry = entry({ id: "original", description: "Before" });
+    server.refusePatch = true;
+    const tab = await openTab();
+    server.holdNext = "patch";
+    let editing!: Promise<unknown>;
+    act(() => { editing = tab.runtime().updateActiveStartTime("2026-08-17T08:30:00.000Z"); });
+    await waitFor(() => expect(server.release).not.toBeNull());
+    server.entry = entry({ id: "original", description: "Changed elsewhere", updatedAt: new Date(Date.now() + 60_000).toISOString() });
+    await tab.refresh();
+    await act(async () => { server.release!(); await editing; });
+    await wait(900);
+    expect(tab.input.value).toBe("Changed elsewhere");
+    // The start time (tried twice), and never the old description.
+    expect(bodies().every((body) => !("description" in body))).toBe(true);
+  });
+});
+
 describe("Discard deletes the real block, never the optimistic id", () => {
   async function startPlan(hold: "start" | "bootstrap") {
     const tab = await openTab();

@@ -59,6 +59,23 @@ describe("Blocks command block", () => {
     expect(create.mock.calls[2][1]).not.toBe(create.mock.calls[0][1]);
   });
 
+  it("keeps a later unconfirmed command's id and times when an earlier one is confirmed after it", async () => {
+    runtime = runtimeFixture({ description: "First 45m" });
+    const create = runtime.createManualEntry as ReturnType<typeof vi.fn>;
+    let confirmFirst!: (outcome: unknown) => void;
+    create.mockReturnValueOnce(new Promise((resolve) => { confirmFirst = resolve; }));
+    create.mockResolvedValueOnce({ ok: false, unconfirmed: true, error: "Not confirmed" });
+    const { rerender } = render(<PersistentTimerBar />);
+    const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Add .* ending now$/ })); });
+    await press();
+    runtime = { ...runtime, ...runtimeFixture({ description: "Second 30m" }), createManualEntry: create };
+    rerender(<PersistentTimerBar />);
+    await press();
+    await act(async () => { confirmFirst({ ok: true }); });
+    await press();
+    expect(create.mock.calls[2]).toEqual(create.mock.calls[1]);
+  });
+
   // Codex r5 on #361: only a choice from the `@` Activities list sets the activity and removes
   // its `@query`; an `@word` left in the text is description text, saved as written.
   it("a typed @word left in the text does not change the activity square", () => {

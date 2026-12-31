@@ -283,6 +283,12 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   // and only that real block is this block's handoff: any other real block arriving supersedes
   // it. Separate from the completion scope; cleared once a real block is running.
   const startHandoffsRef = useRef(new Map<string, string>());
+  const rememberStartHandoff = useCallback((optimisticId: string, serverId: string) => {
+    const handoffs = startHandoffsRef.current;
+    handoffs.set(optimisticId, serverId);
+    // A Stop can still be waiting under the optimistic id after the real block is shown: only old ones go.
+    while (handoffs.size > 20) handoffs.delete(handoffs.keys().next().value as string);
+  }, []);
   // The running block's draft at the moment a Start that replaces it was asked for, by block id:
   // its pending edits, saved to its real id before the switch runs (Codex r10).
   const outgoingDraftsRef = useRef(new Map<string, { draft: TimerDraft; base: TimerDraft }>());
@@ -450,7 +456,6 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     // later optimistic blocks and rollbacks to its block (Codex r9).
     const handoffId = previousEntryId === null ? undefined : startHandoffsRef.current.get(previousEntryId);
     const startAccepted = activeEntryChanged && !rolledBack && handoffId !== undefined && activeEntryId === handoffId;
-    if (activeEntryId !== null && !isOptimisticTimerId(activeEntryId)) startHandoffsRef.current.clear();
     const reconciled = rolledBack
       ? { draft: rollbackDraft!.draft, base: canonicalDraft }
       : reconcileTimerDraftWithBase(activeEntryChanged && !startAccepted, draftRef.current, canonicalTimerDraftRef.current, canonicalDraft);
@@ -873,6 +878,10 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     isOptimisticTimerId(entryId) ? startHandoffsRef.current.get(entryId) ?? null : entryId
   ), []);
 
+  /** Whether the server has answered since `before` that this block isn't running: a failed Stop or Discard never brings it back then. */
+  const serverSaidStopped = useCallback((before: typeof timerStateRef.current, entryId: string) =>
+    timerStateRef.current !== before && timerStateRef.current?.activeEntryId !== entryId, []);
+
   const isSameBlock = useCallback((left: string, right: string) => (
     left === right || (serverEntryId(left) ?? left) === (serverEntryId(right) ?? right)
   ), [serverEntryId]);
@@ -1125,6 +1134,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       dataRef.current?.workspace.id === snapshot.workspace.id && dataRef.current?.user.id === snapshot.user.id;
     const changedOwner = "The account or workspace changed. Start again in the current workspace.";
     let deliveryUnconfirmed = false;
+    let startedOptimisticId: string | null = null;
     const outgoing = snapshot.activeEntry;
     if (outgoing && !outgoingDraftsRef.current.has(outgoing.id)) {
       outgoingDraftsRef.current.set(outgoing.id, { draft: draftRef.current, base: baseFor(outgoing) });
@@ -1171,7 +1181,10 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       currentDraft: draftRef.current,
       input,
       now: () => new Date().toISOString(),
-      createOptimisticId: (startedAt) => `${OPTIMISTIC_TIMER_ID_PREFIX}${startedAt}:${++optimisticIdRef.current}`,
+      createOptimisticId: (startedAt) => {
+        startedOptimisticId = `${OPTIMISTIC_TIMER_ID_PREFIX}${startedAt}:${++optimisticIdRef.current}`;
+        return startedOptimisticId;
+      },
       getCurrentDraft: () => draftRef.current,
       getCurrentSnapshot: () => dataRef.current ?? snapshot,
       onAccepted: () => {
@@ -1208,11 +1221,12 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         }
         if (receipt.error) throw new Error(receipt.error);
         const { serverId } = receipt;
-        // Accepted: record which real block the optimistic one on screen is, from the POST itself.
+        // Accepted: record which real block the optimistic one is, from the POST itself. A load may
+        // already show the real one, while a Stop asked for the optimistic one still waits.
+        if (startedOptimisticId && serverId) rememberStartHandoff(startedOptimisticId, serverId);
         const snapshot = dataRef.current;
         const optimisticId = snapshot?.activeEntry?.id ?? null;
-        if (!snapshot || !optimisticId || !isOptimisticTimerId(optimisticId) || !serverId) return serverId;
-        startHandoffsRef.current.set(optimisticId, serverId);
+        if (!snapshot || !optimisticId || optimisticId !== startedOptimisticId || !serverId) return serverId;
         // Edits made while the POST was in flight had no block to go to: save them to it now,
         // before anything queued behind this Start (a switch, a Stop) runs. A switch asked for
         // meanwhile has already put its own draft on screen, so its capture of this block's edits
@@ -1230,7 +1244,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     });
     if (deliveryUnconfirmed && sameOwner() && !mutationGateRef.current.isActive()) void refresh({ force: true });
     return outcome;
-  }, [baseFor, commitData, refresh, saveActiveDetails, serverEntryId, setTimerDraft]);
+  }, [baseFor, commitData, refresh, rememberStartHandoff, saveActiveDetails, serverEntryId, setTimerDraft]);
   const startTimer = useCallback(
     (...args: Parameters<typeof startTimerUntracked>) => trackTimerAction(() => startTimerUntracked(...args)),
     [startTimerUntracked, trackTimerAction]
@@ -1298,7 +1312,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       }
       setIsStopPending(false);
       const nowActiveId = dataRef.current?.activeEntry?.id;
-      if (nowActiveId !== requested.id && (!nowActiveId || splitSuccessorsRef.current.get(requested.id) !== nowActiveId)) {
+      if (!(nowActiveId && isSameBlock(nowActiveId, requested.id)) && (!nowActiveId || splitSuccessorsRef.current.get(requested.id) !== nowActiveId)) {
         return startPending
           ? { ok: false, error: "That block did not start, so there was nothing to stop." }
           : { ok: false, error: "There is no running block to stop." };
@@ -1364,6 +1378,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       setIsTimerBusy(true);
       setTimerError(null);
       refreshRequestRef.current += 1;
+      const before = timerStateRef.current;
       const stopped = applyOptimisticTimerStop(snapshot, new Date().toISOString());
       commitData(stopped, "optimistic");
 
@@ -1416,12 +1431,17 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       } catch (error) {
         if (!sameOwner()) return { ok: false, error: changedOwner } as const;
         // The block comes back with the edits it had (the rollback draft), not its saved details. A block that
-        // started elsewhere meanwhile stays, with what was typed for it.
+        // started elsewhere meanwhile stays, with what was typed for it; so does the server's answer that
+        // nothing is running. A newer copy of this block stays too, and only the edits come back onto it.
         const current = dataRef.current!;
-        if (!current.activeEntry || isSameBlock(current.activeEntry.id, activeEntry.id)) {
-          rollbackDraftRef.current = { draft: draftSnapshot, entryId: activeEntry.id };
-          commitData(current === stopped ? snapshot : applyServerTimerBlocks(current, [activeEntry]), "optimistic");
-          setTimerDraft(draftSnapshot);
+        if (!current.activeEntry) {
+          if (!serverSaidStopped(before, targetId)) {
+            rollbackDraftRef.current = { draft: draftSnapshot, entryId: activeEntry.id };
+            commitData(current === stopped ? snapshot : applyServerTimerBlocks(current, [activeEntry]), "optimistic");
+            setTimerDraft(draftSnapshot);
+          }
+        } else if (isSameBlock(current.activeEntry.id, activeEntry.id)) {
+          setTimerDraft(pickTimerDraftFields(draftSnapshot, timerDraftForEntry(current.activeEntry), timerDraftEditedFields(draftSnapshot, savedBase)));
         }
         const message = errorMessage(error, "Unable to stop the block.");
         setTimerError(message);
@@ -1435,7 +1455,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       await refresh({ force: true });
     }
     return result.ran ? result.value : { ok: false, error: "A block update is already in progress." };
-  }, [baseFor, commitData, isSameBlock, pendingOwner, refresh, sendDetailsPatch, serverEntryId, setTimerDraft, versionOf]);
+  }, [baseFor, commitData, isSameBlock, pendingOwner, refresh, sendDetailsPatch, serverEntryId, serverSaidStopped, setTimerDraft, versionOf]);
 
   // One Stop per block: pressing again while it waits or runs joins it (no stacked waiters). A block that
   // appears while the last Stop still reloads is another block, and gets its own.
@@ -1472,7 +1492,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     if (!sameOwner()) return { ok: false, error: changedOwner };
     const snapshot = dataRef.current;
     const active = snapshot?.activeEntry;
-    if (!snapshot || active?.id !== requested.id) {
+    if (!snapshot || !active || !isSameBlock(active.id, requested.id)) {
       return { ok: false, error: "That block is no longer running." };
     }
     const targetId = serverEntryId(active.id);
@@ -1482,7 +1502,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     const owner = pendingOwner(snapshot).owner;
     const restoreIfStillCurrent = () => {
       const current = dataRef.current;
-      if (current && !current.activeEntry && timerStateRef.current === before) {
+      if (current && !current.activeEntry && !serverSaidStopped(before, targetId)) {
         rollbackDraftRef.current = { draft: draftSnapshot, entryId: active.id };
         commitData(applyServerTimerBlocks(current, [active]), "optimistic");
         setTimerDraft(draftSnapshot);
@@ -1524,14 +1544,14 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     if (result.ran && (result.value.ok || deliveryUnconfirmed) && sameOwner() && !mutationGateRef.current.isActive()) {
       // An unconfirmed write may already have removed the block. Prefer the refreshed view and
       // restore the last-known block only if the refresh itself also fails.
-      if (deliveryUnconfirmed && !dataRef.current?.activeEntry && timerStateRef.current === before) {
+      if (deliveryUnconfirmed && !dataRef.current?.activeEntry && !serverSaidStopped(before, targetId)) {
         rollbackDraftRef.current = { draft: draftSnapshot, entryId: targetId };
       }
       await runRequestWithDeadline((signal) => refresh({ force: true, signal }), TIMER_POLL_READ_LIMIT_MS);
       if (deliveryUnconfirmed && sameOwner() && !mutationGateRef.current.isActive()) restoreIfStillCurrent();
     }
     return result.ran ? result.value : { ok: false, error: "A block update is already in progress." };
-  }, [commitData, pendingOwner, refresh, serverEntryId, setTimerDraft]);
+  }, [commitData, isSameBlock, pendingOwner, refresh, serverEntryId, serverSaidStopped, setTimerDraft]);
   const deleteActiveTimer = useCallback(
     (...args: Parameters<typeof deleteActiveTimerUntracked>) => trackTimerAction(() => deleteActiveTimerUntracked(...args)),
     [deleteActiveTimerUntracked, trackTimerAction]
@@ -1948,8 +1968,8 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         const current = dataRef.current!;
         if (current.activeEntry === optimistic.activeEntry) {
           commitData(applyServerActiveEntry(current, activeEntry.id, activeEntry), "optimistic");
+          setTimerDraftBase(base, current.activeEntry!.id);
         }
-        setTimerDraftBase(base, current.activeEntry!.id);
       };
       if (patch) setTimerDraftBase(timerDraftBaseAfterSave(base, draft, patch.fields), snapshot.activeEntry!.id);
       try {
