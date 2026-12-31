@@ -12,6 +12,8 @@ export type WatchTimerState = {
   ownerKey: string;
   entryId: string | null;
   startedAt: string | null;
+  /** The temporary ID the running block had on this iPhone before it synced. */
+  aliasId?: string | null;
 };
 
 const watchBridge = Platform.OS === "ios" ? NativeModules.DayframeWatchBridge : undefined;
@@ -149,7 +151,8 @@ export function useWatchTimer(
   useEffect(() => {
     if (!ownerKnown) return;
     const current = readCurrentRef.current();
-    watchBridge?.updateTimerSnapshot(current?.ownerKey ?? null, current?.entryId ?? null, current?.startedAt ?? null);
+    watchBridge?.updateTimerSnapshot(current?.ownerKey ?? null, current?.entryId ?? null, current?.startedAt ?? null,
+      current?.aliasId ?? null);
   }, [ownerKnown, ownerKey, entryId, startedAt, loadGeneration]);
 
   // Once per signed-in account and process: a silent push then tells this iPhone about timer changes

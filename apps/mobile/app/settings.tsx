@@ -113,6 +113,7 @@ import {
   type QueuedEvent,
   type SyncQueueResult
 } from "@/lib/api";
+import { currentSessionGeneration } from "@/lib/secure-session";
 import {
   getLocationVisitDiagnostics,
   locationAccessNeedsIosSettings,
@@ -330,6 +331,9 @@ function updateSettingsSnapshot(patch: Partial<SettingsSnapshot>) {
 // A refresh fetched before the latest answer is not published, and pin capacity counts as fresh
 // only when no answer arrived since this visit's last published refresh.
 let activityAnswerEpoch = 0;
+
+/** The newest press on the Location switch, also from an earlier Settings: an On still preparing never undoes a later Off. */
+let locationSwitchPress = 0;
 
 function clearSettingsSnapshot() {
   cachedSettingsSnapshot = null;
@@ -1794,13 +1798,14 @@ export default function SettingsScreen() {
   }
 
   async function enableLocation() {
+    const press = locationSwitchPress;
     // The live permission decides, whatever the cached diagnostics say.
     if (await locationAccessNeedsIosSettings().catch(() => false)) {
       await Linking.openSettings();
       return;
     }
     if (locationCaptureNeedsRetry) {
-      await toggleLocationLearning(true);
+      await toggleLocationLearning(true, press);
       return;
     }
     if (locationMonitoringAllowed && data) {
@@ -1833,7 +1838,9 @@ export default function SettingsScreen() {
     }
   }
 
-  async function toggleLocationLearning(enabled: boolean) {
+  async function toggleLocationLearning(enabled: boolean, press = ++locationSwitchPress) {
+    const generation = currentSessionGeneration();
+    const overtaken = () => enabled && (press !== locationSwitchPress || generation !== currentSessionGeneration());
     if (enabled && await locationAccessNeedsIosSettings().catch(() => false)) {
       // iOS won't ask again; Always can only be turned on in iOS Settings.
       await Linking.openSettings();
@@ -1851,6 +1858,7 @@ export default function SettingsScreen() {
 
     try {
       if (enabled) await ensureAutomaticLoggingCategories(["commute"]);
+      if (overtaken()) return;
       const status = await setLocationLearningEnabled(enabled, data?.places ?? [], data ? { userId: data.user.id, workspaceId: data.workspace.id } : undefined);
       // An enable result can already have been overtaken by a later off. Show
       // the current effective projection, rather than replaying its on copy.

@@ -27,7 +27,7 @@ describe("Settings' last-known values are display only (A4)", () => {
   it("never lets an action read a last-known or shown value", () => {
     for (const signature of [
       "async function enableLocation()",
-      "async function toggleLocationLearning(enabled: boolean)",
+      "async function toggleLocationLearning(enabled: boolean, press = ++locationSwitchPress)",
       "async function handleMotionFitnessAction()",
       "async function toggleReviewNudge(enabled: boolean)",
       "async function changeReviewNudge(",

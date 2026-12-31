@@ -40,8 +40,37 @@ describe("account and block ownership in the iPhone screens", () => {
     expect(patch).toContain("eventType:eventType initialState:YES];");
     expect(patch).not.toContain("UIApplicationStateBackground");
     for (const crossing of ["didEnterRegion", "didExitRegion"]) {
-      expect(patch).toMatch(new RegExp(`${crossing}:\\(CLRegion \\*\\)region\\n.*\\n\\+\\s+\\[_pendingAnswers removeObjectForKey`));
+      expect(patch).toMatch(new RegExp(`${crossing}:\\(CLRegion \\*\\)region\\n.*\\n\\+\\s+if \\(!\\[self isRegistered:region\\]\\) return;\\n\\+\\s+\\[_pendingAnswers removeObjectForKey`));
     }
+  });
+
+  it("ends a pushed Live Activity whose person is no longer signed in", () => {
+    const push = read("ios/Dayframe/DayframeLiveActivityStartPush.swift");
+    expect(push).toContain("DayframeShortcutRuntimeContextStore.current(), owns(context, activity) else {\n      _ = await DayframeLiveActivityController.stop(");
+    expect(push.indexOf("guard stillSignedIn(context) else {")).toBeGreaterThan(push.indexOf("await DayframeShortcutDirectEventClient.registerLiveActivity("));
+  });
+
+  it("stops a synced block for a Watch Stop that still names its temporary ID, and no other", () => {
+    expect(read("ios/Dayframe/DayframeWatchBridge.swift")).toContain('entryId == running || entryId == snapshot["aliasId"] as? String else {');
+    expect(read("ios/DayframeWatch/DayframeWatchApp.swift")).toContain('if let entry, context["aliasId"] as? String == queuedStop.entryId {');
+  });
+
+  it("dates a Stop when it is pressed, before anything it waits for", () => {
+    expect(dashboard).toContain("requestedStoppedAt?: string, pressedAt = Date.now()) {");
+    expect(dashboard).toContain("watchStopTime(activeEntry.startedAt, requestedStoppedAt, pressedAt)");
+    const measured = dashboard.indexOf("runStopFromToday(entryId, from ? token : null, Boolean(to), pressedAt);");
+    expect(dashboard.lastIndexOf("const pressedAt = Date.now();", measured)).toBeLessThan(dashboard.lastIndexOf("measureFlightNode(LIVE_FLIGHT_NODE)", measured));
+  });
+
+  it("never lets an earlier Location On undo a later Off", () => {
+    const toggle = read("app/settings.tsx").split("async function toggleLocationLearning(")[1].split("refreshLocationOnReturn.current")[0];
+    expect(toggle.indexOf("if (overtaken()) return;")).toBeGreaterThan(toggle.indexOf('await ensureAutomaticLoggingCategories(["commute"])'));
+    expect(toggle.indexOf("if (overtaken()) return;")).toBeLessThan(toggle.indexOf("await setLocationLearningEnabled("));
+  });
+
+  it("leaves the Shortcut screen even when its Start could not be saved", () => {
+    const action = read("app/action/[verb].tsx");
+    expect(action.indexOf("} catch {")).toBeLessThan(action.indexOf('router.replace("/");'));
   });
 
   it("rejects a Visit iOS delivers after monitoring stopped", () => {

@@ -269,6 +269,27 @@ describe("HealthKit mapping", () => {
     );
   });
 
+  it("starts a capture again with the current choices when a type is turned off while Apple Health is read", async () => {
+    const samples = [{ uuid: "core", value: 3, startDate: "2026-07-06T23:55:00.000Z", endDate: "2026-07-07T06:15:00.000Z" }];
+    healthkitMocks.queryCategorySamplesWithAnchor.mockImplementation(async () => {
+      if (healthkitMocks.queryCategorySamplesWithAnchor.mock.calls.length === 1) await setHealthImportPreference("sleep", false);
+      return { newAnchor: "seen", samples, deletedSamples: [] };
+    });
+    await importHealthKitSleep();
+    expect(apiMocks.enqueueEvent).not.toHaveBeenCalled();
+  });
+
+  it("applies a Health block's new activity to a capture already reading", async () => {
+    const owner = { userId: "health-user", workspaceId: "health-workspace" };
+    healthkitMocks.queryCategorySamplesWithAnchor.mockImplementation(async () => {
+      if (healthkitMocks.queryCategorySamplesWithAnchor.mock.calls.length === 1) await setHealthAutoLogMapping("sleep", { description: "Night" }, owner);
+      return { newAnchor: "seen", deletedSamples: [],
+        samples: [{ uuid: "core", value: 3, startDate: "2026-07-06T23:55:00.000Z", endDate: "2026-07-07T06:15:00.000Z" }] };
+    });
+    await importHealthKitSleep();
+    expect(apiMocks.enqueueEvent.mock.calls.map(([event]) => event.description)).toEqual(["Night"]);
+  });
+
   it("keeps the early phase when a later delta revises the same Sleep episode",async()=>{
     const core={uuid:"core",value:3,startDate:"2026-07-06T23:55:00.000Z",endDate:"2026-07-07T02:15:00.000Z"};
     const rem={uuid:"rem",value:5,startDate:"2026-07-07T02:15:00.000Z",endDate:"2026-07-07T06:27:00.000Z"};

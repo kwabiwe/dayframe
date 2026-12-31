@@ -59,7 +59,11 @@ enum DayframeLiveActivityStartPush {
       _ = await DayframeLiveActivityController.stop(activityIds: [activity.id])
       return
     }
-    guard let context = DayframeShortcutRuntimeContextStore.current() else { return }
+    // Sent before a sign-out (or an account change) and shown after it: nobody signed in here owns it.
+    guard let context = DayframeShortcutRuntimeContextStore.current(), owns(context, activity) else {
+      _ = await DayframeLiveActivityController.stop(activityIds: [activity.id])
+      return
+    }
 
     var background = UIBackgroundTaskIdentifier.invalid
     background = UIApplication.shared.beginBackgroundTask(withName: "Live Activity start") {
@@ -73,9 +77,14 @@ enum DayframeLiveActivityStartPush {
     for delay in [0, 2, 5] {
       if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
       guard activity.activityState == .active, activity.content.state.isRunning else { return }
-      switch await DayframeShortcutDirectEventClient.registerLiveActivity(
+      let outcome = await DayframeShortcutDirectEventClient.registerLiveActivity(
         activityId: activity.id, entryId: entryId, context: context
-      ) {
+      )
+      guard stillSignedIn(context) else {
+        _ = await DayframeLiveActivityController.stop(activityIds: [activity.id])
+        return
+      }
+      switch outcome {
       case .registered:
         return
       case .blockEnded:
@@ -86,6 +95,19 @@ enum DayframeLiveActivityStartPush {
         continue
       }
     }
+  }
+
+  @available(iOS 17.2, *)
+  private static func owns(_ context: DayframeShortcutRuntimeContext, _ activity: Activity<DayframeTimerAttributes>) -> Bool {
+    guard let ownerId = activity.attributes.ownerId else { return true }
+    guard let userId = context.userId, let workspaceId = context.workspaceId else { return false }
+    return ownerId == "\(userId):\(workspaceId)"
+  }
+
+  /// The same account is still signed in as when `context` was read.
+  private static func stillSignedIn(_ context: DayframeShortcutRuntimeContext) -> Bool {
+    guard let current = DayframeShortcutRuntimeContextStore.current() else { return false }
+    return current.userId == context.userId && current.workspaceId == context.workspaceId && current.apiBase == context.apiBase
   }
 
   /// iOS wakes the app for a pushed Activity even when it holds back silent pushes, so the Watch hears

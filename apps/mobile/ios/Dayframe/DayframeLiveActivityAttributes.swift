@@ -28,4 +28,7 @@ struct DayframeTimerAttributes: ActivityAttributes {
   // Immutable hosted API origin used by the background LiveActivityIntent.
   // Optional preserves decoding for activities archived by older builds.
   var apiBase: String?
+  // Whose block a pushed activity shows (`userId:workspaceId`), so one that arrives after that person signed
+  // out is not kept. Optional: activities this app starts, and older servers, leave it out.
+  var ownerId: String?
 }

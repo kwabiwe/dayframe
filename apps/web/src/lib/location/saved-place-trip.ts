@@ -1,4 +1,4 @@
-import { moveName, movePatternKey, nameBand, stayPatternKey, type CandidateActivity, type MoveEndpoint } from "@dayframe/shared";
+import { moveName, movePatternKey, nameBand, placeCircleKey, stayPatternKey, type CandidateActivity, type MoveEndpoint } from "@dayframe/shared";
 import type pg from "pg";
 import { z } from "zod";
 import { ensureCommuteCategoryId, ensureTravelCategoryId } from "../automatic-category-service";
@@ -15,7 +15,10 @@ const savedPlaceTripSchema = z.object({
   startedAt: z.iso.datetime(),
   stoppedAt: z.iso.datetime(),
   travelMode: z.enum(["automotive", "cycling", "walking", "running"]),
-  timeZone: z.string().min(1).max(100)
+  timeZone: z.string().min(1).max(100),
+  /** The circles the iPhone crossed (`placeCircleKey`); an older one leaves them out. */
+  fromPlaceCircle: z.string().max(40).optional(),
+  toPlaceCircle: z.string().max(40).optional()
 });
 
 export function savedPlaceTripPayload(payload: unknown) {
@@ -23,6 +26,7 @@ export function savedPlaceTripPayload(payload: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
+type PlaceCircle = Parameters<typeof placeCircleKey>[0];
 type SavedPlaceTripPayload = NonNullable<ReturnType<typeof savedPlaceTripPayload>>;
 
 const ignored: CandidateActivity = {
@@ -52,10 +56,13 @@ export async function resolveSavedPlaceTrip(
   if (!tripAutoLogAllowed(trip.startedAt, await tripAutoLogOptedInAt(client, session))) return recordOnly;
 
   const { rows: [places] } = await client.query<{
+    fromCircle: PlaceCircle; toCircle: PlaceCircle;
     fromName: string; toName: string; fromRole: MoveEndpoint["role"]; toRole: MoveEndpoint["role"];
   }>(
     `select ${placeDisplayNameSql("origin")} as "fromName", ${placeDisplayNameSql("destination")} as "toName",
-            origin.role as "fromRole", destination.role as "toRole"
+            origin.role as "fromRole", destination.role as "toRole",
+            json_build_object('latitude', origin.latitude, 'longitude', origin.longitude, 'radiusMeters', origin.radius_meters) as "fromCircle",
+            json_build_object('latitude', destination.latitude, 'longitude', destination.longitude, 'radiusMeters', destination.radius_meters) as "toCircle"
      from places origin
      join places destination on destination.workspace_id = origin.workspace_id and destination.id = $3
      where origin.workspace_id = $1 and origin.id = $2
@@ -72,6 +79,9 @@ export async function resolveSavedPlaceTrip(
     [session.workspaceId, trip.fromPlaceId, trip.toPlaceId]
   );
   if (!places) return recordOnly;
+  // Either place moved since the iPhone crossed it: the trip was between other spots.
+  if ((trip.fromPlaceCircle && trip.fromPlaceCircle !== placeCircleKey(places.fromCircle)) ||
+      (trip.toPlaceCircle && trip.toPlaceCircle !== placeCircleKey(places.toCircle))) return recordOnly;
 
   const key = movePatternKey({
     fromKey: stayPatternKey({ placeId: trip.fromPlaceId }),

@@ -11,7 +11,8 @@ import {
   runLocationEngine,
   type CommuteSegment,
   type LocationEvidence,
-  type LocationEvidenceBatchRequest
+  type LocationEvidenceBatchRequest,
+  placeCircleKey
 } from "@dayframe/shared";
 import { pool } from "../apps/web/src/lib/db";
 import { ensureCommuteCategoryId } from "../apps/web/src/lib/automatic-category-service";
@@ -2874,6 +2875,15 @@ async function validateReviewModeAutoMoves() {
       // The same window, now from a new fixture and an already-opted-in account.
       await pool.query("delete from activity_events where workspace_id = $1 and client_event_id = $2", [WORKSPACE_ID, "compact-trip-off"]);
       await setSwitch(true);
+      // One end moved since the iPhone crossed it: that trip was between other spots.
+      const moved = await processActivityEvent({ ...event, clientEventId: "compact-trip-moved",
+        rawPayload: { ...event.rawPayload, toPlaceCircle: placeCircleKey({ latitude: 10, longitude: 10, radiusMeters: 100 }) } }, session);
+      assert.equal(moved.candidate.action, "record_only", "A trip to a place's earlier spot logged itself.");
+      const circles = new Map((await pool.query<{ id: string; latitude: number; longitude: number; radiusMeters: number }>(
+        'select id, latitude, longitude, radius_meters as "radiusMeters" from places where workspace_id = $1 and id = any($2::uuid[])',
+        [WORKSPACE_ID, [fromPlaceId, toPlaceId]])).rows.map((row) => [row.id, placeCircleKey(row)]));
+      event.rawPayload = { ...event.rawPayload, fromPlaceCircle: circles.get(fromPlaceId), toPlaceCircle: circles.get(toPlaceId) } as typeof event.rawPayload;
+      await pool.query("delete from activity_events where workspace_id = $1 and client_event_id = $2", [WORKSPACE_ID, "compact-trip-moved"]);
       const logged = await processActivityEvent({ ...event, clientEventId: "compact-trip-on" }, session);
       assert(logged.timeEntryId, "Saved-place trip did not produce an entry.");
       assert.equal(logged.candidate.title, "Getting around");
@@ -2898,6 +2908,7 @@ async function validateReviewModeAutoMoves() {
         const reachedHome = await processActivityEvent({
           ...event, clientEventId: "compact-trip-reached-home", occurredAt: returnStart,
           rawPayload: { ...event.rawPayload, fromPlaceId: toPlaceId, toPlaceId: fromPlaceId,
+            fromPlaceCircle: circles.get(toPlaceId), toPlaceCircle: circles.get(fromPlaceId),
             startedAt: returnStart.toISOString(), stoppedAt: returnEnd.toISOString() }
         }, session);
         assert(reachedHome.timeEntryId, "Home with visits off did not qualify as a destination.");

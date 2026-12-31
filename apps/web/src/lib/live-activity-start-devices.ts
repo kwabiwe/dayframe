@@ -51,7 +51,7 @@ export async function startLiveActivities(session: RequestSession) {
   );
   const results = await Promise.all(claimed.rows.map(async ({ token, environment, startedAt, ...block }) => {
     const entry = { ...block, startedAt: startedAt.toISOString() };
-    const result = await send({ token, environment, entry });
+    const result = await send({ token, environment, entry, owner: session });
     if (result.invalidToken) {
       await query(
         "delete from dayframe_sync.live_activity_start_devices where environment = $1 and token = $2",

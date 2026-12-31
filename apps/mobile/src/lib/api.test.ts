@@ -4792,6 +4792,14 @@ describe("bounded activity queue and correlation storage (stability audit 22 Oct
     ]);
   });
 
+  it.each(["location history", "logout"])("deletes a kept-aside store that can't be read with %s", async (by) => {
+    const api = await import("./api");
+    asyncStore.set(QUARANTINE_KEY, '[{"container":"activity_queue","raw":"{\\"latitude\\":51.5');
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true, deletedEvidenceCount: 0 })));
+    await (by === "logout" ? api.logout() : api.deleteRecentLocationEvidence());
+    expect(asyncStore.get(QUARANTINE_KEY) ?? "").not.toContain("latitude");
+  });
+
   it("fails logout before revoking the session when the contents cannot be deleted", async () => {
     const api = await import("./api");
     asyncStore.set(QUEUE_KEY, "corrupt-a");

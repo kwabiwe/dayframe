@@ -1,5 +1,5 @@
 diff --git a/node_modules/expo-location/ios/TaskConsumers/EXGeofencingTaskConsumer.m b/node_modules/expo-location/ios/TaskConsumers/EXGeofencingTaskConsumer.m
-index 7e6482e..66107e2 100644
+index 7e6482e..b4a72e1 100644
 --- a/node_modules/expo-location/ios/TaskConsumers/EXGeofencingTaskConsumer.m
 +++ b/node_modules/expo-location/ios/TaskConsumers/EXGeofencingTaskConsumer.m
 @@ -14,6 +14,10 @@
@@ -229,23 +229,25 @@ index 7e6482e..66107e2 100644
                             };
  
      [_task executeWithData:data withError:nil];
-@@ -124,6 +233,7 @@
+@@ -124,6 +233,8 @@
  
  - (void)locationManager:(CLLocationManager *)manager didEnterRegion:(CLRegion *)region
  {
++  if (![self isRegistered:region]) return;
 +  [_pendingAnswers removeObjectForKey:region.identifier];
    if ([self regionStateForIdentifier:region.identifier] != CLRegionStateInside) {
      [self setRegionState:CLRegionStateInside forIdentifier:region.identifier];
      [self executeTaskWithRegion:region eventType:EXGeofencingEventTypeEnter];
-@@ -132,6 +242,7 @@
+@@ -132,6 +243,8 @@
  
  - (void)locationManager:(CLLocationManager *)manager didExitRegion:(CLRegion *)region
  {
++  if (![self isRegistered:region]) return;
 +  [_pendingAnswers removeObjectForKey:region.identifier];
    if ([self regionStateForIdentifier:region.identifier] != CLRegionStateOutside) {
      [self setRegionState:CLRegionStateOutside forIdentifier:region.identifier];
      [self executeTaskWithRegion:region eventType:EXGeofencingEventTypeExit];
-@@ -146,25 +257,46 @@
+@@ -146,25 +259,56 @@
  - (void)locationManager:(CLLocationManager *)manager monitoringDidFailForRegion:(CLRegion *)region withError:(NSError *)error
  {
    if (error && error.domain == kCLErrorDomain) {
@@ -274,6 +276,7 @@ index 7e6482e..66107e2 100644
 -    [self setRegionState:state forIdentifier:region.identifier];
 -    [self executeTaskWithRegion:region eventType:eventType];
 -  }
++  if (![self isRegistered:region]) return;
 +  NSString *identifier = region.identifier;
 +  [_pendingAnswers removeObjectForKey:identifier];
 +  if (state == CLRegionStateUnknown || [self regionStateForIdentifier:identifier] == state) return;
@@ -292,6 +295,15 @@ index 7e6482e..66107e2 100644
  
  # pragma mark - helpers
  
++// Dayframe patch: a late callback for a circle this consumer has replaced (a moved place keeps its identifier) or
++// removed says nothing about the one it watches now, and must not stand in for that one's own crossing.
++- (BOOL)isRegistered:(CLRegion *)region
++{
++  if (_registeredRegions == nil || ![region isKindOfClass:[CLCircularRegion class]]) return YES;
++  CLCircularRegion *registered = region.identifier ? _registeredRegions[region.identifier] : nil;
++  return registered != nil && [self region:(CLCircularRegion *)region matches:registered];
++}
++
 +- (void)forgetStateForIdentifier:(NSString *)identifier
 +{
 +  [_regionStates removeObjectForKey:identifier];

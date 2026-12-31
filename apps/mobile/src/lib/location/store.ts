@@ -1514,9 +1514,8 @@ async function uploadLocationEvidenceBatch(
         // later readings carry the new marker so the server can tell them apart.
         const marker = typeof payload.historyMarker === "string" ? payload.historyMarker : null;
         if (marker && marker !== parsedBatch.historyMarker) {
-          const known = await transaction.getFirstAsync<MetadataRow>(
-            "select value from location_store_metadata where key = ?", historyMarkerKey(accountKey(owner)));
-          if (known?.value !== marker) {
+          // An answer from before a newer clearing never takes its marker, or what was captured since, away.
+          if (isLaterHistoryMarker(marker, await readHistoryMarker(transaction, accountKey(owner)))) {
             await clearRetainedEvidence(transaction, accountKey(owner));
             await setMetadata(historyMarkerKey(accountKey(owner)), marker, transaction);
           }
@@ -1828,17 +1827,32 @@ export function recordLocationCaptureCleanupFailure() {
 }
 
 /** Clears the readings of the account that asked, whoever is signed in by the time this runs. */
-export async function deleteRetainedLocationEvidence(owner: MobileAccountOwner) {
-  return serialiseLocationMutation(() => deleteRetainedLocationEvidenceUnsafe(accountKey(owner)));
+export async function deleteRetainedLocationEvidence(owner: MobileAccountOwner, historyMarker?: string) {
+  return serialiseLocationMutation(() => deleteRetainedLocationEvidenceUnsafe(accountKey(owner), historyMarker));
 }
 
-async function deleteRetainedLocationEvidenceUnsafe(key: string) {
+async function deleteRetainedLocationEvidenceUnsafe(key: string, historyMarker?: string) {
   const db = await database();
   let deletedCount = 0;
   await db.withExclusiveTransactionAsync(async (transaction) => {
     deletedCount = await clearRetainedEvidence(transaction, key);
+    // With the clearing itself: the next reading captured is already known to be from after it.
+    if (historyMarker && isLaterHistoryMarker(historyMarker, await readHistoryMarker(transaction, key))) {
+      await setMetadata(historyMarkerKey(key), historyMarker, transaction);
+    }
   });
   return { deletedCount };
+}
+
+async function readHistoryMarker(transaction: SQLite.SQLiteDatabase, key: string) {
+  const row = await transaction.getFirstAsync<MetadataRow>(
+    "select value from location_store_metadata where key = ?", historyMarkerKey(key));
+  return row?.value;
+}
+
+/** Markers are the server's own instants. */
+function isLaterHistoryMarker(marker: string, known: string | undefined) {
+  return !known || !(Date.parse(marker) <= Date.parse(known));
 }
 
 async function clearRetainedEvidence(transaction: SQLite.SQLiteDatabase, key: string) {

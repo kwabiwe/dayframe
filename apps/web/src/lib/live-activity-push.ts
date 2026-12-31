@@ -694,6 +694,7 @@ export type LiveActivityStartPush = {
   token: string;
   environment: ApnsEnvironment;
   entry: ActiveTimerRow;
+  owner: { userId: string; workspaceId: string };
 };
 
 const START_EXPIRY_SECONDS = 15 * 60;
@@ -712,7 +713,7 @@ export function prepareLiveActivityStart() {
       "apns-topic": `${config.bundleId}.push-type.liveactivity`,
       "apns-expiration": String(Math.floor(Date.now() / 1000) + START_EXPIRY_SECONDS),
       "content-type": "application/json"
-    }, liveActivityStartBody(input.entry));
+    }, liveActivityStartBody(input.entry, input.owner));
     const reason = safeApnsReason(parseApnsBody(response.body).reason, response.status);
     return {
       ok: response.ok,
@@ -726,9 +727,10 @@ export function prepareLiveActivityStart() {
 /**
  * Apple requires an alert on a start push; without a sound it stays quiet. `id` carries the server time,
  * which tells the iPhone this Activity came from a push and how fresh its timer is. Stop stays hidden
- * until the iPhone has registered the new Activity's own token.
+ * until the iPhone has registered the new Activity's own token. `ownerId` lets the iPhone end one that arrives
+ * after that person signed out.
  */
-export function liveActivityStartBody(entry: ActiveTimerRow, now = Date.now()) {
+export function liveActivityStartBody(entry: ActiveTimerRow, owner: LiveActivityStartPush["owner"], now = Date.now()) {
   const state = { ...contentState(entry, true), canStop: false };
   const staging = process.env.VERCEL_ENV === "preview" ||
     process.env.NEXT_PUBLIC_DAYFRAME_DEPLOYMENT_ENV === "staging";
@@ -741,7 +743,8 @@ export function liveActivityStartBody(entry: ActiveTimerRow, now = Date.now()) {
       attributes: {
         id: `push:${now}:${crypto.randomUUID()}`,
         entryId: entry.id,
-        apiBase: staging ? "https://dayframe-staging.vercel.app" : "https://dayframe-web.vercel.app"
+        apiBase: staging ? "https://dayframe-staging.vercel.app" : "https://dayframe-web.vercel.app",
+        ownerId: `${owner.userId}:${owner.workspaceId}`
       },
       "input-push-token": 1,
       alert: { title: "Block started", body: state.title.slice(0, 80) }

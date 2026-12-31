@@ -977,7 +977,14 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     }
     snapshot = Snapshot(revision: revision, entryId: entry, startedAt: start)
     // The iPhone has stopped or replaced that block itself since: its state stands.
-    if let queuedStop, entry != queuedStop.entryId { setQueuedStop(nil) }
+    if let queuedStop, entry != queuedStop.entryId {
+      // The same block under the ID it got once the iPhone synced: the Stop is still for it, at its own time.
+      if let entry, context["aliasId"] as? String == queuedStop.entryId {
+        setQueuedStop(QueuedStop(entryId: entry, at: queuedStop.at))
+      } else {
+        setQueuedStop(nil)
+      }
+    }
     display = Self.parseDisplay(context["display"])
     if let entry, let start, queuedStop?.entryId != entry {
       // Display and timer updates can arrive separately. Keep the heading and colour scoped

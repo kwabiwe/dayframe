@@ -2615,12 +2615,12 @@ export async function deleteRecentLocationEvidence() {
     throw new AuthRequiredError();
   }
   if (!response.ok) throw await apiResponseError(response, "Unable to delete recent location evidence");
-  const server = await readJsonResponse<{ ok: true; deletedEvidenceCount: number }>(response);
+  const server = await readJsonResponse<{ ok: true; deletedEvidenceCount: number; historyMarker?: string }>(response);
   const local = await import("./location/runtime").then(({ deleteLocationHistoryFor }) =>
-    deleteLocationHistoryFor(owner)
+    deleteLocationHistoryFor(owner, server.historyMarker)
   );
   await removeQueuedLocationReadings(owner);
-  return { ...server, localDeletedEvidenceCount: local.deletedCount };
+  return { ok: server.ok, deletedEvidenceCount: server.deletedEvidenceCount, localDeletedEvidenceCount: local.deletedCount };
 }
 
 /** Learned visits and trips still waiting to be sent carry where the phone was; they go with the readings. */
@@ -3778,7 +3778,10 @@ function withStorageQuarantineMutation<Result>(operation: () => Promise<Result>)
 }
 
 async function readStorageQuarantine(): Promise<StorageQuarantineRecord[]> {
-  const raw = await AsyncStorage.getItem(STORAGE_QUARANTINE_KEY);
+  return parseStorageQuarantine(await AsyncStorage.getItem(STORAGE_QUARANTINE_KEY));
+}
+
+function parseStorageQuarantine(raw: string | null): StorageQuarantineRecord[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -3877,10 +3880,13 @@ async function writeStorageQuarantine(records: readonly StorageQuarantineRecord[
 /** The rule is built only when a copy exists, so the common empty case never reads the session. */
 function updateStorageQuarantine(rule: () => Promise<StorageQuarantineRule> | StorageQuarantineRule) {
   return withStorageQuarantineMutation(async () => {
-    const current = await readStorageQuarantine();
-    if (current.length === 0) return current;
-    const next = retainStorageQuarantine(current, await rule(), Date.now());
-    if (JSON.stringify(next) !== JSON.stringify(current)) await writeStorageQuarantine(next);
+    const raw = await AsyncStorage.getItem(STORAGE_QUARANTINE_KEY);
+    if (raw === null) return [];
+    const current = parseStorageQuarantine(raw);
+    const next = current.length ? retainStorageQuarantine(current, await rule(), Date.now()) : current;
+    // Compared with what is stored: a copy that can't be read could never be shown, expired or cleared by a rule,
+    // so it goes with the first pass that finds it.
+    if (JSON.stringify(next) !== raw) await writeStorageQuarantine(next);
     return next;
   });
 }

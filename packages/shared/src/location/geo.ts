@@ -49,6 +49,14 @@ export function stableLocationId(prefix: string, parts: string[]) {
   return `${prefix}_${(hash >>> 0).toString(36)}`;
 }
 
+/**
+ * Names a saved place's circle without its position, so a visit or trip made at one circle can be told from the same
+ * place moved or resized since. The iPhone and the server work it out from the same three numbers.
+ */
+export function placeCircleKey(place: { latitude?: number | null; longitude?: number | null; radiusMeters?: number | null }) {
+  return stableLocationId("circle", [place.latitude, place.longitude, place.radiusMeters].map(String));
+}
+
 /** Returns the calendar day in the user's IANA zone; UTC slicing is incorrect around DST and midnight. */
 export function localDateKey(instant: string, timeZone: string) {
   const date = new Date(instant);

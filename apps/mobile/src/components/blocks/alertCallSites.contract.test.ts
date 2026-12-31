@@ -11,6 +11,9 @@ import { describe, expect, it } from "vitest";
  * Each entry is the call's first argument (its title) as written, in source order.
  */
 const ALLOWED_ALERTS: Record<string, string[]> = {
+  "app/action/[verb].tsx": [
+    '"Block not started"' // a Shortcut Start could not be saved (signed out, or storage)
+  ],
   "app/place-editor.tsx": [
     '"Places"', // load failed (with Back)
     '"Current location"', // follow-up: location permission guidance

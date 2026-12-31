@@ -369,12 +369,13 @@ export async function stopNativeLocationIntelligence() {
   return native.stopMonitoring();
 }
 /** Clear history: the readings waiting in the native journal go with the ones already stored. */
-export function deleteLocationHistoryFor(owner: MobileAccountOwner) {
+/** `historyMarker`: what the server gave for this clearing, sent with every reading captured from now on. */
+export function deleteLocationHistoryFor(owner: MobileAccountOwner, historyMarker?: string) {
   return withLocationCaptureLifecycle(async () => {
     const active = await readActiveMobileAccount();
     // Another account's readings now: signing out already cleared the native journal.
     if (mobileAccountOwnersEqual(active, owner)) await clearNativeLocationSignals();
-    return deleteRetainedLocationEvidence(owner);
+    return deleteRetainedLocationEvidence(owner, historyMarker);
   });
 }
 

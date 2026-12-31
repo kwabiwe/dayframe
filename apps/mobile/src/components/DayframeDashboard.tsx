@@ -2095,9 +2095,13 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   const readCurrentWatchTimer = () => {
     const current = latestData.current;
     if (!current || authStateCurrent.current !== "authenticated") return null;
+    const entryId = current.activeEntry?.id ?? null;
+    // The temporary ID this block had until it synced: a Stop the Watch still holds may name it.
+    const aliasId = [...optimisticTimerIds.current].find(([, canonicalId]) => canonicalId === entryId)?.[0] ?? null;
     return {
       ownerKey: `${current.workspace.id}:${current.user.id}:${noticeSessionGeneration.current}`,
-      entryId: current.activeEntry?.id ?? null,
+      entryId,
+      aliasId,
       startedAt: current.activeEntry?.startedAt ?? null
     };
   };
@@ -2922,6 +2926,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     // A second tap while measuring is the same Stop.
     if (stopFlightMeasuring.current) return;
     stopFlightMeasuring.current = true;
+    const pressedAt = Date.now();
     const token = ++stopFlightSequence.current;
     const generation = noticeSessionGeneration.current;
     void Promise.all([measureFlightNode(LIVE_FLIGHT_NODE), measureFlightNode(rowFlightNode(entryId))]).then(([from, to]) => {
@@ -2938,7 +2943,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
         stopFlightLedger.begin(token, entryId);
         setStopFlight({ entryId, flying: false, from, presentation, to: to ?? "none", token });
       }
-      runStopFromToday(entryId, from ? token : null, Boolean(to));
+      runStopFromToday(entryId, from ? token : null, Boolean(to), pressedAt);
     });
   }
 
@@ -2966,7 +2971,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     startFromToday(activityId);
   }
 
-  function runStopFromToday(entryId: string | undefined, flightToken: number | null, flightHasRow = false) {
+  /** `pressedAt`: when Stop was pressed, before anything it waits for (measuring the flight, a split's Undo). */
+  function runStopFromToday(entryId: string | undefined, flightToken: number | null, flightHasRow = false, pressedAt = Date.now()) {
     // A refused, failed or rejected Stop keeps the live block: the ghost leaves without flying.
     const dropFlight = () => {
       if (flightToken === null) return;
@@ -2975,7 +2981,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     };
     const generation = noticeSessionGeneration.current;
     // Only the block that was pressed: another one running by the time the Stop is taken keeps running.
-    void stopActiveTimer(entryId).then((accepted) => {
+    void stopActiveTimer(entryId, undefined, pressedAt).then((accepted) => {
       // Signed out or switched account meanwhile: the flight and its feedback were already cleared.
       if (generation !== noticeSessionGeneration.current) return;
       if (!accepted || !entryId) {
@@ -3791,7 +3797,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
 
   stopActiveTimerRef.current = stopActiveTimer;
   /** `requestedStoppedAt`: a Stop pressed earlier (on the Watch while the iPhone was out of reach). */
-  async function stopActiveTimer(expectedEntryId?: string, requestedStoppedAt?: string) {
+  async function stopActiveTimer(expectedEntryId?: string, requestedStoppedAt?: string, pressedAt = Date.now()) {
     const generation = noticeSessionGeneration.current;
     const splitBeingUndone = runningSplit.current();
     const undoInFlight = runningSplit.undoInFlight();
@@ -3805,7 +3811,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     if (!optimisticTimerStartReconciler.current.canRunDependentMutation(activeEntry.id)) return false;
     const bootstrap = latestData.current;
     if (!bootstrap) return false;
-    const stoppedAt = watchStopTime(activeEntry.startedAt, requestedStoppedAt, Date.now());
+    const stoppedAt = watchStopTime(activeEntry.startedAt, requestedStoppedAt, pressedAt);
     runningSplit.finishBeforeTimerChange(activeEntry.id);
     let pendingStop: PendingTimerStop;
     let stopBackgroundReservation: Promise<void> | null;

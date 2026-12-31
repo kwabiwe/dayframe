@@ -7,6 +7,7 @@ import {
   LOCATION_ENGINE_V2_CONFIG,
   LOCATION_LEARNING_THRESHOLDS,
   LocationEvidenceSchema,
+  placeCircleKey,
   placeDisplayName,
   readableLocationNameFromParts,
   type LocationEvidence,
@@ -185,8 +186,8 @@ const GEOFENCE_REGISTRATION_KEY = "dayframe.location.geofenceRegistration.v1";
 const GEOFENCE_SELECTION_AT_KEY = "dayframe.location.geofenceSelectionAt.v1";
 const OPEN_VISITS_KEY = "dayframe.location.openVisits.v1";
 const SAVED_PLACE_VISITS_KEY = "dayframe.location.savedPlaceVisits.v1";
-type SavedPlaceTripDeparture = { bindingId: string; fromPlaceId: string; fromGeometry?: string; startedAt: string };
-type SavedPlaceTrip = SavedPlaceTripDeparture & { toPlaceId: string; toGeometry?: string; stoppedAt: string };
+type SavedPlaceTripDeparture = { bindingId: string; fromPlaceId: string; fromGeometry?: string; fromCircle?: string; startedAt: string };
+type SavedPlaceTrip = SavedPlaceTripDeparture & { toPlaceId: string; toGeometry?: string; toCircle?: string; stoppedAt: string };
 type SavedPlaceVisitDraft = {
   bindingId: string;
   enteredAt: string;
@@ -194,6 +195,8 @@ type SavedPlaceVisitDraft = {
   confirmedInside: boolean;
   /** The place's circle when the visit opened. */
   geometry?: string;
+  /** The same circle as the server is told it: no position (`placeCircleKey`). */
+  circle?: string;
   tripOnly?: boolean;
   arrivingTrip?: SavedPlaceTrip;
   /** Why this visit is asked, never logged by itself. */
@@ -1382,23 +1385,25 @@ async function recordSavedPlaceBoundary(
     journal.open[placeId] = {
       bindingId: capture.binding!.id, enteredAt: now.toISOString(), radiusMeters: place.radiusMeters, confirmedInside,
       geometry: placeGeometry(place),
+      circle: placeCircleKey(place),
       ...(!visitsEnabled && { tripOnly: true }),
-      ...(canJoin && { arrivingTrip: { ...departure, toPlaceId: placeId, toGeometry: placeGeometry(place), stoppedAt: now.toISOString() } })
+      ...(canJoin && { arrivingTrip: { ...departure, toPlaceId: placeId, toGeometry: placeGeometry(place), toCircle: placeCircleKey(place), stoppedAt: now.toISOString() } })
     };
   } else {
     if (active?.bindingId !== capture.binding!.id) return;
     delete journal.open[placeId];
+    const { arrivingTrip, ...visit } = active;
+    if (!crossingObserved) visit.uncertain = "exit_not_observed";
+    // Two places at once for longer than a boundary wobble: the phone can't tell which, so both are asked. Also when
+    // this one was too short to keep: the other visit is no clearer for it.
+    for (const other of Object.values(journal.open)) {
+      if (!inBothPlaces(visit, other, now.getTime())) continue;
+      visit.tripUnclear = other.tripUnclear = true;
+      if (visit.tripOnly || other.tripOnly) continue;
+      visit.uncertain ??= "competing_place";
+      other.uncertain ??= "competing_place";
+    }
     if (savedPlaceVisitDwellMet(active, now.getTime())) {
-      const { arrivingTrip, ...visit } = active;
-      if (!crossingObserved) visit.uncertain = "exit_not_observed";
-      // Two places at once for longer than a boundary wobble: the phone can't tell which, so both are asked.
-      for (const other of Object.values(journal.open)) {
-        if (!inBothPlaces(visit, other, now.getTime())) continue;
-        visit.tripUnclear = other.tripUnclear = true;
-        if (visit.tripOnly || other.tripOnly) continue;
-        visit.uncertain ??= "competing_place";
-        other.uncertain ??= "competing_place";
-      }
       if (visitsEnabled && !visit.tripOnly) {
         journal.pending[visitLocalId({ placeId, enteredAt: visit.enteredAt })] = { ...visit, placeId, exitedAt: now.toISOString() };
       }
@@ -1409,7 +1414,7 @@ async function recordSavedPlaceBoundary(
         // A trip needs the minute the phone left, which nobody saw here.
         if (clear && crossingObserved && !Object.keys(journal.open).length) {
           journal.departure = {
-            bindingId: active.bindingId, fromPlaceId: placeId, fromGeometry: placeGeometry(place), startedAt: now.toISOString()
+            bindingId: active.bindingId, fromPlaceId: placeId, fromGeometry: placeGeometry(place), fromCircle: placeCircleKey(place), startedAt: now.toISOString()
           };
         }
       }
@@ -1519,6 +1524,8 @@ async function drainSavedPlaceVisits(capture: LocationCaptureSnapshot, drafts?: 
           stoppedAt: visit.exitedAt,
           radiusMeters: visit.radiusMeters,
           confirmedInside: visit.confirmedInside,
+          // The circle iOS watched, so the server can tell a place moved elsewhere since from this one.
+          ...(visit.circle && { placeCircle: visit.circle }),
           ...(visit.uncertain && { uncertain: visit.uncertain })
         }
       });
@@ -1579,6 +1586,7 @@ async function drainSavedPlaceTrips(capture: LocationCaptureSnapshot, journal: S
           occurredAt: new Date(trip.startedAt),
           rawPayload: {
             evidenceKind: "saved_place_trip", fromPlaceId: trip.fromPlaceId, toPlaceId: trip.toPlaceId,
+            ...(trip.fromCircle && { fromPlaceCircle: trip.fromCircle }), ...(trip.toCircle && { toPlaceCircle: trip.toCircle }),
             startedAt: trip.startedAt, stoppedAt: trip.stoppedAt, travelMode: mode,
             timeZone: capture.context!.timeZone
           }

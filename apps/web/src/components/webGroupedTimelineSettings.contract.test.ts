@@ -18,7 +18,7 @@ describe("grouped Timeline and Settings follow-up contracts", () => {
     expect(entries).toContain("groupTimelineEntries");
     expect(entries).toContain('searchParams.get("entry")');
     expect(entries).toContain("timeline-group-count");
-    expect(entries).toContain("startEntryAgain(entry)");
+    expect(entries).toContain("startEntryAgain(entry, owner)");
     expect(entries).toContain("timeline-entry-highlight");
     expect(entries).toContain(">Block<");
     expect(entries.indexOf(">Block<")).toBeLessThan(entries.indexOf(">Time<"));

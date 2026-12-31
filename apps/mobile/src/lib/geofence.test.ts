@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { placeCircleKey } from "@dayframe/shared";
 
 const asyncStore = vi.hoisted(() => new Map<string, string>());
 const secureStore = vi.hoisted(() => new Map<string, string>());
@@ -218,6 +219,22 @@ describe("mobile geofence visit candidates", () => {
       expect(await visits()).toEqual([[place.id, "competing_place"], [homePlace.id, "competing_place"]]);
     });
 
+    it("asks about a stay that overlapped another place, even one too short to keep itself", async () => {
+      at("00"); await boundary(1, region);
+      at("05"); await boundary(1, homeRegion);
+      at("09"); await boundary(2, homeRegion);
+      at("30"); await boundary(2, region);
+      expect(await visits()).toEqual([[place.id, "competing_place"]]);
+    });
+
+    it("names the circle a visit was made at, without its position", async () => {
+      at("00"); await boundary(1, region);
+      at("20"); await boundary(2, region);
+      const [{ rawPayload }] = await readQueue();
+      expect(rawPayload).toMatchObject({ placeCircle: placeCircleKey(place) });
+      expect(rawPayload).not.toHaveProperty("latitude");
+    });
+
     it("keeps logging both when their circles only touched for a moment", async () => {
       at("00"); await boundary(1, region);
       at("20"); await boundary(1, homeRegion);
@@ -417,10 +434,12 @@ describe("mobile geofence visit candidates", () => {
       const queued = await trips();
       expect(queued.map(event => event.rawPayload)).toEqual(optedIn ? [{
         evidenceKind: "saved_place_trip", fromPlaceId: homePlace.id, toPlaceId: place.id,
+        fromPlaceCircle: placeCircleKey(homePlace), toPlaceCircle: placeCircleKey(place),
         startedAt: "2026-12-03T09:10:00.000Z", stoppedAt: "2026-12-03T09:20:00.000Z",
         travelMode: "automotive", timeZone: "Europe/London"
       }, {
         evidenceKind: "saved_place_trip", fromPlaceId: place.id, toPlaceId: homePlace.id,
+        fromPlaceCircle: placeCircleKey(place), toPlaceCircle: placeCircleKey(homePlace),
         startedAt: "2026-12-03T09:35:00.000Z", stoppedAt: "2026-12-03T09:45:00.000Z",
         travelMode: "automotive", timeZone: "Europe/London"
       }] : []);

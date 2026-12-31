@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { DayframeBrand } from "@/components/brand";
 import { enqueueShortcutAction } from "@/lib/deepLinks";
 import { useMobileTheme } from "@/lib/mobileTheme";
@@ -22,14 +22,27 @@ export default function ShortcutActionRoute() {
         Object.entries(current).filter(([key]) => key !== "verb")
       );
 
-      if (verb) {
-        await enqueueShortcutAction(`action/${verb}`, query, {
-          route: `action/${verb}`,
-          query
-        });
+      let saved = true;
+      try {
+        if (verb) {
+          await enqueueShortcutAction(`action/${verb}`, query, {
+            route: `action/${verb}`,
+            query
+          });
+        }
+      } catch {
+        saved = false;
       }
 
-      if (active) router.replace("/");
+      // Always on to the app (or its sign-in): this screen has no way out of its own.
+      if (!active) return;
+      router.replace("/");
+      if (!saved) {
+        Alert.alert(
+          "Block not started",
+          "tocblocs could not save this Shortcut on your iPhone. Sign in if you need to, then run it again."
+        );
+      }
     }
 
     void run();
@@ -46,7 +59,7 @@ export default function ShortcutActionRoute() {
         size="lg"
         tone={theme.mode === "dark" ? "light" : "dark"}
       />
-      <Text style={[styles.caption, { color: theme.textSecondary }]}>Shortcut queued</Text>
+      <Text style={[styles.caption, { color: theme.textSecondary }]}>Opening tocblocs…</Text>
     </View>
   );
 }

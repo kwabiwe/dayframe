@@ -34,6 +34,22 @@ afterEach(()=>{db.close();vi.useRealTimers();vi.unstubAllGlobals();});
 async function persistEvidence(items: Parameters<typeof store.persistLocationEvidence>[0]) { return store.persistLocationEvidence(items, await store.captureLocationOwnership()); }
 async function seed(n=1, prefix="evidence", batchOwner=owner){await persistEvidence(Array.from({length:n},(_,i)=>({clientEvidenceId:`${prefix}-${i}`,deviceId:"ios-synthetic",algorithmVersion:LOCATION_ENGINE_V2_CONFIG.algorithmVersion,kind:"significant_change" as const,occurredAt:new Date(Date.now()-60_000+i*1000).toISOString(),receivedAt:new Date().toISOString(),timeZone:"Europe/London",latitude:51.5,longitude:-0.1,horizontalAccuracyMeters:10,metadata:{}})));await store.prepareLocationUploadBatch(batchOwner);}
 describe("Location real SQLite drain results",()=>{
+ it("sends the marker of a Clear history done here at once, and keeps it over an older answer still arriving", async () => {
+  const cleared = "2026-12-30T12:00:00.000Z", older = "2026-12-30T11:00:00.000Z";
+  mocks.fetch.mockImplementation(async (url: string, init: RequestInit) => new Response(JSON.stringify(url.endsWith("/replay") ? replay() : {
+   ok: true, historyMarker: older, acknowledgedEvidenceIds: JSON.parse(init.body as string).evidence.map((e: { clientEvidenceId: string }) => e.clientEvidenceId),
+   replayVersion: LOCATION_ENGINE_V2_CONFIG.algorithmVersion, rolloutMode: "v2_shadow", warnings: []
+  }), { status: 200 }));
+  const sent = () => mocks.fetch.mock.calls.filter(([url]) => url.endsWith("/evidence")).map(([, init]) => JSON.parse(init.body).historyMarker);
+  await store.deleteRetainedLocationEvidence(owner, cleared);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 5 * 60_000);
+  await seed(1, "after");
+  await store.syncLocationEvidence();
+  await seed(1, "later");
+  await store.syncLocationEvidence();
+  expect(sent()).toEqual([cleared, cleared]);
+ });
  it("keeps the original batch and readings when the server rejects a future semantic cutover", async () => {
   await seed(2);
   const original = db.prepare("select client_batch_id, body_json from location_upload_outbox").get()!;

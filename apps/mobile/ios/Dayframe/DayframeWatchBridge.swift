@@ -22,10 +22,10 @@ final class DayframeWatchBridge: RCTEventEmitter {
   }
 
   /// React calls this only once it knows who is signed in: a nil owner means signed out.
-  @objc(updateTimerSnapshot:entryId:startedAt:)
-  func updateTimerSnapshot(_ ownerKey: String?, entryId: String?, startedAt: String?) {
+  @objc(updateTimerSnapshot:entryId:startedAt:aliasId:)
+  func updateTimerSnapshot(_ ownerKey: String?, entryId: String?, startedAt: String?, aliasId: String?) {
     Task { @MainActor in
-      DayframeWatchPhoneLink.shared.publishFromReact(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
+      DayframeWatchPhoneLink.shared.publishFromReact(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt, aliasId: aliasId)
     }
   }
 
@@ -93,13 +93,13 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     session.activate()
   }
 
-  func publishFromReact(ownerKey: String?, entryId: String?, startedAt: String?) {
+  func publishFromReact(ownerKey: String?, entryId: String?, startedAt: String?, aliasId: String?) {
     let becameReady = !reactConfirmed && ownerKey != nil
     reactConfirmed = ownerKey != nil
     // React's state is now at least this fresh: a push read before it can't override it later.
     // (Device time against server time: close enough for a push iOS delayed.)
     if ownerKey != nil { serverAsOf = max(serverAsOf, Date().timeIntervalSince1970 * 1000) }
-    setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
+    setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt, aliasId: aliasId)
     // Even when the state is unchanged, tell the Watch: a Stop it is holding can be sent now.
     if becameReady {
       contextOrder = max(contextOrder.nextUp, Date().timeIntervalSince1970)
@@ -227,11 +227,15 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     return next
   }
 
-  func setSnapshot(ownerKey: String?, entryId: String?, startedAt: String?) {
-    if ownerKey == self.ownerKey,
-       entryId == snapshot["entryId"] as? String,
-       startedAt == snapshot["startedAt"] as? String { return }
+  /// `aliasId`: the temporary ID this block had on the iPhone until it synced. A Stop the Watch holds may still
+  /// name it, so it travels with the block's real ID.
+  func setSnapshot(ownerKey: String?, entryId: String?, startedAt: String?, aliasId: String? = nil) {
     let ownerChanged = ownerKey != self.ownerKey
+    let alias = ownerChanged || entryId == nil ? aliasId : aliasId ?? knownAlias(entryId: entryId, startedAt: startedAt)
+    if !ownerChanged,
+       entryId == snapshot["entryId"] as? String,
+       startedAt == snapshot["startedAt"] as? String,
+       alias == snapshot["aliasId"] as? String { return }
     if ownerChanged || startedAt != snapshot["startedAt"] as? String {
       summaryOnly = false
       complicationRevision = UUID()
@@ -244,6 +248,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       if let entryId, let startedAt {
         state["entryId"] = entryId
         state["startedAt"] = startedAt
+        if alias != entryId { state["aliasId"] = alias }
       }
     }
     snapshot = state
@@ -251,6 +256,26 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     save()
     sendSnapshot()
     if ownerChanged, let pending { complete(requestId: pending.id, nextTimer: nil) }
+  }
+
+  /// A push can name the block's real ID before React has matched it: the same start as the one shown under a
+  /// temporary ID is that block.
+  private func knownAlias(entryId: String?, startedAt: String?) -> String? {
+    guard let entryId, let shown = snapshot["entryId"] as? String else { return nil }
+    if shown == entryId { return snapshot["aliasId"] as? String }
+    guard !DayframeShortcutDirectEventClient.isCanonicalEntryId(shown),
+          DayframeShortcutDirectEventClient.isCanonicalEntryId(entryId),
+          let before = Self.instant(snapshot["startedAt"] as? String), let now = Self.instant(startedAt),
+          abs(before.timeIntervalSince(now)) < 0.001
+    else { return nil }
+    return shown
+  }
+
+  private static func instant(_ value: String?) -> Date? {
+    guard let value else { return nil }
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
   }
 
   func setDisplay(_ value: [String: Any]?) {
@@ -302,6 +327,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     let ownerKey: String
     let entryId: String?
     let startedAt: String?
+    var aliasId: String?
     let display: Data?
     let serverAsOf: Double
   }
@@ -321,7 +347,8 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       try? PropertyListSerialization.data(fromPropertyList: $0, format: .binary, options: 0)
     }
     let saved = Saved(ownerKey: ownerKey, entryId: snapshot["entryId"] as? String,
-                      startedAt: snapshot["startedAt"] as? String, display: displayData, serverAsOf: serverAsOf)
+                      startedAt: snapshot["startedAt"] as? String,
+                      aliasId: snapshot["aliasId"] as? String, display: displayData, serverAsOf: serverAsOf)
     guard let data = try? JSONEncoder().encode(saved), data != lastSaved else { return }
     UserDefaults.standard.set(data, forKey: Self.storeKey)
     lastSaved = data
@@ -344,6 +371,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     if let entryId = saved.entryId, let startedAt = saved.startedAt {
       state["entryId"] = entryId
       state["startedAt"] = startedAt
+      state["aliasId"] = saved.aliasId
     }
     snapshot = state
   }
@@ -365,13 +393,13 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       replyHandler(["notReady": true, "snapshot": context])
       return
     }
-    guard snapshot["entryId"] as? String == entryId else {
+    guard let running = snapshot["entryId"] as? String, entryId == running || entryId == snapshot["aliasId"] as? String else {
       replyHandler(["accepted": false, "snapshot": context])
       return
     }
     pending = (requestId, revision, replyHandler)
     emitter.sendEvent(withName: "dayframeWatchTimerCommand",
-                      body: commandBody(["requestId": requestId, "action": "stop", "entryId": entryId, "stoppedAt": stoppedAt]))
+                      body: commandBody(["requestId": requestId, "action": "stop", "entryId": running, "stoppedAt": stoppedAt]))
   }
 
   /// Names the signed-in account this command was accepted for: another account may be current by the time
@@ -427,7 +455,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       // An ordinary update may already have published the new state. Otherwise send it as
       // part of this command, before returning the reply, even while React is backgrounded.
       if snapshot["revision"] as? String == pending.revision {
-        setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt)
+        setSnapshot(ownerKey: ownerKey, entryId: entryId, startedAt: startedAt, aliasId: nextTimer?["aliasId"] as? String)
       }
     }
     pending.reply(["accepted": accepted, "snapshot": context])

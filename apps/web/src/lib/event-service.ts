@@ -27,6 +27,7 @@ import {
   normalizeHealthAutoLogMappings,
   normalizePaletteKey,
   normalizeActivityEvent,
+  placeCircleKey,
   locationAddressSummary,
   locationLearningEvidenceFromPayload,
   shouldAutoConfirmHealthSleep,
@@ -4657,6 +4658,8 @@ async function resolveSavedPlaceVisit(
   const place = event.placeId ? (await client.query<{
     enabled: boolean;
     autoLog: boolean;
+    latitude: number | null;
+    longitude: number | null;
     radius: number;
     archived: boolean;
     name: string;
@@ -4664,7 +4667,7 @@ async function resolveSavedPlaceVisit(
     description: string | null;
   }>(
     `select logging_enabled and coalesce(visit_capture_opt_in, auto_log) as enabled,
-            auto_log as "autoLog", radius_meters as radius, archived_at is not null as archived,
+            auto_log as "autoLog", latitude, longitude, radius_meters as radius, archived_at is not null as archived,
             name, default_category_id as "categoryId", default_activity_description as description
      from places where id = $1 and workspace_id = $2 and (archived_at is null or archived_at >= $3::timestamptz)
      for share`,
@@ -4720,6 +4723,10 @@ async function resolveSavedPlaceVisit(
   if (!place.autoLog) return candidate;
   // The iPhone saw two places at once, or never saw this one's exit: asked, never logged by itself.
   if (event.rawPayload.uncertain) return candidate;
+  // The place was moved while this visit was open or waited to be sent: it happened at the old circle. An iPhone from
+  // before 30 Dec 2026's fixes doesn't name its circle; only its radius is compared (below).
+  const circle = event.rawPayload.placeCircle;
+  if (circle !== undefined && circle !== placeCircleKey({ ...place, radiusMeters: place.radius })) return candidate;
   // The place was archived or resized while this visit waited to be sent: the visit still happened.
   if (place.archived || (specificRegion && visitRadius !== place.radius && durationMs <= 18 * 60 * 60_000)) return candidate;
   if (!specificRegion || durationMs > 18 * 60 * 60_000) {

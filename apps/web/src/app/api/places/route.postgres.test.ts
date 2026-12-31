@@ -11,6 +11,7 @@ const holder = vi.hoisted(() => {
 
 vi.mock("@/lib/ingest-auth", () => ({ resolveRequestSession: vi.fn(async () => holder.session) }));
 
+import { placeCircleKey } from "@dayframe/shared";
 import { pool } from "@/lib/db";
 import { processActivityEvent } from "@/lib/event-service";
 import type { RequestSession } from "@/lib/session";
@@ -173,6 +174,16 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(withBoundaries.reviewItemId).toBeUndefined();
     expect(withBoundaries.timeEntryId).toBeDefined();
 
+    // The place as it is now logs; the same visit made at the circle it had before being moved is asked.
+    const { rows: [circle] } = await pool.query('select latitude, longitude, radius_meters as "radiusMeters" from places where id = $1', [placeId]);
+    const here = visit(600), movedSince = visit(700);
+    const loggedHere = await processActivityEvent({ ...here, rawPayload: { ...here.rawPayload, placeCircle: placeCircleKey(circle) } }, session);
+    expect(loggedHere.timeEntryId).toBeDefined();
+    const askedMoved = await processActivityEvent({ ...movedSince, rawPayload: { ...movedSince.rawPayload,
+      placeCircle: placeCircleKey({ ...circle, latitude: 10 }) } }, session);
+    expect(askedMoved.timeEntryId).toBeUndefined();
+    expect(askedMoved.reviewItemId).toBeDefined();
+
     const unsure = visit(200);
     const asked = await processActivityEvent({ ...unsure, rawPayload: { ...unsure.rawPayload, uncertain: "competing_place" } }, session);
     expect(asked.reviewItemId).toBeDefined();
@@ -206,7 +217,7 @@ describeWithDatabase("place PATCH on disposable PostgreSQL", () => {
     expect(revoked.reviewItemId).toBeUndefined();
     expect(revoked.timeEntryId).toBeUndefined();
     const stats = await getPlaceVisitStats(session);
-    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 7 })]);
+    expect(stats).toEqual([expect.objectContaining({ placeId, visitsLast30Days: 9 })]);
   });
 
   it("a name-only PATCH keeps the place's logging defaults and other fields", async () => {

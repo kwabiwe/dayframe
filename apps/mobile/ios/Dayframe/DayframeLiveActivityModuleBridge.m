@@ -66,7 +66,7 @@ RCT_EXTERN_METHOD(clearRuntimeContextIfToken:(NSString *)sessionToken
 @end
 
 @interface RCT_EXTERN_MODULE(DayframeWatchBridge, RCTEventEmitter)
-RCT_EXTERN_METHOD(updateTimerSnapshot:(NSString *)revision entryId:(NSString *)entryId startedAt:(NSString *)startedAt)
+RCT_EXTERN_METHOD(updateTimerSnapshot:(NSString *)revision entryId:(NSString *)entryId startedAt:(NSString *)startedAt aliasId:(NSString *)aliasId)
 RCT_EXTERN_METHOD(completeTimerCommand:(NSString *)requestId nextTimer:(NSDictionary *)nextTimer)
 RCT_EXTERN_METHOD(updateTimerDisplay:(NSDictionary *)display)
 RCT_EXTERN_METHOD(completeServerTimerRefresh:(NSString *)requestId)

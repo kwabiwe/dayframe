@@ -91,7 +91,7 @@ const HEALTH_REPROCESS_THROTTLE_MS = 5 * 60 * 1000;
 const HEALTH_REPROCESS_BACKOFF_MS = 10 * 60 * 1000;
 const HEALTH_REPROCESS_BATCH_SIZE = 25;
 const HEALTH_REPROCESS_MAX_BATCHES = 10;
-const HEALTH_REPROCESS_MAX_RESTARTS = 3;
+const HEALTH_CHOICES_MAX_RESTARTS = 3;
 const HEALTH_REPROCESS_MAX_DURATION_MS = 25_000;
 const HEALTH_DEBUG_LOOKBACK_DAYS = 14;
 const HEALTH_DEBUG_SAMPLE_LIMIT = 100;
@@ -400,10 +400,32 @@ async function captureHealthKind(
   }
 }
 
+/** A pass that began with choices saved over since stops where it is, and runs again with the current ones. */
 async function captureHealthKindUnsafe(
   owner: HealthCaptureOwner,
   kind: HealthCaptureKind,
   options: HealthCaptureOptions,
+): Promise<HealthImportStatus> {
+  const deadlineAt = Date.now() + HEALTH_CAPTURE_PASS_MS;
+  for (let restarts = 0; ; restarts += 1) {
+    const choicesRevision = healthChoicesRevision;
+    const restart = () => healthChoicesRevision !== choicesRevision && restarts < HEALTH_CHOICES_MAX_RESTARTS
+      && !options.signal?.aborted && Date.now() < deadlineAt;
+    try {
+      const status = await captureHealthKindWithChoices(owner, kind, options, choicesRevision, deadlineAt);
+      if (!status.partial || !restart()) return status;
+    } catch (error) {
+      if (!(error instanceof StaleMobileSessionResponseError) || !restart()) throw error;
+    }
+  }
+}
+
+async function captureHealthKindWithChoices(
+  owner: HealthCaptureOwner,
+  kind: HealthCaptureKind,
+  options: HealthCaptureOptions,
+  choicesRevision: number,
+  deadlineAt: number,
 ): Promise<HealthImportStatus> {
   const preferences = await getHealthImportPreferences();
   const enabled =
@@ -415,9 +437,9 @@ async function captureHealthKindUnsafe(
   const session = await readOwnedAuthenticatedSessionSnapshot(owner);
   if (session.status !== "authenticated")
     throw new StaleMobileSessionResponseError();
-  const deadlineAt = Date.now() + HEALTH_CAPTURE_PASS_MS;
   const isCurrent = async () =>
     !options.signal?.aborted &&
+    healthChoicesRevision === choicesRevision &&
     Date.now() < deadlineAt &&
     isAuthenticatedSessionSnapshotCurrent(session.snapshot) &&
     mobileAccountOwnersEqual(owner, await readActiveMobileAccount());
@@ -898,7 +920,7 @@ export async function reprocessExistingHealthReviewItems(
           { ...options, signal: passAbort.signal, beforeRequest: everyGuardWants, isAborted: () => !everyCallerWants(),
             beforeSend: everyCallerWants, guardsPending: () => checkedGuards < guards.length, session: session.snapshot },
         );
-      } while (healthChoicesRevision !== choicesRevision && attempts < HEALTH_REPROCESS_MAX_RESTARTS);
+      } while (healthChoicesRevision !== choicesRevision && attempts < HEALTH_CHOICES_MAX_RESTARTS);
       state.lastAt = result.hasMore ? 0 : Date.now();
       state.backoffUntil = 0;
       return result;

@@ -24,8 +24,8 @@ describe("Calendar readability and restart contract", () => {
   });
 
   it("routes list and calendar continuations through the same guarded timer owner", () => {
-    expect(timeline).toContain("const outcome = await startEntryAgain(entry)");
-    expect(entries).toContain("await startEntryAgain(entry)");
+    expect(timeline).toContain("const outcome = await startEntryAgain(entry, shellData ? webOwnerKey(");
+    expect(entries).toContain("await startEntryAgain(entry, owner)");
     expect(runtime).toContain("entryContinuationDecision(entry)");
     expect(runtime).not.toContain("Stop it before starting another task.");
     expect(runtime).toContain("return startTimer(decision.draft)");
