@@ -305,7 +305,7 @@ import { reprocessHealthOnCalendarFront } from "@/lib/calendarHealthReprocess";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { firstCheckReachingDay } from "@/lib/reviewLinks";
 import { useCheckVenueGuess, venueGuessEligible } from "@/components/calendar/useCheckVenueGuess";
-import { drainNativeShortcutQueue, hasWaitingShortcutStart, syncShortcutCatalog } from "@/lib/shortcuts";
+import { drainNativeShortcutQueue, syncShortcutCatalog } from "@/lib/shortcuts";
 import {
   MOBILE_MOTION,
   localLayoutTransition,
@@ -1735,22 +1735,25 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     // The link was for this sign-in: it never stops the next one's block.
     const sameSession = () => generation === noticeSessionGeneration.current && accountEpoch === currentMobileAccountEpoch() &&
       latestData.current !== null && sameTimerStopOwner(timerStopOwner(latestData.current), owner);
+    const shownBefore = before.activeEntry?.id;
     await showQueuedLinkStart();
     if (!sameSession()) return false;
-    const shownAt = latestData.current?.activeEntry?.startedAt;
-    const waiting = await hasWaitingShortcutStart(owner, shownAt ? Date.parse(shownAt) : Number.NEGATIVE_INFINITY, requestedAt);
-    if (!sameSession()) return false;
-    const shown = latestData.current?.activeEntry?.id;
-    if (shown && !waiting) return stopActiveTimerRef.current(shown, new Date(requestedAt).toISOString());
-    // What is running isn't shown here: the Stop names its moment, as Siri's does, and the server ends what ran then.
+    // The block shown ends at once, unless it began after the link was opened.
+    const shown = latestData.current?.activeEntry;
+    const target = shown && (Date.parse(shown.startedAt) < requestedAt ||
+      (shownBefore && timerEntryIdentity(shown.id) === timerEntryIdentity(shownBefore))) ? shown.id : null;
+    const stopped = target ? await stopActiveTimerRef.current(target, new Date(requestedAt).toISOString()) : false;
+    if (!sameSession()) return stopped;
+    // What ran then may not be the block shown here (a Siri or Shortcuts Start this screen hasn't loaded), so the
+    // Stop always names its moment too, as Siri's does: the server ends whatever ran then, and nothing if it already ended.
     try {
       await enqueueEvent({
         owner, source: "shortcut", type: "timer_stop", occurredAt: new Date(requestedAt),
         rawPayload: { origin: "shortcut_link", stopScope: "running_at" }
       });
     } catch {
-      if (sameSession()) Alert.alert("Block not stopped", "tocblocs could not save this Stop on your iPhone. Check available storage and try again.");
-      return false;
+      if (!target && sameSession()) Alert.alert("Block not stopped", "tocblocs could not save this Stop on your iPhone. Check available storage and try again.");
+      return stopped;
     }
     if (sameSession() && connectivityCurrent.current.isOnline) void syncQueuedEventsAndReload();
     return true;
