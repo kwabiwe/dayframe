@@ -30,8 +30,9 @@ export async function readDurableLocalWork(
   ]);
   // Delivery writes the receipt before removing the command. Read receipts last so a concurrent
   // handover cannot leave the projection with neither copy.
-  const timerAcknowledgements = await readTimerCacheAcknowledgements(owner).catch(() => []);
-  addReceiptMatches(correlations, timerAcknowledgements);
+  // Undefined when they can't be read: a temporary ID may then have a match this doesn't know.
+  const timerAcknowledgements = await readTimerCacheAcknowledgements(owner).catch(() => undefined);
+  addReceiptMatches(correlations, timerAcknowledgements ?? []);
   const queuedIds = new Set(queued.map((event) => event.localId));
   const activityEvents = [...queued, ...nativeStops.filter((event) => !queuedIds.has(event.localId))];
   return { owner, activityEvents, timeEntryCommands, timerStops, correlations, timerAcknowledgements };
@@ -46,10 +47,10 @@ function addReceiptMatches(correlations: Map<string, string>, receipts: readonly
   }
 }
 
-/** The block each temporary ID of this account became, as far as this iPhone knows. */
+/** The block each temporary ID of this account became, as far as this iPhone knows. Rejects when that can't be read. */
 export async function readTimerIdMatches(owner: MobileAccountOwner) {
   const matches = await readTimerEntryIdCorrelations(owner);
-  addReceiptMatches(matches, await readTimerCacheAcknowledgements(owner).catch(() => []));
+  addReceiptMatches(matches, await readTimerCacheAcknowledgements(owner));
   return matches;
 }
 

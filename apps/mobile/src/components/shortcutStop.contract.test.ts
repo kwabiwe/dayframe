@@ -22,6 +22,9 @@ describe("shortcut Stop hand-off contract", () => {
     const recovered = dashboard.slice(dashboard.indexOf("async function applyRecoveredDashboardBootstrap("));
     expect(recovered.indexOf("of matches ?? []) optimisticTimerIds.current.set(")).toBeGreaterThan(0);
     expect(recovered.indexOf("of matches ?? []) optimisticTimerIds.current.set(")).toBeLessThan(recovered.indexOf("publishDashboardData(next)"));
+    // Matches that couldn't be read leave the block's identity unknown, so the Watch keeps its Stop.
+    expect(recovered).toContain("if (!matches) timerIdCorrelationsLoaded.current = false;");
+    expect(dashboard.match(/timerIdCorrelationsLoaded\.current = durableWork\??\.timerAcknowledgements !== undefined;/g)).toHaveLength(2);
     // A Stop waits for a Start still being shown.
     expect(dashboard).toContain("linkStartShown.current.then(projectQueuedLinkStart)");
     expect(dashboard).toContain("stopActiveTimerRef.current = stopActiveTimer;");

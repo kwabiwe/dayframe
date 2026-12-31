@@ -821,6 +821,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     }
     if (!dashboardReadOrder.current.accept(requestedAt)) return;
     for (const [localId, timeEntryId] of matches ?? []) optimisticTimerIds.current.set(localId, timeEntryId);
+    // Unread matches: the Watch keeps a Stop it holds until the next load reads them.
+    if (!matches) timerIdCorrelationsLoaded.current = false;
     refreshQueued.current = false;
     lastStopServerBootstrap.current = serverBootstrap;
     lastDashboardReadAt.current = requestedAt;
@@ -861,10 +863,16 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
 
   async function hydrateTimerEntryIdCorrelations() {
     if (timerIdCorrelationsLoaded.current) return;
+    const generation = noticeSessionGeneration.current;
     const correlations = await readTimerEntryIdCorrelations();
     for (const [localId, timeEntryId] of correlations) {
       optimisticTimerIds.current.set(localId, timeEntryId);
     }
+    // Known only once the Start receipts were read too; a load that shows a block settles it otherwise.
+    const shown = latestData.current;
+    const matches = shown ? await readTimerIdMatches(timerStopOwner(shown)).catch(() => null) : null;
+    if (!matches || generation !== noticeSessionGeneration.current) return;
+    for (const [localId, timeEntryId] of matches) optimisticTimerIds.current.set(localId, timeEntryId);
     timerIdCorrelationsLoaded.current = true;
   }
 
@@ -1176,6 +1184,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       for (const [localId, timeEntryId] of durableWork.correlations) {
         optimisticTimerIds.current.set(localId, timeEntryId);
       }
+      timerIdCorrelationsLoaded.current = durableWork.timerAcknowledgements !== undefined;
       let bootstrap = projectDurableLocalWork(serverBootstrap, durableWork);
       const ownedPendingStops = durableWork.timerStops;
       const reconciled = await reconcileDashboardRefreshCandidate({
@@ -1542,7 +1551,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
               for (const [localId, timeEntryId] of durableWork?.correlations ?? []) {
                 optimisticTimerIds.current.set(localId, timeEntryId);
               }
-              timerIdCorrelationsLoaded.current = true;
+              timerIdCorrelationsLoaded.current = durableWork?.timerAcknowledgements !== undefined;
               publishTodayBootstrapForSettings(cached.bootstrap, settingsSeedGeneration);
               lastStopServerBootstrap.current = cached.bootstrap;
               loadedBootstrap.current = bootstrap;
