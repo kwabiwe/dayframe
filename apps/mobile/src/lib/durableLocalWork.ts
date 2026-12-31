@@ -10,6 +10,7 @@ import {
 import { readPendingNativeEntryStops } from "./shortcuts";
 import type { MobileAccountOwner } from "./mobileAccount";
 import { readPendingTimeEntryCommands } from "./timeEntryOutbox";
+import { OPTIMISTIC_TIMER_ID_PREFIX } from "./timerPresentation";
 import { readTimerCacheAcknowledgements } from "./timerCacheAcknowledgements";
 import {
   pendingTimerStopsForOwner,
@@ -30,6 +31,12 @@ export async function readDurableLocalWork(
   // Delivery writes the receipt before removing the command. Read receipts last so a concurrent
   // handover cannot leave the projection with neither copy.
   const timerAcknowledgements = await readTimerCacheAcknowledgements(owner).catch(() => []);
+  // A Start's receipt also says which block it became, so its temporary ID is known even when saving that match failed.
+  for (const { commandId, effect } of timerAcknowledgements) {
+    if (!commandId.startsWith(OPTIMISTIC_TIMER_ID_PREFIX) || correlations.has(commandId)) continue;
+    if (effect.kind === "start") correlations.set(commandId, effect.block.id);
+    if (effect.kind === "entry") correlations.set(commandId, effect.entry.id);
+  }
   const queuedIds = new Set(queued.map((event) => event.localId));
   const activityEvents = [...queued, ...nativeStops.filter((event) => !queuedIds.has(event.localId))];
   return { owner, activityEvents, timeEntryCommands, timerStops, correlations, timerAcknowledgements };
