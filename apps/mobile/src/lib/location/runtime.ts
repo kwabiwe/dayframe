@@ -37,11 +37,11 @@ import {
   type LocationCaptureSnapshot,
   type LocationSyncOptions,
   deleteRetainedLocationEvidence,
-  historyMarkerState
 } from "./store";
 import { captureMotionActivitySafelyUnsafe } from "./motionActivity";
 import { armLocationAdmissionGuard } from "./admissionGuard";
 import { clearSessionEnded } from "../sessionEndedMarker";
+import { finishLocationHistoryClearing } from "./historyClearing";
 import { isAuthenticatedSessionSnapshotCurrent, readOwnedAuthenticatedSessionSnapshot } from "../secure-session";
 import { setAutomaticLocationTransferPaused } from "./automaticTransferPause";
 import { createSerialMutationQueue } from "./mutationQueue";
@@ -305,7 +305,10 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
           id: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude,
           radiusMeters: place.radiusMeters, priority: 0, accepted: true as const
         }])
-      }, rolloutMode, Boolean(capture.binding?.enabled && await geofence.getLocationLearningEnabled()), revision, captureModeChanged);
+      }, rolloutMode, Boolean(capture.binding?.enabled && await geofence.getLocationLearningEnabled()), revision, captureModeChanged,
+        bootstrap.locationHistoryMarker);
+      // Also what an earlier clearing, or one cut short, still has to take with it.
+      await finishLocationHistoryClearing(owner).catch(recordLocationStoreError);
       if (!ownerIsCurrent(owner, revision)) return;
       if (captureModeChanged || tripPreferenceChanged) admitted = await captureLocationOwnership();
       if (savedPlaceVisitsOnly) await geofence.stopLocationLearningIfStarted();
@@ -377,17 +380,15 @@ export async function stopNativeLocationIntelligence() {
 /**
  * Clear history: the readings waiting in the native journal go with the ones already stored.
  * `historyMarker`: what the server gave for this clearing, sent with every reading captured from now on.
- * An answer that arrives after a newer clearing (or after its own marker came with an upload) deletes nothing:
- * what is here was captured since.
+ * An answer that arrives after a newer clearing, after its own marker came with an upload, or after the sign-in
+ * that asked ended (`isCurrent`) deletes nothing: what is here was captured since.
  */
-export function deleteLocationHistoryFor(owner: MobileAccountOwner, historyMarker?: string) {
+export function deleteLocationHistoryFor(owner: MobileAccountOwner, historyMarker?: string, isCurrent: () => boolean = () => true) {
   return withLocationCaptureLifecycle(async () => {
-    const state = historyMarker ? await historyMarkerState(owner, historyMarker) : "new";
-    if (state !== "new") return { deletedCount: 0, superseded: state === "superseded" };
-    const active = await readActiveMobileAccount();
+    const { cleared, ...result } = await deleteRetainedLocationEvidence(owner, historyMarker, isCurrent);
     // Another account's readings now: signing out already cleared the native journal.
-    if (mobileAccountOwnersEqual(active, owner)) await clearNativeLocationSignals();
-    return { ...await deleteRetainedLocationEvidence(owner, historyMarker), superseded: false };
+    if (cleared && mobileAccountOwnersEqual(await readActiveMobileAccount(), owner) && isCurrent()) await clearNativeLocationSignals();
+    return result;
   });
 }
 

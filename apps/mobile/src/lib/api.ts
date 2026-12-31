@@ -303,6 +303,8 @@ export type MobileBootstrap = {
   workspace: { id: string; name: string };
   locationRolloutMode?: LocationRolloutMode;
   savedPlaceVisitsOnly?: boolean;
+  /** This account's last Clear history, unless saved places are all this iPhone notices (no readings then). */
+  locationHistoryMarker?: string;
   dateRange?: MobileDateRange;
   activeEntry: MobileTimeEntry | null;
   stats?: MobileStats;
@@ -2628,22 +2630,20 @@ async function clearLocationHistoryFor(owner: MobileAccountOwner, session: Authe
   if (!response.ok) throw await apiResponseError(response, "Unable to delete recent location evidence");
   const server = await readJsonResponse<{ ok: true; deletedEvidenceCount: number; historyMarker?: string }>(response);
   const local = await import("./location/runtime").then(({ deleteLocationHistoryFor }) =>
-    deleteLocationHistoryFor(owner, server.historyMarker)
+    deleteLocationHistoryFor(owner, server.historyMarker, () => isAuthenticatedSessionSnapshotCurrent(session))
   );
-  if (!local.superseded) {
-    await removeQueuedLocationReadings(owner);
-    // Copies of the readings behind a "?", kept for a week for its map; the question and its answer stay.
-    await import("./locationReviewEvidenceCache").then(({ clearLocationReviewEvidence }) => clearLocationReviewEvidence(owner));
-  }
+  await import("./location/historyClearing").then(({ finishLocationHistoryClearing }) => finishLocationHistoryClearing(owner));
   return { ok: server.ok, deletedEvidenceCount: server.deletedEvidenceCount, localDeletedEvidenceCount: local.deletedCount };
 }
 
-/** Learned visits and trips still waiting to be sent carry where the phone was; they go with the readings. */
-function removeQueuedLocationReadings(owner: MobileAccountOwner) {
+/** Learned visits and trips still waiting to be sent carry where the phone was; they go with the readings.
+ * `queuedBy`: only those already waiting then. */
+export function removeQueuedLocationReadings(owner: MobileAccountOwner, queuedBy?: string) {
   return withQueueMutation(async () => {
     const all = await readAllQueue();
     const kept = all.filter((item) =>
-      !mobileAccountOwnersEqual(item, owner) || item.source !== "location_learning" || !carriesCoordinates(item.rawPayload)
+      !mobileAccountOwnersEqual(item, owner) || item.source !== "location_learning" || !carriesCoordinates(item.rawPayload) ||
+      Boolean(queuedBy && Date.parse(item.queuedAt) > Date.parse(queuedBy))
     );
     if (kept.length !== all.length) await writeAllQueue(kept);
     // A queue this build could not read is kept aside whole; a copy that names a position goes too.

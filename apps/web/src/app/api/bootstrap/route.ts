@@ -9,6 +9,7 @@ import { getBootstrapData, getPlacesBootstrap } from "@/lib/queries";
 import { getDashboardRevision } from "@/lib/dashboard-revision";
 import { mondayOfDateKey, normalizeViewerTimeZone, zonedDateKey } from "@/lib/viewer-time-zone";
 import { viewerTimeZoneIfSentForRequest } from "@/lib/viewer-time-zone-server";
+import { readLocationHistoryMarker } from "@/lib/location/location-history-marker";
 import { getServerLocationRolloutMode, savedPlaceVisitsOnlyEnabled } from "@/lib/location/location-rollout";
 import { scheduleLiveActivityRetry } from "@/lib/live-activity-post-response";
 
@@ -35,9 +36,11 @@ export async function GET(request: Request) {
     const savedPlaceVisitsOnly = savedPlaceVisitsOnlyEnabled();
     const locationRolloutMode = getServerLocationRolloutMode();
     const serverBuild = serverBuildMetadata();
+    // Before a phone captures anything it must know which clearing its readings come after; none are kept in saved-places mode.
+    const locationHistoryMarker = mobileView && !savedPlaceVisitsOnly ? await readLocationHistoryMarker(session) : undefined;
     const dashboardRevision = compactDashboard ? await getDashboardRevision(session, JSON.stringify({
       selectedDate, timeZone, today: zonedDateKey(new Date(), timeZone ?? "UTC"), mobileView, calendarArchive,
-      savedPlaceVisitsOnly, locationRolloutMode, serverBuild
+      savedPlaceVisitsOnly, locationRolloutMode, serverBuild, locationHistoryMarker
     })) : undefined;
     if (dashboardRevision && dashboardRevision === request.headers.get(DASHBOARD_REVISION_HEADER)) {
       // Delivery can become due independently of any dashboard change. Keep this
@@ -61,6 +64,7 @@ export async function GET(request: Request) {
       ...(dashboardRevision && { dashboardRevision }),
       savedPlaceVisitsOnly,
       serverBuild,
+      ...(locationHistoryMarker && { locationHistoryMarker }),
       locationRolloutMode
     }, { headers: PRIVATE_BOOTSTRAP_HEADERS });
   } catch (error) {

@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
   getBootstrapData: vi.fn(),
   getPlacesBootstrap: vi.fn(),
   getDashboardRevision: vi.fn(),
-  scheduleLiveActivityRetry: vi.fn()
+  scheduleLiveActivityRetry: vi.fn(),
+  readLocationHistoryMarker: vi.fn()
 }));
 
 vi.mock("@/lib/ingest-auth", () => ({
@@ -30,6 +31,10 @@ vi.mock("@/lib/live-activity-post-response", () => ({
 
 vi.mock("@/lib/dashboard-revision", () => ({
   getDashboardRevision: mocks.getDashboardRevision
+}));
+
+vi.mock("@/lib/location/location-history-marker", () => ({
+  readLocationHistoryMarker: mocks.readLocationHistoryMarker
 }));
 
 const { GET } = await import("./route");
@@ -80,6 +85,25 @@ describe("/api/bootstrap", () => {
     expect(mocks.getDashboardRevision).toHaveBeenCalledWith(session, expect.stringContaining("2026-10-21"));
     expect(mocks.getBootstrapData).not.toHaveBeenCalled();
     expect(mocks.scheduleLiveActivityRetry).toHaveBeenCalledWith(session);
+  });
+
+  it("tells a phone that keeps readings about the last Clear history, and reads nothing for it otherwise", async () => {
+    mocks.readLocationHistoryMarker.mockResolvedValue("2026-12-30T12:00:00.000Z");
+    const phone = () => GET(new Request("https://dayframe.test/api/bootstrap", {
+      headers: { "x-dayframe-bootstrap-scope": "mobile", "x-dayframe-dashboard-scope": "1" }
+    }));
+    expect(await (await phone()).json()).toMatchObject({ locationHistoryMarker: "2026-12-30T12:00:00.000Z" });
+    // Part of what makes a dashboard unchanged, so a clearing elsewhere is never answered with 204.
+    expect(mocks.getDashboardRevision.mock.calls[0]![1]).toContain("2026-12-30T12:00:00.000Z");
+    mocks.readLocationHistoryMarker.mockClear();
+    await GET(new Request("https://dayframe.test/api/bootstrap"));
+    vi.stubEnv("DAYFRAME_LOCATION_SAVED_PLACES_ONLY", "1");
+    try {
+      expect(await (await phone()).json()).not.toHaveProperty("locationHistoryMarker");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(mocks.readLocationHistoryMarker).not.toHaveBeenCalled();
   });
 
   it("loads compact recent history and the requested archive when the marker changes", async () => {

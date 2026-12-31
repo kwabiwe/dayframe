@@ -37,7 +37,7 @@ import {
   readOwnedAuthenticatedSessionSnapshot,
   type AuthenticatedSessionSnapshot
 } from "../secure-session";
-import { hasSessionEnded } from "../sessionEndedMarker";
+import { hasSessionEnded, isSessionEnding } from "../sessionEndedMarker";
 import {
   getActiveMobileAccountSnapshot,
   mobileAccountOwnersEqual,
@@ -428,6 +428,8 @@ function locationFailureSummary(error: unknown) {
 
 /** When the server last cleared this account's history, as this phone last heard it. */
 const historyMarkerKey = (key: string) => `history_marker:${key}`;
+/** When a clearing took the readings here, until their other copies on this iPhone went too (`historyClearing.ts`). */
+const historyClearingKey = (key: string) => `history_clearing:${key}`;
 
 function accountKey(context: Pick<LocationAccountContext, "userId" | "workspaceId">) {
   return `${context.workspaceId}:${context.userId}`;
@@ -442,9 +444,10 @@ export async function configureLocationAccount(
   rolloutMode: LocationRolloutMode | undefined = undefined,
   enabled = false,
   revision = captureRevision,
-  renewBinding = false
+  renewBinding = false,
+  historyMarker?: string
 ) {
-  return serialiseLocationMutation(() => configureLocationAccountUnsafe(context, rolloutMode, enabled, revision, renewBinding));
+  return serialiseLocationMutation(() => configureLocationAccountUnsafe(context, rolloutMode, enabled, revision, renewBinding, historyMarker));
 }
 
 async function configureLocationAccountUnsafe(
@@ -452,7 +455,8 @@ async function configureLocationAccountUnsafe(
   rolloutMode: LocationRolloutMode | undefined,
   enabled: boolean,
   revision: number,
-  renewBinding: boolean
+  renewBinding: boolean,
+  historyMarker?: string
 ) {
   const owner = await readActiveMobileAccount();
   if (revision !== captureRevision || !mobileAccountOwnersEqual(owner, context)) return null;
@@ -492,6 +496,8 @@ async function configureLocationAccountUnsafe(
     await setMetadata(ACTIVE_TIME_ZONE_KEY, context.timeZone, transaction);
     await setSemanticEligibility(key, mode, semanticModeAcknowledgedAt, transaction);
     await setMetadata(CAPTURE_BINDING_KEY, JSON.stringify(binding), transaction);
+    // The account's last clearing, which a new sign-in here can't know: the first reading already says it comes after it.
+    if (historyMarker) await applyHistoryMarker(transaction, key, historyMarker);
     if (enabled && !await readLocationCaptureConsent(context) || revision !== captureRevision ||
       !mobileAccountOwnersEqual(getActiveMobileAccountSnapshot(), context)) {
       throw new StaleLocationCaptureError();
@@ -617,7 +623,7 @@ export function captureLocationOwnership(): Promise<LocationCaptureSnapshot> {
 
 export function isLocationCaptureSnapshotCurrent(snapshot: LocationCaptureSnapshot) {
   const owner = getActiveMobileAccountSnapshot();
-  return !captureAdmissionSuspended && snapshot.revision === captureRevision && Boolean(owner && snapshot.binding?.enabled &&
+  return !captureAdmissionSuspended && !isSessionEnding() && snapshot.revision === captureRevision && Boolean(owner && snapshot.binding?.enabled &&
     snapshot.binding.accountKey === accountKey(owner) && mobileAccountOwnersEqual(owner, snapshot.context));
 }
 
@@ -1122,6 +1128,9 @@ export async function syncLocationEvidence(options: LocationSyncOptions = {}): P
     try {
       const bounded = { ...options, capture, signal: controller.signal, deadlineAt: Math.min(options.deadlineAt ?? Infinity, Date.now() + 45_000) };
       const result = await runPermittedLocationSync(owner, bounded);
+      // An upload can bring word that the history was cleared elsewhere.
+      await import("./historyClearing").then(({ finishLocationHistoryClearing }) => finishLocationHistoryClearing(owner))
+        .catch(recordLocationStoreError);
       if (active.permissionPaused && !options.signal?.aborted && isLocationCaptureSnapshotCurrent(capture)) {
         // Permission denial completes this lane so unrelated sync can still publish its changes.
         return { ...result, synced: true, reason: "location_paused", outcome: "complete" };
@@ -1516,13 +1525,7 @@ async function uploadLocationEvidenceBatch(
         // The history was cleared somewhere else since this phone last heard: what it still holds goes too, and
         // later readings carry the new marker so the server can tell them apart.
         const marker = typeof payload.historyMarker === "string" ? payload.historyMarker : null;
-        if (marker && marker !== parsedBatch.historyMarker) {
-          // An answer from before a newer clearing never takes its marker, or what was captured since, away.
-          if (isLaterHistoryMarker(marker, await readHistoryMarker(transaction, accountKey(owner)))) {
-            await clearRetainedEvidence(transaction, accountKey(owner));
-            await setMetadata(historyMarkerKey(accountKey(owner)), marker, transaction);
-          }
-        }
+        if (marker && marker !== parsedBatch.historyMarker) await applyHistoryMarker(transaction, accountKey(owner), marker);
       });
     });
     if (applied === null) return { status: "stopped", reason: "session_changed" };
@@ -1829,29 +1832,53 @@ export function recordLocationCaptureCleanupFailure() {
   });
 }
 
-/** Where a clearing's marker stands against the last one applied here: only a new one may clear anything. */
-export async function historyMarkerState(owner: MobileAccountOwner, historyMarker: string): Promise<"new" | "applied" | "superseded"> {
-  const known = await readHistoryMarker(await database(), accountKey(owner));
-  if (isLaterHistoryMarker(historyMarker, known)) return "new";
-  return historyMarker === known ? "applied" : "superseded";
-}
-
-/** Clears the readings of the account that asked, whoever is signed in by the time this runs. */
-export async function deleteRetainedLocationEvidence(owner: MobileAccountOwner, historyMarker?: string) {
-  return serialiseLocationMutation(() => deleteRetainedLocationEvidenceUnsafe(accountKey(owner), historyMarker));
-}
-
-async function deleteRetainedLocationEvidenceUnsafe(key: string, historyMarker?: string) {
-  const db = await database();
-  let deletedCount = 0;
-  await db.withExclusiveTransactionAsync(async (transaction) => {
-    deletedCount = await clearRetainedEvidence(transaction, key);
-    // With the clearing itself: the next reading captured is already known to be from after it.
-    if (historyMarker && isLaterHistoryMarker(historyMarker, await readHistoryMarker(transaction, key))) {
-      await setMetadata(historyMarkerKey(key), historyMarker, transaction);
-    }
+/**
+ * Clears the readings of the account that asked, whoever is signed in by the time this runs. Decided where it
+ * clears: an answer that arrives after its sign-in ended, or after a newer clearing, takes nothing captured since.
+ */
+export async function deleteRetainedLocationEvidence(
+  owner: MobileAccountOwner, historyMarker?: string, isCurrent: () => boolean = () => true
+) {
+  const key = accountKey(owner);
+  return serialiseLocationMutation(async () => {
+    const db = await database();
+    let result = { deletedCount: 0, cleared: false, superseded: false };
+    await db.withExclusiveTransactionAsync(async (transaction) => {
+      if (!isCurrent()) {
+        result.superseded = true;
+        return;
+      }
+      if (!historyMarker) {
+        result = { deletedCount: await clearRetainedEvidence(transaction, key), cleared: true, superseded: false };
+        return;
+      }
+      const known = await readHistoryMarker(transaction, key);
+      const deletedCount = await applyHistoryMarker(transaction, key, historyMarker);
+      result = { deletedCount: deletedCount ?? 0, cleared: deletedCount !== null, superseded: deletedCount === null && known !== historyMarker };
+    });
+    return result;
   });
-  return { deletedCount };
+}
+
+/** Clears for a marker later than the last one applied here, and keeps it with the clearing itself; null if it isn't later. */
+async function applyHistoryMarker(transaction: SQLite.SQLiteDatabase, key: string, marker: string) {
+  if (!isLaterHistoryMarker(marker, await readHistoryMarker(transaction, key))) return null;
+  const deletedCount = await clearRetainedEvidence(transaction, key);
+  await setMetadata(historyMarkerKey(key), marker, transaction);
+  return deletedCount;
+}
+
+/** When the last clearing here happened, while its other copies are still to go. */
+export function readUnfinishedHistoryClearing(owner: MobileAccountOwner) {
+  return metadata(historyClearingKey(accountKey(owner)));
+}
+
+/** A clearing since then has its own copies to remove, and stays. */
+export function settleHistoryClearing(owner: MobileAccountOwner, clearedAt: string) {
+  return serialiseLocationMutation(async () => {
+    await (await database()).runAsync("delete from location_store_metadata where key = ? and value = ?",
+      historyClearingKey(accountKey(owner)), clearedAt);
+  });
 }
 
 async function readHistoryMarker(transaction: SQLite.SQLiteDatabase, key: string) {
@@ -1872,11 +1899,12 @@ async function clearRetainedEvidence(transaction: SQLite.SQLiteDatabase, key: st
   );
   await transaction.runAsync("delete from location_upload_outbox where account_key = ?", key);
   await transaction.runAsync("delete from location_engine_state where account_key = ?", key);
+  const clearedAt = new Date();
+  await setMetadata(historyClearingKey(key), clearedAt.toISOString(), transaction);
   // iOS keeps a week of Motion & Fitness history: never read the deleted part back.
   const binding = await readCaptureBinding(transaction);
   if (binding?.accountKey === key) {
     // Readings iOS or the native journal still holds from before now are refused when they arrive.
-    const clearedAt = new Date();
     await setMetadata(CAPTURE_BINDING_KEY, JSON.stringify({ ...binding, boundAt: clearedAt.toISOString() }), transaction);
     await setMetadata(`${MOTION_CAPTURE_PREFIX}${key}`, JSON.stringify({
       version: 1, bindingId: binding.id, floorMs: clearedAt.getTime(), cursor: EMPTY_MOTION_CAPTURE_CURSOR

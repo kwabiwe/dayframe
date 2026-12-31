@@ -42,6 +42,11 @@ export async function hasSessionEnded() {
   return ended;
 }
 
+/** For the last moment before capture starts: a sign-out under way in this process already counts. */
+export function isSessionEnding() {
+  return ended === true;
+}
+
 export function resetSessionEndedForTesting() {
   ended = undefined;
 }

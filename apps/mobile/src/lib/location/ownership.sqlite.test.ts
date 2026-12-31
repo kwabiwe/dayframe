@@ -63,7 +63,8 @@ vi.mock("expo-location", () => ({
   hasStartedLocationUpdatesAsync: vi.fn(async () => true),
   stopLocationUpdatesAsync: h.stopExpo
 }));
-vi.mock("../api", () => ({ enqueueEvent: vi.fn(async () => undefined) }));
+vi.mock("../api", () => ({ enqueueEvent: vi.fn(async () => undefined), removeQueuedLocationReadings: vi.fn(async () => undefined) }));
+vi.mock("../locationReviewEvidenceCache", () => ({ clearLocationReviewEvidence: vi.fn(async () => undefined) }));
 vi.mock("../locationGeocoding", () => ({ reverseGeocodeLocation: vi.fn(async () => null) }));
 vi.mock("../../../modules/dayframe-location-visits", () => ({
   drainSignals: h.drain,
@@ -966,6 +967,41 @@ describe("Motion & Fitness capture", () => {
     expect(await runtime.deleteLocationHistoryFor(A, first)).toEqual({ deletedCount: 0, superseded: true });
     expect(await runtime.deleteLocationHistoryFor(A, second)).toEqual({ deletedCount: 0, superseded: false });
     expect(await pendingIds(A)).toEqual(kept);
+  });
+
+  it("a Clear history answer that arrives after its sign-in ended deletes nothing", async () => {
+    await signIn();
+    vi.setSystemTime(T0 + 600_000);
+    await learningTask()({ data: { locations: [fix(T0 + 590_000)] }, error: null });
+    h.nativeCalls.length = 0;
+    const kept = await pendingIds(A);
+    expect(await runtime.deleteLocationHistoryFor(A, iso(T0 + 595_000), () => false)).toEqual({ deletedCount: 0, superseded: true });
+    expect(await pendingIds(A)).toEqual(kept);
+    expect(h.nativeCalls).not.toContain("clearAllSignals");
+  });
+
+  it("a new sign-in knows of a clearing made elsewhere before its first reading", async () => {
+    const marker = iso(T0 - 60_000);
+    await account.activateMobileAccount(A);
+    await runtime.bindLocationCaptureOwner(A);
+    await runtime.configureLocationIntelligence({ ...bootstrap(A), locationHistoryMarker: marker });
+    await geofence.setLocationLearningEnabled(true, []);
+    vi.setSystemTime(T0 + 60_000);
+    await learningTask()({ data: { locations: [fix(T0 + 50_000)] }, error: null });
+    const batch = (await store.prepareLocationUploadBatch(A))!;
+    expect(JSON.parse(batch.body_json)).toMatchObject({ historyMarker: marker, evidence: [expect.anything()] });
+    // The same marker again clears nothing captured since.
+    await runtime.configureLocationIntelligence({ ...bootstrap(A), locationHistoryMarker: marker });
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("capture that was already allowed is refused once a sign-out begins", async () => {
+    await signIn();
+    const capture = await store.captureLocationOwnership();
+    expect(store.isLocationCaptureSnapshotCurrent(capture)).toBe(true);
+    const marking = (await import("../sessionEndedMarker")).markSessionEnded();
+    expect(store.isLocationCaptureSnapshotCurrent(capture)).toBe(false);
+    await marking;
   });
 
   it("a background launch after a sign-out that never finished its teardown captures nothing until signed in again", async () => {

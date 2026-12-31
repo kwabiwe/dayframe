@@ -17,7 +17,11 @@ vi.mock("expo-location", () => ({
   getBackgroundPermissionsAsync: async () => ({ status: "granted" })
 }));
 vi.mock("./captureConsent",()=>({readLocationCaptureConsent:async()=>true}));
-vi.mock("../sessionEndedMarker",()=>({hasSessionEnded:async()=>false}));
+vi.mock("../sessionEndedMarker",()=>({hasSessionEnded:async()=>false,isSessionEnding:()=>false}));
+const removeQueued=vi.hoisted(()=>vi.fn(async()=>undefined));
+const clearEvidenceCopies=vi.hoisted(()=>vi.fn(async()=>undefined));
+vi.mock("../api",()=>({removeQueuedLocationReadings:removeQueued}));
+vi.mock("../locationReviewEvidenceCache",()=>({clearLocationReviewEvidence:clearEvidenceCopies}));
 vi.mock("../config",()=>({DAYFRAME_API_BASE:"https://fixture.invalid"}));
 vi.mock("../secure-session",()=>({currentSessionGeneration:()=>0,peekAuthenticatedSessionOwner:()=>mocks.owner,SecureSessionUnavailableError:class extends Error{},invalidateMobileSessionIfCurrent:vi.fn(),isAuthenticatedSessionSnapshotCurrent:mocks.current,readOwnedAuthenticatedSessionSnapshot:async()=>({status:"authenticated",snapshot:{token:"synthetic"}})}));
 vi.mock("../mobileAccount",()=>({currentMobileAccountEpoch:()=>0,readActiveMobileAccount:async()=>mocks.owner,getActiveMobileAccountSnapshot:()=>mocks.owner,mobileAccountKey:(owner:{userId:string;workspaceId:string})=>`${owner.workspaceId}:${owner.userId}`,mobileAccountOwnersEqual:(a:any,b:any)=>a?.userId===b?.userId&&a?.workspaceId===b?.workspaceId}));
@@ -108,7 +112,7 @@ describe("Location real SQLite drain results",()=>{
   });
   const pass = store.syncLocationEvidence();
   await started;
-  expect(await store.deleteRetainedLocationEvidence(owner)).toEqual({ deletedCount: 1 });
+  expect(await store.deleteRetainedLocationEvidence(owner)).toMatchObject({ deletedCount: 1 });
   finish(new Response("{}", { status: 503 }));
   await pass;
   expect(db.prepare("select count(*) as count from location_upload_outbox").get()!.count).toBe(0);
@@ -234,6 +238,10 @@ describe("Location real SQLite drain results",()=>{
   expect(uploads()[0].historyMarker).toBeUndefined();
   const left = () => db.prepare("select client_evidence_id as id from location_evidence_journal").all().map((row) => row.id);
   expect(left()).toEqual([]);
+  // Its other copies here go too: learned visits already waiting to be sent, and the maps behind a "?".
+  expect(removeQueued).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(owner), expect.any(String));
+  expect(clearEvidenceCopies).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(owner));
+  expect(await store.readUnfinishedHistoryClearing(owner)).toBeNull();
   // A reading from before the phone heard is refused when it arrives late.
   await seed(1, "late");
   expect(left()).toEqual([]);
@@ -245,6 +253,19 @@ describe("Location real SQLite drain results",()=>{
   expect(uploads()).toHaveLength(2);
   expect(uploads()[1].historyMarker).toBe(marker);
   expect(left()).toEqual(["after-0"]);
+ });
+ it("tries again at the next sync when a clearing's other copies could not be removed", async () => {
+  await store.deleteRetainedLocationEvidence(owner, "2026-12-30T12:00:00.000Z");
+  clearEvidenceCopies.mockRejectedValueOnce(new Error("Synthetic Review failure"));
+  await store.syncLocationEvidence();
+  const clearedAt = await store.readUnfinishedHistoryClearing(owner);
+  expect(clearedAt).not.toBeNull();
+  await store.syncLocationEvidence();
+  expect(clearEvidenceCopies).toHaveBeenCalledTimes(2);
+  expect(removeQueued).toHaveBeenLastCalledWith(expect.objectContaining(owner), clearedAt);
+  expect(await store.readUnfinishedHistoryClearing(owner)).toBeNull();
+  await store.syncLocationEvidence();
+  expect(clearEvidenceCopies).toHaveBeenCalledTimes(2);
  });
  it("manual upload override tries retained backoff once while ordinary sync waits",async()=>{
   await seed();db.exec("update location_upload_outbox set next_attempt_at='2099-01-01T00:00:00Z'");

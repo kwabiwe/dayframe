@@ -17,7 +17,10 @@ vi.mock("./location/runtime",()=>({bindLocationCaptureOwner:locationLifecycle.bi
   deleteLocationHistoryFor:clearHistory}));
 // Queue tests here exercise delivery outcomes with an eligible capture session. The real
 // permission, revocation and retained-work behavior runs in locationSession.sqlite.test.ts.
+const unfinishedClearing = vi.hoisted(() => vi.fn(async (): Promise<string | null> => "2026-12-30T12:00:00.000Z"));
 vi.mock("./location/store", () => ({
+  readUnfinishedHistoryClearing: unfinishedClearing,
+  settleHistoryClearing: async () => undefined,
   openLegacyLocationTransfer: async (_owner: unknown, signal?: AbortSignal) => ({
     signal: signal ?? new AbortController().signal,
     isCurrent: () => !signal?.aborted,
@@ -1050,12 +1053,13 @@ describe("mobile API client", () => {
       event("learned", "location_learning", "learned_place_visit", { latitude: 51.5, longitude: -0.1 }),
       event("trip", "location_learning", "commute_detected", { fromPlaceId: "a", toPlaceId: "b" }),
       event("start", "mobile_app", "timer_start", {}),
+      { ...event("since", "location_learning", "learned_place_visit", { latitude: 2, longitude: 2 }), queuedAt: "2026-12-30T12:00:01.000Z" },
       { ...event("other", "location_learning", "learned_place_visit", { latitude: 1, longitude: 1 }), userId: "someone-else" }
     ]));
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true, deletedEvidenceCount: 0 }, 200)));
     await deleteRecentLocationEvidence();
     expect((JSON.parse(asyncStore.get("dayframe.offlineQueue.v1")!) as { localId: string }[]).map((item) => item.localId))
-      .toEqual(["trip", "start", "other"]);
+      .toEqual(["trip", "start", "since", "other"]);
   });
 
   it("clears the copies kept for a question's map too, and says so when they can't be deleted", async () => {
@@ -1066,9 +1070,10 @@ describe("mobile API client", () => {
     expect(clearEvidenceCopies).toHaveBeenCalledExactlyOnceWith(TIMER_STOP_OWNER);
     clearEvidenceCopies.mockRejectedValueOnce(new Error("Synthetic Review failure"));
     await expect(deleteRecentLocationEvidence()).rejects.toThrow("Synthetic Review failure");
-    // An answer older than a clearing already done here touches nothing.
+    // An answer older than a clearing already done here, and finished, touches nothing.
     clearEvidenceCopies.mockClear();
     clearHistory.mockResolvedValueOnce({ deletedCount: 0, superseded: true });
+    unfinishedClearing.mockResolvedValueOnce(null);
     await deleteRecentLocationEvidence();
     expect(clearEvidenceCopies).not.toHaveBeenCalled();
   });
