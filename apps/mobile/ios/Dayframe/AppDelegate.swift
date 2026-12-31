@@ -8,6 +8,9 @@ class AppDelegate: ExpoAppDelegate {
 
   var reactNativeDelegate: ExpoReactNativeFactoryDelegate?
   var reactNativeFactory: RCTReactNativeFactory?
+  private var reactStarted = false
+  /// Where React runs after a launch with no screen, until a scene takes the window over.
+  private var backgroundWindow: UIWindow?
 
   public override func application(
     _ application: UIApplication,
@@ -25,6 +28,10 @@ class AppDelegate: ExpoAppDelegate {
 
     reactNativeDelegate = delegate
     reactNativeFactory = factory
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(startReactForBackgroundWork), name: .dayframeNeedsJavaScript, object: nil
+    )
+    if launchOptions?[.location] != nil { startReactForBackgroundWork() }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -35,6 +42,30 @@ class AppDelegate: ExpoAppDelegate {
   ) -> UIInterfaceOrientationMask {
     if (window?.traitCollection.userInterfaceIdiom ?? UIDevice.current.userInterfaceIdiom) == .pad { return .all }
     return DayframeDeviceDisplay.landscapeAllowed ? .allButUpsideDown : .portrait
+  }
+
+  /// iOS can launch the app for Apple Health, a place boundary or the Watch without connecting a scene, and only
+  /// a scene starts React. JavaScript owns that work, so it is started once here. A launch that is getting a
+  /// screen is left to its scene, which carries the link it was opened with.
+  @objc private func startReactForBackgroundWork() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+      guard !reactStarted else { return }
+      let window = UIWindow(frame: UIScreen.main.bounds)
+      backgroundWindow = window
+      startReact(in: window)
+    }
+  }
+
+  fileprivate func startReact(in window: UIWindow, launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) {
+    reactStarted = true
+    self.window = window
+    reactNativeFactory?.startReactNative(withModuleName: "main", in: window, launchOptions: launchOptions)
+  }
+
+  /// The window React already runs in, handed over once.
+  fileprivate func takeBackgroundWindow() -> UIWindow? {
+    defer { backgroundWindow = nil }
+    return backgroundWindow
   }
 
   // A silent timer push: the server's current timer for the signed-in account, relayed to the Watch
@@ -101,6 +132,7 @@ final class DayframeDeviceDisplay: NSObject {
 
 final class DayframeSceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
+  private var tookOverBackgroundWindow = false
 
   func scene(
     _ scene: UIScene,
@@ -109,8 +141,7 @@ final class DayframeSceneDelegate: UIResponder, UIWindowSceneDelegate {
   ) {
     let application = UIApplication.shared
     guard let windowScene = scene as? UIWindowScene,
-          let appDelegate = application.delegate as? AppDelegate,
-          let factory = appDelegate.reactNativeFactory else { return }
+          let appDelegate = application.delegate as? AppDelegate else { return }
 
     // Let Expo record the initial link before JS starts. Supply the same URL in
     // React Native's launch options for callers using its Linking module.
@@ -128,10 +159,29 @@ final class DayframeSceneDelegate: UIResponder, UIWindowSceneDelegate {
       launchOptions[.url] = activity.webpageURL
     }
 
+    if let running = appDelegate.takeBackgroundWindow() {
+      window = running
+      tookOverBackgroundWindow = true
+      running.windowScene = windowScene
+      running.frame = windowScene.coordinateSpace.bounds
+      running.makeKeyAndVisible()
+      return
+    }
     let window = UIWindow(windowScene: windowScene)
     self.window = window
-    appDelegate.window = window
-    factory.startReactNative(withModuleName: "main", in: window, launchOptions: launchOptions)
+    appDelegate.startReact(in: window, launchOptions: launchOptions)
+  }
+
+  // React Native watches the size of the window it started in, which it can't find before a scene exists. After a
+  // hand-over it is told through a notification it also re-reads its size for.
+  func windowScene(
+    _ windowScene: UIWindowScene,
+    didUpdate previousCoordinateSpace: UICoordinateSpace,
+    interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
+    traitCollection previousTraitCollection: UITraitCollection
+  ) {
+    guard tookOverBackgroundWindow else { return }
+    NotificationCenter.default.post(name: UIDevice.orientationDidChangeNotification, object: UIDevice.current)
   }
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -189,6 +239,11 @@ final class DayframeSceneDelegate: UIResponder, UIWindowSceneDelegate {
     options[.annotation] = context.options.annotation
     _ = appDelegate.application(UIApplication.shared, open: context.url, options: options)
   }
+}
+
+extension Notification.Name {
+  /// Posted when background work is waiting for JavaScript (also by the Apple Health module, by this name).
+  static let dayframeNeedsJavaScript = Notification.Name("DayframeNeedsJavaScript")
 }
 
 private extension DayframeHomeScreenTimerAction {

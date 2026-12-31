@@ -851,11 +851,11 @@ export async function registerLiveActivity(input: {
 export async function loginSocial(provider: "apple" | "google") {
   const browser = await import("expo-web-browser");
   const path = "/api/auth/social";
-  const response = await mobileFetchWithTimeout(DAYFRAME_API_BASE + path, {
+  const { response, payload } = await mobileResponseWithTimeout(DAYFRAME_API_BASE + path, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ provider, mobile: true })
-  }, { timeoutMilliseconds: MOBILE_OPENING_REQUEST_TIMEOUT_MS, timeoutMessage: "Sign-in timed out." });
-  const payload = await readJsonResponse<{url: string; verifier: string; error?: string}>(response);
+  }, { timeoutMilliseconds: MOBILE_OPENING_REQUEST_TIMEOUT_MS, timeoutMessage: "Sign-in timed out." },
+  async (response) => ({ response, payload: await readJsonResponse<{url: string; verifier: string; error?: string}>(response) }));
   if (!response.ok) throw new MobileApiResponseError(response.status, payload.error ?? "Use email to log in.", true);
   const callback = (IS_DAYFRAME_STAGING ? "dayframe-staging" : "dayframe") + "://auth/callback";
   const result = await browser.openAuthSessionAsync(payload.url, callback);
@@ -879,12 +879,13 @@ export async function signup(email: string, password: string, name?: string) {
  * the web) and answers the same way for any address.
  */
 export async function requestPasswordReset(email: string) {
-  const response = await mobileFetchWithTimeout(
+  // The answer is read within the deadline too: a body that stalls must not leave the form waiting for ever.
+  const { response, payload } = await mobileResponseWithTimeout(
     `${DAYFRAME_API_BASE}/api/auth/password-reset`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) },
-    { timeoutMilliseconds: MOBILE_OPENING_REQUEST_TIMEOUT_MS, timeoutMessage: "This is taking too long. Check your connection and try again." }
+    { timeoutMilliseconds: MOBILE_OPENING_REQUEST_TIMEOUT_MS, timeoutMessage: "This is taking too long. Check your connection and try again." },
+    async (response) => ({ response, payload: await readJsonResponse<{ message?: string; error?: string }>(response) })
   );
-  const payload = await readJsonResponse<{ message?: string; error?: string }>(response).catch(() => ({} as { message?: string; error?: string }));
   if (response.status === 404) throw new MobileApiResponseError(404, "Password reset isn't available here.", true);
   if (!response.ok) {
     throw new MobileApiResponseError(response.status, payload.error ?? "tocblocs couldn't send the reset email. Try again.", Boolean(payload.error));
@@ -2630,6 +2631,10 @@ function removeQueuedLocationReadings(owner: MobileAccountOwner) {
       !mobileAccountOwnersEqual(item, owner) || item.source !== "location_learning" || !carriesCoordinates(item.rawPayload)
     );
     if (kept.length !== all.length) await writeAllQueue(kept);
+    // A queue this build could not read is kept aside whole; a copy that names a position goes too.
+    await updateStorageQuarantine(() => (record) =>
+      record.container === "activity_queue" && /latitude|longitude/i.test(record.raw ?? "") ? "location_cleared" : null
+    );
   });
 }
 
@@ -3746,8 +3751,10 @@ async function writeAllTimerEntryIdCorrelations(records: TimerEntryIdCorrelation
   timerEntryIdCorrelationCache = { raw, records };
 }
 
-type StorageQuarantineContainer = "activity_queue" | "timer_entry_id_correlations";
-type StorageQuarantineRemoval = "expired" | "account_changed" | "logout";
+const STORAGE_QUARANTINE_CONTAINERS = ["activity_queue", "timer_entry_id_correlations", "native_shortcuts"] as const;
+const STORAGE_QUARANTINE_REMOVALS = ["expired", "account_changed", "logout", "location_cleared"] as const;
+type StorageQuarantineContainer = (typeof STORAGE_QUARANTINE_CONTAINERS)[number];
+type StorageQuarantineRemoval = (typeof STORAGE_QUARANTINE_REMOVALS)[number];
 type StorageQuarantineRecord = {
   container: StorageQuarantineContainer;
   quarantinedAt: string;
@@ -3778,14 +3785,10 @@ async function readStorageQuarantine(): Promise<StorageQuarantineRecord[]> {
     if (!Array.isArray(parsed)) return [];
     return parsed.flatMap((value): StorageQuarantineRecord[] => {
       if (!isRecord(value)) return [];
-      const container = value.container === "activity_queue" || value.container === "timer_entry_id_correlations"
-        ? value.container
-        : null;
+      const container = STORAGE_QUARANTINE_CONTAINERS.find((name) => name === value.container);
       const quarantinedAt = validIsoString(value.quarantinedAt);
       const reason = optionalQueueOwnerText(value.reason);
-      const removal = value.removal === "expired" || value.removal === "account_changed" || value.removal === "logout"
-        ? value.removal
-        : undefined;
+      const removal = STORAGE_QUARANTINE_REMOVALS.find((name) => name === value.removal);
       const removedAt = validIsoString(value.removedAt);
       const contents = typeof value.raw === "string" ? value.raw : undefined;
       if (!container || !quarantinedAt || !reason || (contents === undefined && !removal)) return [];
@@ -3905,6 +3908,11 @@ function quarantineStorageContainer(
       }
     ], storageQuarantineKeeperRule(keeper), Date.now()));
   });
+}
+
+/** Shortcut actions saved without an account are kept aside, never sent: nothing says whose they were. */
+export function quarantineUnownedShortcutActions(actions: readonly unknown[]) {
+  return quarantineStorageContainer("native_shortcuts", JSON.stringify(actions), "The actions named no account.");
 }
 
 /** Applies the retention rules for the session authority's account (launch, account changes, diagnostics, pruning). */

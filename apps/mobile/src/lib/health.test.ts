@@ -734,7 +734,7 @@ describe("HealthKit mapping", () => {
     });
 
     await setHealthImportPreference("walking", true);
-    await reprocessExistingHealthReviewItems(undefined, { force: true });
+    await reprocessExistingHealthReviewItems({ force: true });
 
     expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -765,7 +765,7 @@ describe("HealthKit mapping", () => {
       categoryId: "category-fitness",
       description: "Morning walk"
     });
-    await reprocessExistingHealthReviewItems(undefined, { force: true });
+    await reprocessExistingHealthReviewItems({ force: true });
 
     expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledWith(
       expect.objectContaining({ walking: true }),
@@ -788,6 +788,29 @@ describe("HealthKit mapping", () => {
     expect(await getHealthImportPreferences()).toMatchObject({ walking: false, swimming: true });
   });
 
+  it("never sends a switch as on once it was turned off during a pass, and finishes with the new choice", async () => {
+    apiMocks.reprocessHealthReviewItems.mockReset();
+    await setHealthImportPreference("walking", true);
+    let release!: () => void;
+    apiMocks.reprocessHealthReviewItems.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      return MORE_HEALTH_WORK;
+    }).mockResolvedValue({ ...MORE_HEALTH_WORK, hasMore: false, partial: false, nextCursor: null });
+    const first = reprocessExistingHealthReviewItems({ force: true });
+    await vi.waitFor(() => expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledTimes(1));
+    await setHealthImportPreference("walking", false);
+    const second = reprocessExistingHealthReviewItems({ force: true });
+    release();
+    await Promise.all([first, second]);
+    expect(apiMocks.reprocessHealthReviewItems.mock.calls.map((call) => (call as unknown as [{ walking: boolean }])[0].walking)).toEqual([true, false]);
+  });
+
+  it("gives no account the mappings saved before they belonged to one", async () => {
+    asyncStore.set("dayframe.healthkit.autoLogMappings.v1", JSON.stringify({ walking: { description: "Someone else's walk" } }));
+    expect(await getHealthAutoLogMappings()).toEqual({});
+    expect([...asyncStore.values()].join()).not.toContain("Someone else's walk");
+  });
+
   it("stops a pass when the account changes, and never holds the next account back", async () => {
     apiMocks.reprocessHealthReviewItems.mockReset();
     let release!: () => void;
@@ -795,7 +818,7 @@ describe("HealthKit mapping", () => {
       await new Promise<void>((resolve) => { release = resolve; });
       return MORE_HEALTH_WORK;
     });
-    const first = reprocessExistingHealthReviewItems(undefined, { force: true });
+    const first = reprocessExistingHealthReviewItems({ force: true });
     await vi.waitFor(() => expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledTimes(1));
     healthSession.generation += 1;
     apiMocks.reprocessHealthReviewItems.mockResolvedValueOnce({ ...MORE_HEALTH_WORK, hasMore: false, partial: false, nextCursor: null });
@@ -843,7 +866,7 @@ describe("HealthKit mapping", () => {
         errorSummary: []
       });
 
-    const result = await reprocessExistingHealthReviewItems(undefined, { force: true });
+    const result = await reprocessExistingHealthReviewItems({ force: true });
 
     expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledTimes(2);
     expect(apiMocks.reprocessHealthReviewItems).toHaveBeenNthCalledWith(
@@ -883,7 +906,7 @@ describe("HealthKit mapping", () => {
       errorSummary: []
     });
     const current = [true, false];
-    const result = await reprocessExistingHealthReviewItems(undefined, {
+    const result = await reprocessExistingHealthReviewItems({
       force: true,
       beforeRequest: async () => current.shift() ?? false
     });
@@ -938,7 +961,7 @@ describe("HealthKit mapping", () => {
       updatedCategoryCount: 0, remainingReviewCount: 0, batchSize: 25, partial: false, hasMore: false, errorSummary: []
     });
     // An automatic pass (no guards of its own) is sending its first batch.
-    const automatic = reprocessExistingHealthReviewItems(undefined, { force: true });
+    const automatic = reprocessExistingHealthReviewItems({ force: true });
     await vi.waitFor(() => expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledTimes(1));
     // Calendar › List comes to the front and joins it, then the app leaves the front.
     let inFront = true;
@@ -964,7 +987,7 @@ describe("HealthKit mapping", () => {
     // The starter's own guard: the second batch's preflight waits on it.
     let releaseGuard!: (value: boolean) => void;
     let calls = 0;
-    const starter = reprocessExistingHealthReviewItems(undefined, {
+    const starter = reprocessExistingHealthReviewItems({
       force: true,
       beforeRequest: () => { calls += 1; return calls === 2 ? new Promise<boolean>((resolve) => { releaseGuard = resolve; }) : Promise.resolve(true); }
     });
@@ -987,14 +1010,14 @@ describe("HealthKit mapping", () => {
     let releaseFirst!: (value: unknown) => void;
     apiMocks.reprocessHealthReviewItems.mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = resolve; }));
     apiMocks.reprocessHealthReviewItems.mockResolvedValue(MORE_HEALTH_WORK);
-    const automatic = reprocessExistingHealthReviewItems(undefined, { force: true });
+    const automatic = reprocessExistingHealthReviewItems({ force: true });
     await vi.waitFor(() => expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledTimes(1));
     // Calendar joins (in front), then a slow caller joins after it.
     const controller = new AbortController();
     const calendar = reprocessHealthOnCalendarFront({ ownerKey: "abort-in-guard", isCurrentOwner: () => true, isInFront: () => true, signal: controller.signal });
     let releaseSlow!: (value: boolean) => void;
     let slowAsked = false;
-    void reprocessExistingHealthReviewItems(undefined, { force: true, beforeRequest: () => { slowAsked = true; return new Promise<boolean>((resolve) => { releaseSlow = resolve; }); } });
+    void reprocessExistingHealthReviewItems({ force: true, beforeRequest: () => { slowAsked = true; return new Promise<boolean>((resolve) => { releaseSlow = resolve; }); } });
     releaseFirst(MORE_HEALTH_WORK);
     await vi.waitFor(() => expect(slowAsked).toBe(true));
     // While the slow caller's guard is awaited, Calendar's abort fires.
@@ -1023,7 +1046,7 @@ describe("HealthKit mapping", () => {
       let openSecondRead!: () => void;
       const sent = { count: 0 };
       apiMocks.reprocessHealthReviewItems.mockImplementation(transport([Promise.resolve(), new Promise<void>((resolve) => { openSecondRead = resolve; })], sent));
-      const automatic = reprocessExistingHealthReviewItems(undefined, { force: true });
+      const automatic = reprocessExistingHealthReviewItems({ force: true });
       // Calendar joins; the second batch reaches its session read.
       const controller = new AbortController();
       const calendar = reprocessHealthOnCalendarFront({ ownerKey: "abort-in-session-read", isCurrentOwner: () => true, isInFront: () => true, signal: controller.signal });
@@ -1050,9 +1073,9 @@ describe("HealthKit mapping", () => {
       let inFront = true;
       let releaseSlow!: (value: boolean) => void;
       let slowCalls = 0;
-      const automatic = reprocessExistingHealthReviewItems(undefined, { force: true });
+      const automatic = reprocessExistingHealthReviewItems({ force: true });
       const calendar = reprocessHealthOnCalendarFront({ ownerKey: "stale-in-guard", isCurrentOwner: () => true, isInFront: () => inFront });
-      void reprocessExistingHealthReviewItems(undefined, { force: true, beforeRequest: () => {
+      void reprocessExistingHealthReviewItems({ force: true, beforeRequest: () => {
         slowCalls += 1;
         return slowCalls === 1 ? Promise.resolve(true) : new Promise<boolean>((resolve) => { releaseSlow = resolve; });
       } });
@@ -1070,7 +1093,7 @@ describe("HealthKit mapping", () => {
       let openRead!: () => void;
       apiMocks.reprocessHealthReviewItems.mockImplementation(transport([Promise.resolve(), new Promise<void>((resolve) => { openRead = resolve; })], sent));
       inFront = true;
-      const second = reprocessExistingHealthReviewItems(undefined, { force: true });
+      const second = reprocessExistingHealthReviewItems({ force: true });
       const joined = reprocessHealthOnCalendarFront({ ownerKey: "stale-in-session-read", isCurrentOwner: () => true, isInFront: () => inFront });
       await vi.waitFor(() => expect(apiMocks.reprocessHealthReviewItems).toHaveBeenCalledTimes(2));
       inFront = false;
@@ -1085,7 +1108,7 @@ describe("HealthKit mapping", () => {
   it("keeps background Health review reprocess failures non-fatal", async () => {
     apiMocks.reprocessHealthReviewItems.mockRejectedValueOnce(new Error("Unable to reprocess Health review items: 500"));
 
-    const result = await reprocessExistingHealthReviewItems(undefined, { force: true });
+    const result = await reprocessExistingHealthReviewItems({ force: true });
 
     expect(result).toMatchObject({
       ok: false,

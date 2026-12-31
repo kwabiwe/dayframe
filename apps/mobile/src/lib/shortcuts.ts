@@ -1,6 +1,6 @@
 import { NativeModules, Platform } from "react-native";
 import { paletteColorFor } from "@dayframe/shared";
-import { enqueueEvents, type MobileBootstrap, type QueuedEvent } from "./api";
+import { enqueueEvents, quarantineUnownedShortcutActions, type MobileBootstrap, type QueuedEvent } from "./api";
 import {
   mobileAccountOwnersEqual,
   readActiveMobileAccount,
@@ -105,9 +105,15 @@ export async function drainNativeShortcutQueue(requestedOwner?: MobileAccountOwn
   const owner = requestedOwner ?? await readActiveMobileAccount();
   if (!owner) return { transferredCount: 0, transferredLocalIds: [] as string[] };
   const pending = parseNativeShortcutQueue(await nativeShortcutQueue.pendingShortcutEvents());
-  // An action saved without an account can't be shown to be this one's, so it is removed, never sent.
-  const unowned = pending.filter(isUnownedNativeEvent).map((event) => event.localId);
-  if (unowned.length) await nativeShortcutQueue.removeShortcutEvents(unowned).catch(() => 0);
+  // An action saved without an account can't be shown to be this one's, so it is never sent.
+  // It is kept aside first; if that fails it stays in the native queue for the next pass.
+  const unowned = pending.filter(isUnownedNativeEvent);
+  if (unowned.length) {
+    const removeShortcutEvents = nativeShortcutQueue.removeShortcutEvents;
+    await quarantineUnownedShortcutActions(unowned)
+      .then(() => removeShortcutEvents(unowned.map((event) => event.localId)))
+      .catch(() => 0);
+  }
   const events = pending.filter((event) => nativeEventBelongsToOwner(event, owner));
   if (!events.length) return { transferredCount: 0, transferredLocalIds: [] as string[] };
 

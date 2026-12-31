@@ -34,7 +34,7 @@ function listenerFor(event: string) {
   return call[1] as (body: unknown) => void;
 }
 
-import { buildWatchDisplay, useLiveActivityStartPush, useWatchTimer, WATCH_NEUTRAL_FILL, WATCH_SEGMENT_LIMIT, watchStopTime } from "./watchTimer";
+import { buildWatchDisplay, useLiveActivityStartPush, useWatchTimer, WATCH_NEUTRAL_FILL, WATCH_SEGMENT_LIMIT, watchStartTime, watchStopTime } from "./watchTimer";
 
 it("acknowledges a durable Watch Start with the new timer before the dashboard effect runs again", async () => {
   const idle = { ownerKey: "workspace:owner:0", entryId: null, startedAt: null };
@@ -181,5 +181,15 @@ describe("watchStopTime", () => {
   it("never stops before the block began or after now", () => {
     expect(watchStopTime(start, "2026-11-28T09:00:00.000Z", now)).toBe(start);
     expect(watchStopTime(start, "2026-11-28T12:00:00.000Z", now)).toBe("2026-11-28T11:00:00.000Z");
+  });
+});
+
+describe("watchStartTime", () => {
+  const now = Date.parse("2026-12-30T10:05:20.000Z");
+  it("keeps the moment Start was pressed on the Watch", () => {
+    expect(watchStartTime("2026-12-30T10:05:00.000Z", now)).toBe("2026-12-30T10:05:00.000Z");
+  });
+  it.each([undefined, "nonsense", "2026-12-30T10:05:21.000Z", "2026-12-30T09:00:00.000Z"])("starts now for %s", (requested) => {
+    expect(watchStartTime(requested, now)).toBe("2026-12-30T10:05:20.000Z");
   });
 });

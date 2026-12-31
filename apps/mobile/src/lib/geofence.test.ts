@@ -267,6 +267,50 @@ describe("mobile geofence visit candidates", () => {
       expect(await visits()).toEqual([[homePlace.id, undefined]]);
     });
 
+    const JOURNAL = "dayframe.location.savedPlaceVisits.v1:account:https%3A%2F%2Fdayframe.test:workspace-geofence:user-geofence";
+    const REGISTRATION = "dayframe.location.geofenceRegistration.v1:account:https%3A%2F%2Fdayframe.test:workspace-geofence:user-geofence";
+    const journal = () => JSON.parse(asyncStore.get(JOURNAL)!);
+
+    it("asks about a draft from before circles were noted", async () => {
+      at("00"); await boundary(1, region);
+      const drafts = journal();
+      delete drafts.open[place.id].geometry;
+      asyncStore.set(JOURNAL, JSON.stringify(drafts));
+      at("30"); await boundary(2, region);
+      expect(await visits()).toEqual([[place.id, "place_moved"]]);
+    });
+
+    it("sends no trip to a place it can't tell from another, before or after the visit ends", async () => {
+      captureState.logTripsAutomatically = true;
+      const thirdRegion = { ...region, identifier: "30000000-0000-4000-8000-000000000033" };
+      captureState.savedPlaces = [optedIn(place), optedIn(homePlace), { ...optedIn(place), id: thirdRegion.identifier }];
+      at("00"); await boundary(1, region);
+      at("10"); await boundary(2, region);
+      at("25"); await boundary(1, homeRegion);
+      expect(journal().open[homePlace.id].arrivingTrip).toBeDefined();
+      at("26"); await boundary(1, thirdRegion);
+      at("50"); await boundary(2, homeRegion);
+      expect(journal().pendingTrips ?? {}).toEqual({});
+      at("55"); await boundary(2, thirdRegion);
+      expect(journal().departure).toBeUndefined();
+      expect((await readQueue()).map(({ type }) => type)).not.toContain("commute_detected");
+    });
+
+    it("keeps a departure while a nearer place holds its slot, until its place is moved", async () => {
+      captureState.logTripsAutomatically = true;
+      at("00"); await boundary(1, region);
+      at("10"); await boundary(2, region);
+      asyncStore.set(REGISTRATION, JSON.stringify([{ ...homeRegion, identifier: `capture-test:${homePlace.id}` }]));
+      const left = asyncStore.get(JOURNAL)!;
+      at("25"); await boundary(1, homeRegion);
+      expect(journal().open[homePlace.id].arrivingTrip).toMatchObject({ fromPlaceId: place.id, toPlaceId: homePlace.id });
+
+      asyncStore.set(JOURNAL, left);
+      captureState.savedPlaces = [{ ...optedIn(place), latitude: region.latitude + 0.01 }, optedIn(homePlace)];
+      await boundary(1, homeRegion);
+      expect(journal().open[homePlace.id].arrivingTrip).toBeUndefined();
+    });
+
     it("drops the draft of a place no longer watched, so it is never the other place", async () => {
       at("00"); await boundary(1, region);
       captureState.savedPlaces = [optedIn(homePlace)];

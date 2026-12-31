@@ -202,6 +202,33 @@ describe("Location real SQLite drain results",()=>{
   await seed();await store.syncLocationEvidence({forceReplay:true});
   expect(await store.getLocationStoreDiagnostics()).toMatchObject({lastServerReplayStatus:"success",pendingEvidenceCount:0});
  });
+ it("drops what it holds once the server says the history was cleared elsewhere, then sends the new marker", async () => {
+  const marker = "2026-12-30T12:00:00.000Z";
+  await seed(1);
+  await seed(1, "waiting");
+  mocks.fetch.mockImplementation(async (url: string, init: RequestInit) => {
+   const batch = JSON.parse(init.body as string);
+   return new Response(JSON.stringify(url.endsWith("/replay") ? replay() : { ok: true, historyMarker: marker, rolloutMode: "v2_shadow",
+    acknowledgedEvidenceIds: batch.evidence.map((item: { clientEvidenceId: string }) => item.clientEvidenceId) }));
+  });
+  await store.syncLocationEvidence();
+  const uploads = () => mocks.fetch.mock.calls.filter(([url]) => url.endsWith("/evidence")).map(([, init]) => JSON.parse(init.body));
+  expect(uploads()).toHaveLength(1);
+  expect(uploads()[0].historyMarker).toBeUndefined();
+  const left = () => db.prepare("select client_evidence_id as id from location_evidence_journal").all().map((row) => row.id);
+  expect(left()).toEqual([]);
+  // A reading from before the phone heard is refused when it arrives late.
+  await seed(1, "late");
+  expect(left()).toEqual([]);
+
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await seed(1, "after");
+  await store.syncLocationEvidence();
+  expect(uploads()).toHaveLength(2);
+  expect(uploads()[1].historyMarker).toBe(marker);
+  expect(left()).toEqual(["after-0"]);
+ });
  it("manual upload override tries retained backoff once while ordinary sync waits",async()=>{
   await seed();db.exec("update location_upload_outbox set next_attempt_at='2099-01-01T00:00:00Z'");
   await store.syncLocationEvidence();expect(mocks.fetch.mock.calls.filter(([url])=>url.endsWith("/evidence"))).toHaveLength(0);

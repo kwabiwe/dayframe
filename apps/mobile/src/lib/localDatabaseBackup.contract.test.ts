@@ -16,7 +16,7 @@ describe("local database backup exclusion", () => {
     const appDelegate = read("ios/Dayframe/AppDelegate.swift");
     const call = appDelegate.indexOf("DayframeLocalDatabaseBackup.exclude()");
     expect(call).toBeGreaterThan(-1);
-    expect(call).toBeLessThan(appDelegate.indexOf("factory.startReactNative"));
+    expect(call).toBeLessThan(appDelegate.indexOf("reactNativeFactory?.startReactNative"));
     const helper = appDelegate.slice(appDelegate.indexOf("private enum DayframeLocalDatabaseBackup"));
     expect(helper).toContain("urls(for: .documentDirectory, in: .userDomainMask)");
     expect(helper).toContain('appendingPathComponent("SQLite", isDirectory: true)');

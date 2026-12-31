@@ -35,7 +35,8 @@ describe("account and block ownership in the iPhone screens", () => {
     const patch = read("../../patches/expo-location+56.0.23.patch");
     expect(patch).toContain('+                           @"initialState": @(initialState),');
     // An answer the app asked for waits, and a crossing iOS reports replaces it, in the background as well.
-    expect(patch).toContain("BOOL requested = [_requestedStates containsObject:identifier];");
+    // However many states were asked for, none of them is a crossing.
+    expect(patch).not.toContain("_requestedStates");
     expect(patch).toContain("eventType:eventType initialState:YES];");
     expect(patch).not.toContain("UIApplicationStateBackground");
     for (const crossing of ["didEnterRegion", "didExitRegion"]) {
@@ -50,9 +51,30 @@ describe("account and block ownership in the iPhone screens", () => {
     }
   });
 
-  it("sends the moment Stop was pressed on the Watch", () => {
-    expect(read("ios/DayframeWatch/DayframeWatchApp.swift"))
-      .toContain('if case .stop(_, let at) = kind { message["stoppedAt"] = formatter.string(from: at) }');
+  it("sends the moment Start or Stop was pressed on the Watch", () => {
+    const watch = read("ios/DayframeWatch/DayframeWatchApp.swift");
+    expect(watch).toContain('case .start(let at): message["startedAt"] = formatter.string(from: at)');
+    expect(watch).toContain('case .stop(_, let at): message["stoppedAt"] = formatter.string(from: at)');
+  });
+
+  it("carries out a Watch press only for the account the iPhone accepted it for", () => {
+    const bridge = read("ios/Dayframe/DayframeWatchBridge.swift");
+    expect(bridge).toContain('body["ownerKey"] = ownerKey');
+    // Both ways a command reaches JavaScript name the account.
+    expect(bridge.match(/withName: "dayframeWatchTimerCommand",\s+body: (self\.)?commandBody\(/g)).toHaveLength(2);
+    expect(bridge.match(/withName: "dayframeWatchTimerCommand"/g)).toHaveLength(2);
+    expect(dashboard).toContain("if (!command.ownerKey || !stillFor()) return null;");
+    expect(dashboard).toContain("canStart: () => stillFor() && !runningForStartNow()");
+  });
+
+  it("starts JavaScript once for a launch without a screen, and gives a later screen that window", () => {
+    const delegate = read("ios/Dayframe/AppDelegate.swift");
+    expect(delegate).toContain("guard !reactStarted else { return }");
+    expect(delegate.match(/startReactNative\(/g)).toHaveLength(1);
+    expect(delegate).toContain("if let running = appDelegate.takeBackgroundWindow() {");
+    const name = 'Notification.Name("DayframeNeedsJavaScript")';
+    expect(delegate).toContain(name);
+    expect(read("modules/dayframe-health-background/ios/DayframeHealthBackgroundService.swift")).toContain(name);
   });
 
   it("lets only the newest press of an Apple Health switch change what is shown or saved", () => {

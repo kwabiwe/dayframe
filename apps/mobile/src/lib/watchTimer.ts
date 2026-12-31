@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef } from "react";
 import { NativeEventEmitter, NativeModules, Platform } from "react-native";
 import { blockColorsFor, paletteColorFor } from "@dayframe/shared";
 
-type WatchTimerCommand =
-  | { requestId: string; action: "start" }
-  | { requestId: string; action: "stop"; entryId: string; stoppedAt?: string };
+/** `ownerKey`: the signed-in account the iPhone accepted the command for (see `WatchTimerState`). */
+type WatchTimerCommand = { requestId: string; ownerKey?: string } & (
+  | { action: "start"; startedAt?: string }
+  | { action: "stop"; entryId: string; stoppedAt?: string }
+);
 
 export type WatchTimerState = {
   ownerKey: string;
@@ -85,6 +87,15 @@ export function watchStopTime(startedAt: string, requested: string | undefined, 
   const start = Date.parse(startedAt);
   const floor = Number.isFinite(start) ? start : Number.NEGATIVE_INFINITY;
   return new Date(Math.min(now, Math.max(floor, at))).toISOString();
+}
+
+const WATCH_START_MAX_AGE_MS = 5 * 60_000;
+
+/** When a Start takes effect: the moment it was pressed on the Watch, or now if that can't be believed. */
+export function watchStartTime(requested: string | undefined, now: number): string {
+  const at = requested ? Date.parse(requested) : Number.NaN;
+  const believable = Number.isFinite(at) && at <= now && now - at <= WATCH_START_MAX_AGE_MS;
+  return new Date(believable ? at : now).toISOString();
 }
 
 /**

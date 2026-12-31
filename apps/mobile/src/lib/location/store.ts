@@ -425,6 +425,9 @@ function locationFailureSummary(error: unknown) {
   return "response_unavailable";
 }
 
+/** When the server last cleared this account's history, as this phone last heard it. */
+const historyMarkerKey = (key: string) => `history_marker:${key}`;
+
 function accountKey(context: Pick<LocationAccountContext, "userId" | "workspaceId">) {
   return `${context.workspaceId}:${context.userId}`;
 }
@@ -968,6 +971,7 @@ async function prepareLocationUploadBatchUnsafe(owner?: MobileAccountOwner, sele
     timeZone,
     rolloutMode: await getLocationRolloutMode(),
     semanticModeAcknowledgedAt: (await metadata(SEMANTIC_MODE_ACKNOWLEDGED_AT_KEY)) || undefined,
+    historyMarker: (await metadata(historyMarkerKey(current.key))) || undefined,
     evidence
   });
   const now = new Date().toISOString();
@@ -1464,6 +1468,7 @@ async function uploadLocationEvidenceBatch(
       replayVersion?: string;
       rolloutMode?: LocationRolloutMode;
       warnings?: string[];
+      historyMarker?: string;
     };
     const parsedBatch = LocationEvidenceBatchRequestSchema.parse(JSON.parse(batch.body_json));
     const partition = partitionAcknowledgedEvidence(
@@ -1505,6 +1510,17 @@ async function uploadLocationEvidenceBatch(
         await setMetadata("last_upload_error", partition.retryIds.length?"partial_acknowledgement":"", transaction);
         await setMetadata(`last_upload_warnings:${accountKey(owner)}`,JSON.stringify(payload.warnings??[]),transaction);
         await updateOwnedDiagnostics(accountKey(owner),{lastUploadAt:new Date().toISOString(),lastUploadError:partition.retryIds.length?"partial_acknowledgement":null},transaction);
+        // The history was cleared somewhere else since this phone last heard: what it still holds goes too, and
+        // later readings carry the new marker so the server can tell them apart.
+        const marker = typeof payload.historyMarker === "string" ? payload.historyMarker : null;
+        if (marker && marker !== parsedBatch.historyMarker) {
+          const known = await transaction.getFirstAsync<MetadataRow>(
+            "select value from location_store_metadata where key = ?", historyMarkerKey(accountKey(owner)));
+          if (known?.value !== marker) {
+            await clearRetainedEvidence(transaction, accountKey(owner));
+            await setMetadata(historyMarkerKey(accountKey(owner)), marker, transaction);
+          }
+        }
       });
     });
     if (applied === null) return { status: "stopped", reason: "session_changed" };
@@ -1778,8 +1794,8 @@ export function endLocationOwnership(expected: LocationCaptureBinding | null, de
         for (const table of ["location_evidence_journal", "location_engine_state", "location_segment_snapshot", "location_upload_outbox", "location_account_context"]) {
           await transaction.runAsync(`delete from ${table} where account_key = ?`, key);
         }
-        await transaction.runAsync("delete from location_store_metadata where key in (?, ?, ?)",
-          `${SEMANTIC_ELIGIBILITY_PREFIX}${key}`, `${MOTION_CAPTURE_PREFIX}${key}`, uploadBatchLimitKey(key));
+        await transaction.runAsync("delete from location_store_metadata where key in (?, ?, ?, ?)",
+          `${SEMANTIC_ELIGIBILITY_PREFIX}${key}`, `${MOTION_CAPTURE_PREFIX}${key}`, uploadBatchLimitKey(key), historyMarkerKey(key));
       } else if (key && eligibility) {
         await setMetadata(`${SEMANTIC_ELIGIBILITY_PREFIX}${key}`, JSON.stringify(eligibility), transaction);
       }
@@ -1820,25 +1836,29 @@ async function deleteRetainedLocationEvidenceUnsafe(key: string) {
   const db = await database();
   let deletedCount = 0;
   await db.withExclusiveTransactionAsync(async (transaction) => {
-    const result = await transaction.runAsync(
-      "delete from location_evidence_journal where account_key = ?",
-      key
-    );
-    deletedCount = result.changes;
-    await transaction.runAsync("delete from location_upload_outbox where account_key = ?", key);
-    await transaction.runAsync("delete from location_engine_state where account_key = ?", key);
-    // iOS keeps a week of Motion & Fitness history: never read the deleted part back.
-    const binding = await readCaptureBinding(transaction);
-    if (binding?.accountKey === key) {
-      // Readings iOS or the native journal still holds from before now are refused when they arrive.
-      const clearedAt = new Date();
-      await setMetadata(CAPTURE_BINDING_KEY, JSON.stringify({ ...binding, boundAt: clearedAt.toISOString() }), transaction);
-      await setMetadata(`${MOTION_CAPTURE_PREFIX}${key}`, JSON.stringify({
-        version: 1, bindingId: binding.id, floorMs: clearedAt.getTime(), cursor: EMPTY_MOTION_CAPTURE_CURSOR
-      } satisfies MotionCaptureState), transaction);
-    }
+    deletedCount = await clearRetainedEvidence(transaction, key);
   });
   return { deletedCount };
+}
+
+async function clearRetainedEvidence(transaction: SQLite.SQLiteDatabase, key: string) {
+  const result = await transaction.runAsync(
+    "delete from location_evidence_journal where account_key = ?",
+    key
+  );
+  await transaction.runAsync("delete from location_upload_outbox where account_key = ?", key);
+  await transaction.runAsync("delete from location_engine_state where account_key = ?", key);
+  // iOS keeps a week of Motion & Fitness history: never read the deleted part back.
+  const binding = await readCaptureBinding(transaction);
+  if (binding?.accountKey === key) {
+    // Readings iOS or the native journal still holds from before now are refused when they arrive.
+    const clearedAt = new Date();
+    await setMetadata(CAPTURE_BINDING_KEY, JSON.stringify({ ...binding, boundAt: clearedAt.toISOString() }), transaction);
+    await setMetadata(`${MOTION_CAPTURE_PREFIX}${key}`, JSON.stringify({
+      version: 1, bindingId: binding.id, floorMs: clearedAt.getTime(), cursor: EMPTY_MOTION_CAPTURE_CURSOR
+    } satisfies MotionCaptureState), transaction);
+  }
+  return result.changes;
 }
 
 /** With `owner`, only that account's location data is read (nothing when the store holds another). */

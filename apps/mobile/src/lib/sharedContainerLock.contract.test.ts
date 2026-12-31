@@ -98,7 +98,7 @@ describe("App Group file locks", () => {
     const install = appDelegate.indexOf("DayframeSharedFileLock.install(DayframeSharedFileLockBackgroundTask.begin)");
 
     expect(install).toBeGreaterThan(-1);
-    expect(install).toBeLessThan(appDelegate.indexOf("factory.startReactNative"));
+    expect(install).toBeLessThan(appDelegate.indexOf("reactNativeFactory?.startReactNative"));
     expect(appDelegate).toContain("guard granted != .invalid else");
     expect(appDelegate).toContain("beginBackgroundTask(withName: name) { assertion.expire() }");
   });

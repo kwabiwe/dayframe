@@ -126,7 +126,7 @@ export async function synchroniseDeviceNow(options: { date?: string } = {}) {
       activity: deliver,
       healthDelivery: deliver,
       async healthReprocess(context) {
-        const result = await reprocessExistingHealthReviewItems(undefined, {
+        const result = await reprocessExistingHealthReviewItems({
           force: true,
           signal: context.signal,
           deadlineAt: context.deadlineAt,

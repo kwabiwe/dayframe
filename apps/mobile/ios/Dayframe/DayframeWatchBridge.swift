@@ -361,6 +361,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     }
     // Signed out, still loading, or busy with another Watch command: the Watch keeps it and asks again.
     guard pending == nil, reactConfirmed, let emitter, ownerKey != nil, let revision = snapshot["revision"] as? String else {
+      if self.emitter == nil { NotificationCenter.default.post(name: .dayframeNeedsJavaScript, object: nil) }
       replyHandler(["notReady": true, "snapshot": context])
       return
     }
@@ -370,7 +371,15 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     }
     pending = (requestId, revision, replyHandler)
     emitter.sendEvent(withName: "dayframeWatchTimerCommand",
-                      body: ["requestId": requestId, "action": "stop", "entryId": entryId, "stoppedAt": stoppedAt])
+                      body: commandBody(["requestId": requestId, "action": "stop", "entryId": entryId, "stoppedAt": stoppedAt]))
+  }
+
+  /// Names the signed-in account this command was accepted for: another account may be current by the time
+  /// JavaScript handles it, and must not get the block.
+  private func commandBody(_ command: [String: Any]) -> [String: Any] {
+    var body = command
+    body["ownerKey"] = ownerKey
+    return body
   }
 
   /// WatchConnectivity only carries property-list values. A JS `null` arrives as NSNull, and one
@@ -502,6 +511,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
       }
       // A saved or pushed state with no signed-in app behind it yet: the Watch keeps a Stop and asks again.
       if self.pending == nil, !self.reactConfirmed || self.emitter == nil, self.ownerKey != nil {
+        if self.emitter == nil { NotificationCenter.default.post(name: .dayframeNeedsJavaScript, object: nil) }
         replyHandler(["accepted": false, "notReady": true, "snapshot": self.context])
         return
       }
@@ -519,7 +529,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
         return
       }
       self.pending = (requestId, revision, replyHandler)
-      emitter.sendEvent(withName: "dayframeWatchTimerCommand", body: message)
+      emitter.sendEvent(withName: "dayframeWatchTimerCommand", body: self.commandBody(message))
     }
   }
 }

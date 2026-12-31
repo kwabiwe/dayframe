@@ -40,7 +40,7 @@ describe("Health reprocess when Calendar › List comes to front (step 15; Codex
     health.reprocess.mockResolvedValue(result({ confirmedCount: 1 }));
     const now = 1_000_000;
     await expect(reprocessHealthOnCalendarFront({ ownerKey: "a", isCurrentOwner: () => true, isInFront: () => true, now })).resolves.toBe("changed");
-    expect(health.reprocess).toHaveBeenCalledWith(undefined, expect.objectContaining({ force: true, deadlineAt: now + CALENDAR_HEALTH_REPROCESS_DEADLINE_MS }));
+    expect(health.reprocess).toHaveBeenCalledWith(expect.objectContaining({ force: true, deadlineAt: now + CALENDAR_HEALTH_REPROCESS_DEADLINE_MS }));
     expect(health.captureEnabled).not.toHaveBeenCalled();
     expect(health.importSleep).not.toHaveBeenCalled();
     expect(health.importWorkouts).not.toHaveBeenCalled();
@@ -60,7 +60,7 @@ describe("Health reprocess when Calendar › List comes to front (step 15; Codex
 
   it("stops at the next batch once the account changes, and reports nothing for the old one", async () => {
     let current = true;
-    health.reprocess.mockImplementation(async (_preferences, options: { beforeRequest: () => Promise<boolean> }) => {
+    health.reprocess.mockImplementation(async (options: { beforeRequest: () => Promise<boolean> }) => {
       current = false;
       expect(await options.beforeRequest()).toBe(false);
       return result({ confirmedCount: 2 });
@@ -78,7 +78,7 @@ describe("Health reprocess when Calendar › List comes to front (step 15; Codex
     expect(health.reprocess).not.toHaveBeenCalled();
     let inFront = true;
     const controller = new AbortController();
-    health.reprocess.mockImplementationOnce(async (_preferences, options: { beforeRequest: () => Promise<boolean>; signal: AbortSignal }) => {
+    health.reprocess.mockImplementationOnce(async (options: { beforeRequest: () => Promise<boolean>; signal: AbortSignal }) => {
       expect(options.signal).toBe(controller.signal);
       inFront = false;
       controller.abort();

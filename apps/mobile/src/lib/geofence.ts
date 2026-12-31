@@ -185,8 +185,8 @@ const GEOFENCE_REGISTRATION_KEY = "dayframe.location.geofenceRegistration.v1";
 const GEOFENCE_SELECTION_AT_KEY = "dayframe.location.geofenceSelectionAt.v1";
 const OPEN_VISITS_KEY = "dayframe.location.openVisits.v1";
 const SAVED_PLACE_VISITS_KEY = "dayframe.location.savedPlaceVisits.v1";
-type SavedPlaceTripDeparture = { bindingId: string; fromPlaceId: string; startedAt: string };
-type SavedPlaceTrip = SavedPlaceTripDeparture & { toPlaceId: string; stoppedAt: string };
+type SavedPlaceTripDeparture = { bindingId: string; fromPlaceId: string; fromGeometry?: string; startedAt: string };
+type SavedPlaceTrip = SavedPlaceTripDeparture & { toPlaceId: string; toGeometry?: string; stoppedAt: string };
 type SavedPlaceVisitDraft = {
   bindingId: string;
   enteredAt: string;
@@ -198,6 +198,8 @@ type SavedPlaceVisitDraft = {
   arrivingTrip?: SavedPlaceTrip;
   /** Why this visit is asked, never logged by itself. */
   uncertain?: "competing_place" | "exit_not_observed" | "place_moved";
+  /** The phone was in another place as well for longer than a boundary wobble: no trip starts or ends here. */
+  tripUnclear?: true;
 };
 type SavedPlaceVisitJournal = {
   open: Record<string, SavedPlaceVisitDraft>;
@@ -1381,7 +1383,7 @@ async function recordSavedPlaceBoundary(
       bindingId: capture.binding!.id, enteredAt: now.toISOString(), radiusMeters: place.radiusMeters, confirmedInside,
       geometry: placeGeometry(place),
       ...(!visitsEnabled && { tripOnly: true }),
-      ...(canJoin && { arrivingTrip: { ...departure, toPlaceId: placeId, stoppedAt: now.toISOString() } })
+      ...(canJoin && { arrivingTrip: { ...departure, toPlaceId: placeId, toGeometry: placeGeometry(place), stoppedAt: now.toISOString() } })
     };
   } else {
     if (active?.bindingId !== capture.binding!.id) return;
@@ -1391,8 +1393,9 @@ async function recordSavedPlaceBoundary(
       if (!crossingObserved) visit.uncertain = "exit_not_observed";
       // Two places at once for longer than a boundary wobble: the phone can't tell which, so both are asked.
       for (const other of Object.values(journal.open)) {
-        const together = now.getTime() - Math.max(Date.parse(other.enteredAt), Date.parse(visit.enteredAt));
-        if (visit.tripOnly || other.tripOnly || together < CONFIRMED_SAVED_VISIT_MINIMUM_MS) continue;
+        if (!inBothPlaces(visit, other, now.getTime())) continue;
+        visit.tripUnclear = other.tripUnclear = true;
+        if (visit.tripOnly || other.tripOnly) continue;
         visit.uncertain ??= "competing_place";
         other.uncertain ??= "competing_place";
       }
@@ -1400,16 +1403,25 @@ async function recordSavedPlaceBoundary(
         journal.pending[visitLocalId({ placeId, enteredAt: visit.enteredAt })] = { ...visit, placeId, exitedAt: now.toISOString() };
       }
       if (context.logTripsAutomatically) {
-        if (arrivingTrip) rememberTripArrival(journal, arrivingTrip);
+        // An asked visit can't tell where or when a trip began or ended.
+        const clear = !visit.uncertain && !visit.tripUnclear;
+        if (arrivingTrip && clear) rememberTripArrival(journal, arrivingTrip);
         // A trip needs the minute the phone left, which nobody saw here.
-        if (crossingObserved && !Object.keys(journal.open).length) {
-          journal.departure = { bindingId: active.bindingId, fromPlaceId: placeId, startedAt: now.toISOString() };
+        if (clear && crossingObserved && !Object.keys(journal.open).length) {
+          journal.departure = {
+            bindingId: active.bindingId, fromPlaceId: placeId, fromGeometry: placeGeometry(place), startedAt: now.toISOString()
+          };
         }
       }
     }
   }
   await writeLocationCache(SAVED_PLACE_VISITS_KEY, JSON.stringify(journal), capture);
   if (transition === "exit") await drainSavedPlaceVisits(capture, journal);
+}
+
+/** Inside both for longer than a boundary wobble. */
+function inBothPlaces(visit: SavedPlaceVisitDraft, other: SavedPlaceVisitDraft, until: number) {
+  return until - Math.max(Date.parse(other.enteredAt), Date.parse(visit.enteredAt)) >= CONFIRMED_SAVED_VISIT_MINIMUM_MS;
 }
 
 type PlaceCircle = Pick<GeofencePlaceInput, "latitude" | "longitude" | "radiusMeters">;
@@ -1435,20 +1447,26 @@ async function readRegisteredPlaceIds(capture: LocationCaptureSnapshot) {
 
 /**
  * A place archived, no longer registered or from an earlier sign-in never gets its exit: its draft must not
- * hold up later trips. A place moved or resized during a visit keeps the visit, which is then asked.
+ * hold up later trips. A place moved or resized during a visit (or one whose circle was never noted) keeps the
+ * visit, which is then asked. A departure already seen outlives its place's monitoring slot, which a nearer place
+ * may take while the person travels.
  */
 function reconcileDrafts(journal: SavedPlaceVisitJournal, capture: LocationCaptureSnapshot,
   registered: ReadonlySet<string | undefined> | null) {
   const savedPlace = (placeId: string) => capture.context!.savedPlaces.find(saved => saved.id === placeId);
-  const watched = (placeId: string) => {
+  const eligible = (placeId: string) => {
     const place = savedPlace(placeId);
-    return Boolean(place && monitorSavedPlace(place, capture.context!) && (!registered || registered.has(placeId)));
+    return Boolean(place && monitorSavedPlace(place, capture.context!));
   };
+  const watched = (placeId: string) => eligible(placeId) && (!registered || registered.has(placeId));
   for (const [placeId, visit] of Object.entries(journal.open)) {
     if (visit.bindingId !== capture.binding!.id || !watched(placeId)) delete journal.open[placeId];
-    else if (visit.geometry && visit.geometry !== placeGeometry(savedPlace(placeId)!)) visit.uncertain = "place_moved";
+    else if (visit.geometry !== placeGeometry(savedPlace(placeId)!)) visit.uncertain = "place_moved";
   }
-  if (journal.departure && !watched(journal.departure.fromPlaceId)) delete journal.departure;
+  const departure = journal.departure;
+  if (departure && (departure.bindingId !== capture.binding!.id || !eligible(departure.fromPlaceId) ||
+      departure.fromGeometry !== placeGeometry(savedPlace(departure.fromPlaceId)!) ||
+      Date.now() - Date.parse(departure.startedAt) > MAX_SAVED_PLACE_TRIP_MS)) delete journal.departure;
 }
 
 /** A new registration settles the drafts at once: a place dropped now and watched again later starts a new visit. */
@@ -1482,6 +1500,8 @@ export async function clearSavedPlaceTripCapture(capture: LocationCaptureSnapsho
 /** Keep exact boundaries and IDs until the owner's durable queue has taken them. */
 async function drainSavedPlaceVisits(capture: LocationCaptureSnapshot, drafts?: SavedPlaceVisitJournal) {
   const journal = drafts ?? await readSavedPlaceVisitJournal(capture);
+  // A place edited since the last crossing is noticed before any trip to or from it is sent.
+  if (!drafts && isLocationCaptureSnapshotCurrent(capture)) reconcileDrafts(journal, capture, null);
   if (capture.context?.logTripsAutomatically) await drainSavedPlaceTrips(capture, journal);
   for (const [localId, visit] of Object.entries(journal.pending)) {
     if (!isLocationCaptureSnapshotCurrent(capture)) break;
@@ -1524,10 +1544,20 @@ function rememberTripArrival(journal: SavedPlaceVisitJournal, trip: SavedPlaceTr
   (journal.pendingTrips ??= {})[localId] = trip;
 }
 
+/** Both ends are still where they were when the phone crossed them. */
+function tripPlacesUnchanged(trip: SavedPlaceTrip, capture: LocationCaptureSnapshot) {
+  return ([[trip.fromPlaceId, trip.fromGeometry], [trip.toPlaceId, trip.toGeometry]] as const).every(([placeId, geometry]) => {
+    const place = capture.context!.savedPlaces.find((saved) => saved.id === placeId);
+    return place !== undefined && geometry === placeGeometry(place);
+  });
+}
+
 async function drainSavedPlaceTrips(capture: LocationCaptureSnapshot, journal: SavedPlaceVisitJournal) {
   const now = Date.now();
   for (const visit of Object.values(journal.open)) {
     if (!visit.arrivingTrip || visit.bindingId !== capture.binding?.id || !savedPlaceVisitDwellMet(visit, now)) continue;
+    if (visit.uncertain || visit.tripUnclear ||
+      Object.values(journal.open).some((other) => other !== visit && inBothPlaces(visit, other, now))) continue;
     rememberTripArrival(journal, visit.arrivingTrip);
     delete visit.arrivingTrip;
   }
@@ -1539,7 +1569,7 @@ async function drainSavedPlaceTrips(capture: LocationCaptureSnapshot, journal: S
     try {
       const startedAt = Date.parse(trip.startedAt);
       const stoppedAt = Date.parse(trip.stoppedAt);
-      const mode = trip.bindingId === capture.binding?.id && stoppedAt - startedAt >= 60_000 &&
+      const mode = trip.bindingId === capture.binding?.id && tripPlacesUnchanged(trip, capture) && stoppedAt - startedAt >= 60_000 &&
         stoppedAt - startedAt <= MAX_SAVED_PLACE_TRIP_MS && now - stoppedAt <= 7 * 86_400_000
         ? await readSavedPlaceTripMode(startedAt, stoppedAt) : null;
       if (!isLocationCaptureSnapshotCurrent(capture)) break;

@@ -15,7 +15,7 @@ describe("native freeze and crash diagnostics", () => {
     const start = appDelegate.indexOf("DayframeDiagnosticsService.shared.start()");
 
     expect(start).toBeGreaterThan(-1);
-    expect(start).toBeLessThan(appDelegate.indexOf("factory.startReactNative"));
+    expect(start).toBeLessThan(appDelegate.indexOf("reactNativeFactory?.startReactNative"));
   });
 
   it("subscribes to MetricKit, keeps past payloads, and stores privately outside the App Group", () => {

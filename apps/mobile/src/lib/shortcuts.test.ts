@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   enqueueEvent: vi.fn(),
+  quarantine: vi.fn(async (_actions: readonly unknown[]) => undefined),
   pendingShortcutEvents: vi.fn(),
   removeShortcutEvents: vi.fn(),
   setShortcutCatalog: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("react-native", () => ({
 }));
 
 vi.mock("./api", () => ({
+  quarantineUnownedShortcutActions: mocks.quarantine,
   // The drain batches the backlog; each event still reaches the per-event mock in order.
   enqueueEvents: async (events: unknown[]) => {
     for (let index = 0; index < events.length; index++) {
@@ -260,7 +262,16 @@ describe("native Shortcut bridge", () => {
     await expect(getNativeShortcutPendingCount(OWNER)).resolves.toBe(0);
     await expect(drainNativeShortcutQueue(OWNER)).resolves.toEqual({ transferredCount: 0, transferredLocalIds: [] });
     expect(mocks.enqueueEvent).not.toHaveBeenCalled();
+    expect(mocks.quarantine).toHaveBeenLastCalledWith([expect.objectContaining({ localId: "legacy-unscoped", type: "shortcut_action" })]);
     expect(mocks.removeShortcutEvents).toHaveBeenCalledWith(["legacy-unscoped"]);
+    expect(mocks.quarantine.mock.invocationCallOrder.at(-1)!).toBeLessThan(mocks.removeShortcutEvents.mock.invocationCallOrder.at(-1)!);
+  });
+
+  it("leaves an action without an account in the native queue when it can't be kept aside", async () => {
+    mocks.pendingShortcutEvents.mockResolvedValue([{ localId: "legacy-unscoped", type: "timer_stop" }]);
+    mocks.quarantine.mockRejectedValueOnce(new Error("storage full"));
+    await expect(drainNativeShortcutQueue(OWNER)).resolves.toEqual({ transferredCount: 0, transferredLocalIds: [] });
+    expect(mocks.removeShortcutEvents).not.toHaveBeenCalled();
   });
 
   it("does not adopt partially scoped or other-account native events", async () => {

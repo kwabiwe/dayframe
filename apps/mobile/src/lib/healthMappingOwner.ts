@@ -1,7 +1,6 @@
 import { requireBackendIdentity } from "./backendIdentity";
 import {
   getHealthAutoLogMappings,
-  getHealthImportPreferences,
   reprocessExistingHealthReviewItems,
   setHealthAutoLogMapping
 } from "./health";
@@ -21,7 +20,7 @@ export const healthMappingWriter = createHealthMappingWriter({
   capture: readActiveMobileAccount,
   stillCurrent: async (owner) => mobileAccountOwnersEqual(await readActiveMobileAccount(), owner),
   onAccountChange: subscribeActiveMobileAccount,
-  settle: async (saved, isCurrent, origin) => {
+  settle: async (_saved, isCurrent, origin) => {
     // Reprocessing talks to the server, so it is pinned to the signed-in session itself, not only
     // the active-account record (which can lag a sign-out): the session is captured now, must
     // belong to the account that made the change, and is checked again before every request.
@@ -31,11 +30,9 @@ export const healthMappingWriter = createHealthMappingWriter({
     const controller = new AbortController();
     const stop = subscribeActiveMobileAccount(() => controller.abort());
     try {
-      const preferences = await getHealthImportPreferences();
       if (controller.signal.aborted || !(await sessionCurrent())) return;
-      await reprocessExistingHealthReviewItems(preferences, {
+      await reprocessExistingHealthReviewItems({
         force: true,
-        mappings: saved,
         signal: controller.signal,
         beforeRequest: sessionCurrent,
       });

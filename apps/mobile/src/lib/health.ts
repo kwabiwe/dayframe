@@ -91,6 +91,7 @@ const HEALTH_REPROCESS_THROTTLE_MS = 5 * 60 * 1000;
 const HEALTH_REPROCESS_BACKOFF_MS = 10 * 60 * 1000;
 const HEALTH_REPROCESS_BATCH_SIZE = 25;
 const HEALTH_REPROCESS_MAX_BATCHES = 10;
+const HEALTH_REPROCESS_MAX_RESTARTS = 3;
 const HEALTH_REPROCESS_MAX_DURATION_MS = 25_000;
 const HEALTH_DEBUG_LOOKBACK_DAYS = 14;
 const HEALTH_DEBUG_SAMPLE_LIMIT = 100;
@@ -723,6 +724,9 @@ export async function getHealthImportPreferences(): Promise<HealthImportPreferen
 let importPreferencesTail: Promise<unknown> = Promise.resolve();
 
 /** One switch at a time: every type lives in one stored object, which each change reads and writes whole. */
+/** Moves on with every saved Health choice, so a pass that began with older ones stops. */
+let healthChoicesRevision = 0;
+
 export function setHealthImportPreference(
   type: HealthImportPreferenceKey,
   enabled: boolean,
@@ -734,6 +738,7 @@ export function setHealthImportPreference(
       HEALTHKIT_IMPORT_PREFERENCES_KEY,
       JSON.stringify(next),
     );
+    healthChoicesRevision += 1;
     return next;
   };
   const saved = importPreferencesTail.then(save, save);
@@ -760,15 +765,9 @@ export async function getHealthAutoLogMappings(owner?: HealthCaptureOwner): Prom
 
 async function readHealthAutoLogMappings(account: HealthCaptureOwner): Promise<HealthAutoLogMappings> {
   const key = AUTO_LOG_MAPPINGS_PREFIX + healthOwnerKey(account);
-  let raw = await AsyncStorage.getItem(key);
-  const legacy = await AsyncStorage.getItem(LEGACY_AUTO_LOG_MAPPINGS_KEY);
-  if (legacy !== null && mobileAccountOwnersEqual(account, await readActiveMobileAccount())) {
-    if (raw === null) {
-      await AsyncStorage.setItem(key, legacy);
-      raw = legacy;
-    }
-    await AsyncStorage.removeItem(LEGACY_AUTO_LOG_MAPPINGS_KEY);
-  }
+  // Mappings from before they belonged to an account may be another person's words, so nobody inherits them.
+  await AsyncStorage.removeItem(LEGACY_AUTO_LOG_MAPPINGS_KEY);
+  const raw = await AsyncStorage.getItem(key);
   if (!raw) return {};
   try {
     return normalizeHealthAutoLogMappings(JSON.parse(raw));
@@ -794,6 +793,7 @@ export async function setHealthAutoLogMapping(
       delete next[type];
     }
     await AsyncStorage.setItem(AUTO_LOG_MAPPINGS_PREFIX + healthOwnerKey(account), JSON.stringify(next));
+    healthChoicesRevision += 1;
     return next;
   });
 }
@@ -812,11 +812,13 @@ export async function setHealthWorkoutImportPreference(
   return getHealthWorkoutImportPreferences();
 }
 
+/**
+ * Always works from the choices saved on this iPhone. Choices saved while a pass runs stop its remaining batches,
+ * and the same pass starts again with the new ones, so a switch turned off is never followed by more blocks.
+ */
 export async function reprocessExistingHealthReviewItems(
-  preferences?: HealthImportPreferences,
   options: {
     force?: boolean;
-    mappings?: HealthAutoLogMappings;
     signal?: AbortSignal;
     deadlineAt?: number;
     /** Checked before each batch request; false stops the run there (a session that changed). */
@@ -861,7 +863,9 @@ export async function reprocessExistingHealthReviewItems(
   if (guard) join(guard);
   state.join = join;
   // Every caller's abort and synchronous predicate, read at the transport immediately before a request is sent.
+  let choicesRevision = healthChoicesRevision;
   const everyCallerWants = () => !passAbort.signal.aborted && currentSessionGeneration() === generation
+    && healthChoicesRevision === choicesRevision
     && guards.every((each) => !each.signal?.aborted && (each.isWanted?.() ?? true));
   // The live set (Codex r4 on #615): a caller joining while another guard is awaited is checked too, and every abort
   // signal is read again after the last await, immediately before the batch is sent.
@@ -882,13 +886,19 @@ export async function reprocessExistingHealthReviewItems(
       const session = await readAuthenticatedSessionSnapshot();
       if (session.status !== "authenticated" || session.snapshot.generation !== generation)
         return skippedHealthReprocessResult("Signed out or switched account.");
-      const result = await reprocessHealthReviewItemBatches(
-        preferences ?? (await getHealthImportPreferences()),
-        options.mappings ?? (await getHealthAutoLogMappings()),
-        options.force === true,
-        { ...options, signal: passAbort.signal, beforeRequest: everyGuardWants, isAborted: () => !everyCallerWants(),
-          beforeSend: everyCallerWants, guardsPending: () => checkedGuards < guards.length, session: session.snapshot },
-      );
+      let result: HealthReviewReprocessResult;
+      let attempts = 0;
+      do {
+        attempts += 1;
+        choicesRevision = healthChoicesRevision;
+        result = await reprocessHealthReviewItemBatches(
+          await getHealthImportPreferences(),
+          await getHealthAutoLogMappings(),
+          options.force === true,
+          { ...options, signal: passAbort.signal, beforeRequest: everyGuardWants, isAborted: () => !everyCallerWants(),
+            beforeSend: everyCallerWants, guardsPending: () => checkedGuards < guards.length, session: session.snapshot },
+        );
+      } while (healthChoicesRevision !== choicesRevision && attempts < HEALTH_REPROCESS_MAX_RESTARTS);
       state.lastAt = result.hasMore ? 0 : Date.now();
       state.backoffUntil = 0;
       return result;

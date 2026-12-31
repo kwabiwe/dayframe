@@ -198,7 +198,12 @@ final class DayframeHealthBackgroundService {
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.wakeCapSeconds, execute: cap)
     let added = ledger.add(wake)
     for dropped in added.overflow { settle(dropped, success: false) }
-    if added.deliverNow { onWake?(wake) }
+    if added.deliverNow {
+      onWake?(wake)
+    } else {
+      // iOS may have launched the app only for this, with no screen to start JavaScript: the app delegate does.
+      NotificationCenter.default.post(name: Notification.Name("DayframeNeedsJavaScript"), object: nil)
+    }
     return wake.id
   }
 

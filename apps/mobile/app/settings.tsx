@@ -2069,7 +2069,7 @@ export default function SettingsScreen() {
       if (!stillWanted()) return;
       setHealthImportPreferencesAndCache((shown) => (shown ? { ...shown, [type]: saved[type] } : saved));
       recordSettingsLastKnown({ healthImportPreferences: saved }, startedFor);
-      await reprocessExistingHealthReviewItems(saved, { force: true, mappings: healthAutoLogMappings });
+      await reprocessExistingHealthReviewItems({ force: true });
       await load({ silent: true });
     } catch (error) {
       if (!stillWanted()) return;

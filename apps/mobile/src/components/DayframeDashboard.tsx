@@ -3,7 +3,7 @@ import { calendarArchiveWeek } from "@/lib/calendarOverview";
 import { clearLocaleDateFormats, currentTimeZoneId, formatLocaleDate } from "@/lib/localeDateFormat";
 import { useAppForeground } from "@/lib/appForeground";
 import { KeepTodayAwake, useKeepTodayAwake } from "@/lib/deviceDisplay";
-import { buildWatchDisplay, useLiveActivityStartPush, useWatchTimer, watchStopTime } from "@/lib/watchTimer";
+import { buildWatchDisplay, useLiveActivityStartPush, useWatchTimer, watchStartTime, watchStopTime } from "@/lib/watchTimer";
 import { CalendarOverview, CalendarToolbar, type WideCalendarMode } from "@/components/calendar/CalendarOverview";
 import { dashboardPresentationLayout } from "@/lib/dashboardPresentationLayout";
 import { useDashboardClockTicks, useLiveTimeInFront } from "@/lib/dashboardClock";
@@ -1461,7 +1461,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     if (!captured) return;
     try {
       await syncQueuedEvents();
-      await reprocessExistingHealthReviewItems(undefined, { force: reason === "observer" });
+      await reprocessExistingHealthReviewItems({ force: reason === "observer" });
       await load({ silent: true, onlyIfChanged: true });
     } catch (error) {
       if (error instanceof AuthRequiredError) transitionToSignedOut();
@@ -1723,8 +1723,11 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   // A `dayframe://action/stop` link stops the block shown as running, once timer state is loaded,
   // through the same targeted Stop as the button (a request that waits too long, or that arrived for
   // another account lifetime, is dropped).
-  const stopActiveTimerRef = useRef<() => Promise<boolean>>(async () => false);
-  useShortcutStopHandoff(authState === "authenticated" && data !== null, () => stopActiveTimerRef.current());
+  const stopActiveTimerRef = useRef<(expectedEntryId: string) => Promise<boolean>>(async () => false);
+  useShortcutStopHandoff(authState === "authenticated" && data !== null, async () => {
+    const shown = latestData.current?.activeEntry?.id;
+    return shown ? stopActiveTimerRef.current(shown) : false;
+  });
 
   useEffect(() => {
     const subscription = Linking.addEventListener("url", async ({ url }) => {
@@ -2108,17 +2111,18 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     data?.activeEntry?.startedAt ?? null,
     readCurrentWatchTimer,
     async (command) => {
-      const owner = todayNoticeOwner();
-      if (!todayNoticeOwnerStill(owner)) return null;
+      // The account the iPhone accepted the press for, not whoever is signed in by the time it is handled.
+      const stillFor = () => readCurrentWatchTimer()?.ownerKey === command.ownerKey;
+      if (!command.ownerKey || !stillFor()) return null;
       const accepted = command.action === "stop"
         ? await stopActiveTimer(command.entryId, command.stoppedAt)
         : await startTaskWith(
-          { startedAt: null },
-          { fromWatch: true, canStart: () => todayNoticeOwnerStill(owner) && !runningForStartNow() }
+          { startedAt: watchStartTime(command.startedAt, Date.now()) },
+          { fromWatch: true, canStart: () => stillFor() && !runningForStartNow() }
         );
       // The durable mutation updates latestData before React commits. Reply with that timer state
       // so the Watch can refresh its face while the iPhone is still handling this command.
-      return accepted && todayNoticeOwnerStill(owner) ? readCurrentWatchTimer() : null;
+      return accepted && stillFor() ? readCurrentWatchTimer() : null;
     },
     watchDisplay,
     bootstrapCompletions,

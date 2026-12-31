@@ -42,6 +42,7 @@ const appState = vi.hoisted(() => ({ currentState: "active" }));
 const healthAcknowledgement = vi.hoisted(() => vi.fn());
 const healthBackend = vi.hoisted(() => ({id:"staging-fixture"}));
 vi.mock("./backendIdentity",()=>({get DAYFRAME_BACKEND_ID(){return healthBackend.id;}}));
+vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: vi.fn() }));
 vi.mock("expo-sqlite/kv-store", () => ({ SQLiteStorage: class {
   async getItemAsync(key: string) { return asyncStore.get(key) ?? null; }
   async setItemAsync(key: string, value: string) { asyncStore.set(key, value); }
@@ -133,6 +134,8 @@ const {
   normaliseLocationReviewRequestError,
   readQueue,
   deleteRecentLocationEvidence,
+  loginSocial,
+  requestPasswordReset,
   readTimerEntryIdCorrelations,
   recordTimerEntryIdCorrelation,
   HealthReprocessCancelledError,
@@ -494,6 +497,18 @@ describe("mobile API client", () => {
 
     await rejection;
     await expect(getSessionToken()).resolves.toBeNull();
+  });
+
+  it.each([
+    ["Social sign-in", () => loginSocial("google")],
+    ["Password reset", () => requestPasswordReset("user@example.com")]
+  ])("%s gives up when the answer's body never arrives", async (_name, send) => {
+    vi.useFakeTimers();
+    const stalled = { ok: true, status: 200, headers: new Headers(), text: () => new Promise<string>(() => undefined) };
+    vi.stubGlobal("fetch", vi.fn(async () => stalled as unknown as Response));
+    const rejection = expect(send()).rejects.toBeInstanceOf(MobileRequestTimeoutError);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await rejection;
   });
 
   it("does not store a token for email-confirmation signup responses", async () => {
@@ -1038,6 +1053,17 @@ describe("mobile API client", () => {
     await deleteRecentLocationEvidence();
     expect((JSON.parse(asyncStore.get("dayframe.offlineQueue.v1")!) as { localId: string }[]).map((item) => item.localId))
       .toEqual(["trip", "start", "other"]);
+  });
+
+  it("deletes a kept-aside queue that names a position with the location history, and keeps one that doesn't", async () => {
+    storeBoundSession("session-token");
+    const key = "dayframe.offlineQueue.quarantine.v1";
+    const copy = { container: "activity_queue", quarantinedAt: new Date().toISOString(), reason: "test", byteLength: 1, ownerKey: null, launch: "x" };
+    asyncStore.set(key, JSON.stringify([{ ...copy, raw: '[{"latitude": 51.5' }, { ...copy, raw: '[{"type": "timer_start"' }]));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true, deletedEvidenceCount: 0 }), { status: 200 })));
+    await deleteRecentLocationEvidence();
+    const kept = JSON.parse(asyncStore.get(key)!) as { raw?: string; removal?: string }[];
+    expect(kept.map((record) => [record.raw, record.removal])).toEqual([[undefined, "location_cleared"], ['[{"type": "timer_start"', undefined]]);
   });
 
   it("never gives queued work without an account to whoever is signed in, and keeps it aside", async () => {

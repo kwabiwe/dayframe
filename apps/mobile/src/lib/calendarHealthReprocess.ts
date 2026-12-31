@@ -41,7 +41,7 @@ export async function reprocessHealthOnCalendarFront(input: {
     return "interrupted" as const;
   };
   try {
-    const result = await reprocess(undefined, {
+    const result = await reprocess({
       force: true,
       signal: input.signal,
       deadlineAt: now + CALENDAR_HEALTH_REPROCESS_DEADLINE_MS,
