@@ -3,6 +3,7 @@ import { fetchLocationReviewEvidence } from "./api";
 import {
   LOCATION_REVIEW_EVIDENCE_MAX_ITEMS,
   cacheLocationReviewEvidence,
+  deleteLocationReviewEvidenceFor,
   getActiveReviewAccountIdentity,
   getLocationReviewEvidenceCacheDiagnostics,
   loadCachedLocationReviewEvidence,
@@ -53,6 +54,14 @@ let prefetchDiagnostics: PrefetchDiagnostics = { ...EMPTY_PREFETCH_DIAGNOSTICS }
 // one, and a run for an earlier account never adds to them (Codex r6 on #355).
 let prefetchDiagnosticsOwnerKey: string | null = null;
 const prefetchOwnerKey = (owner: { workspaceId: string; userId: string }) => `${owner.workspaceId}:${owner.userId}`;
+
+/** Clear history: every kept copy of this account's readings goes, and a read under way never puts one back. */
+export async function clearLocationReviewEvidence(owner: { workspaceId: string; userId: string }) {
+  for (const [key, request] of [...inFlightEvidenceRequests]) {
+    if (key.startsWith(`${owner.workspaceId}:${owner.userId}:`)) request.invalidate();
+  }
+  await deleteLocationReviewEvidenceFor(owner);
+}
 
 export async function readLocationReviewEvidence(
   input: EvidenceOwner

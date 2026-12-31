@@ -17,6 +17,7 @@ vi.mock("expo-location", () => ({
   getBackgroundPermissionsAsync: async () => ({ status: "granted" })
 }));
 vi.mock("./captureConsent",()=>({readLocationCaptureConsent:async()=>true}));
+vi.mock("../sessionEndedMarker",()=>({hasSessionEnded:async()=>false}));
 vi.mock("../config",()=>({DAYFRAME_API_BASE:"https://fixture.invalid"}));
 vi.mock("../secure-session",()=>({currentSessionGeneration:()=>0,peekAuthenticatedSessionOwner:()=>mocks.owner,SecureSessionUnavailableError:class extends Error{},invalidateMobileSessionIfCurrent:vi.fn(),isAuthenticatedSessionSnapshotCurrent:mocks.current,readOwnedAuthenticatedSessionSnapshot:async()=>({status:"authenticated",snapshot:{token:"synthetic"}})}));
 vi.mock("../mobileAccount",()=>({currentMobileAccountEpoch:()=>0,readActiveMobileAccount:async()=>mocks.owner,getActiveMobileAccountSnapshot:()=>mocks.owner,mobileAccountKey:(owner:{userId:string;workspaceId:string})=>`${owner.workspaceId}:${owner.userId}`,mobileAccountOwnersEqual:(a:any,b:any)=>a?.userId===b?.userId&&a?.workspaceId===b?.workspaceId}));

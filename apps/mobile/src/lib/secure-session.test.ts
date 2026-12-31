@@ -14,6 +14,9 @@ const nativeModule = vi.hoisted(() => ({
 }));
 let nativeRuntimeToken: string | null = null;
 
+const ended = vi.hoisted(() => ({ mark: vi.fn(async () => undefined), clear: vi.fn(async () => undefined) }));
+vi.mock("./sessionEndedMarker", () => ({ markSessionEnded: ended.mark, clearSessionEnded: ended.clear }));
+
 vi.mock("expo-secure-store", () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
   getItemAsync: secureStore.getItemAsync,
@@ -245,6 +248,11 @@ describe("secure mobile session", () => {
     await clearSessionToken();
 
     expect(values.size).toBe(0);
+    // Noted before the token went, for a background launch that follows a cut-short sign-out.
+    expect(ended.mark.mock.invocationCallOrder[0]).toBeLessThan(secureStore.deleteItemAsync.mock.invocationCallOrder[0]);
+    expect(ended.clear).not.toHaveBeenCalled();
+    await setSessionToken("newer");
+    expect(ended.clear).toHaveBeenCalledOnce();
     expect(nativeModule.clearRuntimeContext).toHaveBeenCalledOnce();
   });
 

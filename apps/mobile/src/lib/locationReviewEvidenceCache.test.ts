@@ -20,11 +20,13 @@ const getLocationReviewEvidenceCacheDiagnostics = vi.hoisted(() => vi.fn(() => P
   newestFetchedAt: null
 })));
 const loadCachedLocationReviewEvidence = vi.hoisted(() => vi.fn());
+const deleteLocationReviewEvidenceFor = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock("./api", () => ({ fetchLocationReviewEvidence }));
 vi.mock("./reviewSyncStore", () => ({
   LOCATION_REVIEW_EVIDENCE_MAX_ITEMS: 25,
   cacheLocationReviewEvidence,
+  deleteLocationReviewEvidenceFor,
   getActiveReviewAccountIdentity,
   getLocationReviewEvidenceCacheDiagnostics,
   loadCachedLocationReviewEvidence,
@@ -32,6 +34,7 @@ vi.mock("./reviewSyncStore", () => ({
 }));
 
 const {
+  clearLocationReviewEvidence,
   createLocationReviewEvidencePrefetcher,
   getLocationReviewEvidencePrefetchDiagnostics,
   readLocationReviewEvidence,
@@ -65,6 +68,21 @@ describe("Location Review evidence cache orchestration", () => {
     const before=getLocationReviewEvidencePrefetchDiagnostics();
     createLocationReviewEvidencePrefetcher().stop();
     expect(getLocationReviewEvidencePrefetchDiagnostics().stopped).toBe(before.stopped);
+  });
+
+  it("Clear history deletes the kept copies and stops a read under way from putting one back", async () => {
+    let answer: (evidence: LocationReviewEvidenceDto) => void = () => undefined;
+    fetchLocationReviewEvidence.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const evidence = evidenceFixture();
+    const reading = revalidateLocationReviewEvidence({ ...owner, reviewItemId: evidence.reviewItemId });
+    const settled = expect(reading).rejects.toThrow();
+    await clearLocationReviewEvidence(owner);
+    answer(evidence);
+    await settled;
+    expect(deleteLocationReviewEvidenceFor).toHaveBeenCalledExactlyOnceWith(owner);
+    expect(cacheLocationReviewEvidence).not.toHaveBeenCalled();
+    deleteLocationReviewEvidenceFor.mockRejectedValueOnce(new Error("Synthetic SQLite failure"));
+    await expect(clearLocationReviewEvidence(owner)).rejects.toThrow("Synthetic SQLite failure");
   });
 
   it("returns a fresh cache hit without starting a network request", async () => {

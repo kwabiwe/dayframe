@@ -36,10 +36,13 @@ import {
   type LocationCaptureBinding,
   type LocationCaptureSnapshot,
   type LocationSyncOptions,
-  deleteRetainedLocationEvidence
+  deleteRetainedLocationEvidence,
+  historyMarkerState
 } from "./store";
 import { captureMotionActivitySafelyUnsafe } from "./motionActivity";
 import { armLocationAdmissionGuard } from "./admissionGuard";
+import { clearSessionEnded } from "../sessionEndedMarker";
+import { isAuthenticatedSessionSnapshotCurrent, readOwnedAuthenticatedSessionSnapshot } from "../secure-session";
 import { setAutomaticLocationTransferPaused } from "./automaticTransferPause";
 import { createSerialMutationQueue } from "./mutationQueue";
 import { MAX_LOCATION_NATIVE_DRAIN_PASSES } from "./uploadPolicy";
@@ -271,6 +274,9 @@ export async function configureLocationIntelligence(bootstrap: MobileBootstrap) 
   const owner = { userId: bootstrap.user.id, workspaceId: bootstrap.workspace.id };
   const revision = locationCaptureRevision();
   await readActiveMobileAccount();
+  // Signed in for this account again: capture may resume (a sign-out whose token deletion failed, for one).
+  const session = await readOwnedAuthenticatedSessionSnapshot(owner);
+  if (session.status === "authenticated" && isAuthenticatedSessionSnapshotCurrent(session.snapshot)) await clearSessionEnded();
   await withLocationCaptureLifecycle(async () => {
     const rolloutMode = bootstrap.locationRolloutMode ?? "v2_shadow";
     let admitted: LocationCaptureSnapshot | null = null;
@@ -368,14 +374,20 @@ export async function stopNativeLocationIntelligence() {
   const native = await import("../../../modules/dayframe-location-visits");
   return native.stopMonitoring();
 }
-/** Clear history: the readings waiting in the native journal go with the ones already stored. */
-/** `historyMarker`: what the server gave for this clearing, sent with every reading captured from now on. */
+/**
+ * Clear history: the readings waiting in the native journal go with the ones already stored.
+ * `historyMarker`: what the server gave for this clearing, sent with every reading captured from now on.
+ * An answer that arrives after a newer clearing (or after its own marker came with an upload) deletes nothing:
+ * what is here was captured since.
+ */
 export function deleteLocationHistoryFor(owner: MobileAccountOwner, historyMarker?: string) {
   return withLocationCaptureLifecycle(async () => {
+    const state = historyMarker ? await historyMarkerState(owner, historyMarker) : "new";
+    if (state !== "new") return { deletedCount: 0, superseded: state === "superseded" };
     const active = await readActiveMobileAccount();
     // Another account's readings now: signing out already cleared the native journal.
     if (mobileAccountOwnersEqual(active, owner)) await clearNativeLocationSignals();
-    return deleteRetainedLocationEvidence(owner, historyMarker);
+    return { ...await deleteRetainedLocationEvidence(owner, historyMarker), superseded: false };
   });
 }
 

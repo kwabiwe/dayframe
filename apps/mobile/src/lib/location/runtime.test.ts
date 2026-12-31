@@ -29,6 +29,11 @@ vi.mock("expo-secure-store", () => ({
   getItemAsync: async (key: string) => state.secure.get(key) ?? null,
   setItemAsync: async (key: string, value: string) => { state.secure.set(key, value); }
 }));
+vi.mock("../sessionEndedMarker", () => ({ clearSessionEnded: async () => undefined }));
+vi.mock("../secure-session", () => ({
+  isAuthenticatedSessionSnapshotCurrent: () => true,
+  readOwnedAuthenticatedSessionSnapshot: async () => ({ status: "authenticated", snapshot: {} })
+}));
 vi.mock("../mobileAccount", () => ({
   readActiveMobileAccount: async () => state.owner,
   getActiveMobileAccountSnapshot: () => state.owner,

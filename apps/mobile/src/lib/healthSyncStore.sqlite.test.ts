@@ -830,6 +830,34 @@ describe("Health revision identity comes from source facts only (stability audit
     expect(deliveries()).toEqual([original]);
     expect(db.prepare("select revision from health_episodes").get()!.revision).toBe(original.revision);
   });
+  it("a choice saved while a page is being committed waits for it, then withdraws what the old choice derived", async () => {
+    const order: string[] = [];
+    let walking = true;
+    const committing = page([sample("early")], { isCurrent: () => { order.push("commit"); return walking; } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const saving = store.saveHealthChoice(async () => { order.push("save"); walking = false; });
+    await committing;
+    await saving;
+    expect(order.at(-1)).toBe("save");
+    const enqueue = vi.fn(async (events: unknown[]) => ({ acceptedCount: events.length }));
+    // Off: the payload made while it was on is never handed over.
+    await page([], { derive: () => [] });
+    expect(await store.handoffHealthEvents(owner, enqueue as never, () => true)).toEqual({ queuedCount: 0 });
+    expect(enqueue).not.toHaveBeenCalled();
+    // On again: the samples are still here, so the block is made again, once, from the choices saved now.
+    await page([], { derive: deriveWith({ description: "Rest" }) });
+    await page([], { derive: deriveWith({ description: "Rest" }) });
+    expect(deliveries()).toHaveLength(1);
+    expect(JSON.parse(String(deliveries()[0].payload_json)).description).toBe("Rest");
+  });
+  it("a choice change never withdraws an event the activity queue already has", async () => {
+    await page([sample("early")]);
+    await store.handoffHealthEvents(owner, async (events) => ({ acceptedCount: events.length }), () => true);
+    const sent = deliveries();
+    await store.saveHealthChoice(async () => undefined);
+    await page([], { derive: deriveWith({ description: "Rest" }) });
+    expect(deliveries()).toEqual(sent);
+  });
   it("re-sends a genuine source change with the current mapping", async () => {
     const early = sample("early");
     await page([early]);

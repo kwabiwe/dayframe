@@ -2102,6 +2102,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       ownerKey: `${current.workspace.id}:${current.user.id}:${noticeSessionGeneration.current}`,
       entryId,
       aliasId,
+      identityKnown: timerIdCorrelationsLoaded.current,
       startedAt: current.activeEntry?.startedAt ?? null
     };
   };
@@ -3140,17 +3141,31 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     }
   }
 
+  /** Whether the sign-in and workspace shown now are still the ones shown when this was called. */
+  function sameSignIn() {
+    const generation = noticeSessionGeneration.current;
+    const workspaceId = latestData.current?.workspace.id;
+    const userId = latestData.current?.user.id;
+    return () => noticeSessionGeneration.current === generation &&
+      latestData.current?.workspace.id === workspaceId && latestData.current?.user.id === userId;
+  }
+
   // The entry sheet's All-activities picker creates an activity with the icon its Create row shows
   // (the server picks its colour) and
   // adds it to the cached bootstrap so the sheet can select it at once.
   async function createSheetActivity(name: string, icon?: string): Promise<{ id: string } | { error: string }> {
+    const isCurrent = sameSignIn();
+    const changed = { error: "The account changed before the activity was added." };
     try {
       const response = await createCategory(name, icon ? { icon } : {});
+      // It belongs to the account that asked, never to one that has signed in since.
+      if (!isCurrent()) return changed;
       updateDashboardData((current) => current
         ? { ...current, categories: [...current.categories.filter((category) => category.id !== response.category.id), response.category] }
         : current);
       return { id: response.category.id };
     } catch (error) {
+      if (!isCurrent()) return changed;
       if (error instanceof AuthRequiredError) {
         transitionToSignedOut();
         return { error: "Sign in again to create activities." };
@@ -3165,11 +3180,14 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   }
 
   async function createTimerSheetTag(name: string) {
+    const isCurrent = sameSignIn();
     try {
       const response = await createTag(name);
+      if (!isCurrent()) return null;
       updateDashboardData((current) => mergePersistedMobileTag(current, response.tag));
       return response.tag;
     } catch (error) {
+      if (!isCurrent()) return null;
       if (error instanceof AuthRequiredError) transitionToSignedOut();
       return null;
     }
@@ -3197,13 +3215,14 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     tagNames?: string[];
   }, options: { blankStartToken?: number; canStart?: () => boolean; fromWatch?: boolean } = {}) {
     const generation = noticeSessionGeneration.current;
+    // The moment it was pressed, not when a Split's Undo has finished.
+    const startedAt = input.startedAt ?? new Date().toISOString();
     const undoInFlight = runningSplit.undoInFlight();
     if (undoInFlight) await undoInFlight;
     if (generation !== noticeSessionGeneration.current) return false;
     if (!latestData.current || options.canStart?.() === false) return false;
     commitPendingActiveDeletionBeforeTimerStart();
     const trimmedDescription = input.description?.trim() ?? "";
-    const startedAt = input.startedAt ?? new Date().toISOString();
     optimisticTimerSequence.current += 1;
     const optimisticId = `${OPTIMISTIC_TIMER_ID_PREFIX}${Date.now()}:${optimisticTimerSequence.current}`;
     const pendingEntry = {

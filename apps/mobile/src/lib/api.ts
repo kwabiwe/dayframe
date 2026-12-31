@@ -974,12 +974,13 @@ export async function logout() {
     requireCurrent();
     // Location timeline corrections the phone still holds, and the answers waiting for them, leave with the
     // account (step 12); a failed delete fails logout while still signed in.
-    if (activeOwner) {
+    const departingOwner = activeOwner ?? logoutOwner;
+    if (departingOwner) {
       const { clearTimelineCorrectionsForOwner } = await import("./timelineCorrectionOutbox");
       requireCurrent();
-      await clearTimelineCorrectionsForOwner(activeOwner);
+      await clearTimelineCorrectionsForOwner(departingOwner);
       requireCurrent();
-      await removeQueuedLocationReadings(activeOwner);
+      await removeQueuedLocationReadings(departingOwner);
       requireCurrent();
     }
     const token = session.status === "authenticated" ? session.snapshot.token : null;
@@ -992,7 +993,7 @@ export async function logout() {
     }
     await import("./shortcuts").then(async ({ clearActiveOwnerNativeShortcutQueue, clearShortcutCatalog }) => {
       requireCurrent();
-      if (activeOwner) await clearActiveOwnerNativeShortcutQueue(activeOwner).catch(() => 0);
+      if (departingOwner) await clearActiveOwnerNativeShortcutQueue(departingOwner).catch(() => 0);
       requireCurrent();
       clearShortcutCatalog();
     }).catch(() => undefined);
@@ -2600,6 +2601,8 @@ export function normaliseLocationReviewRequestError(
     : "This action could not be completed. Your changes are still here.";
 }
 
+let historyClears: Promise<unknown> = Promise.resolve();
+
 export async function deleteRecentLocationEvidence() {
   // The account that asked: a late answer never clears the readings of one that has signed in since.
   const session = await readAuthenticatedSessionSnapshot();
@@ -2607,9 +2610,17 @@ export async function deleteRecentLocationEvidence() {
   if (session.status !== "authenticated" || !owner || !isAuthenticatedSessionSnapshotCurrent(session.snapshot)) {
     throw new AuthRequiredError();
   }
+  // One clearing at a time: the end of an earlier one never reaches what was captured after a later one.
+  const clear = historyClears.then(() => clearLocationHistoryFor(owner, session.snapshot));
+  historyClears = clear.catch(() => undefined);
+  return clear;
+}
+
+async function clearLocationHistoryFor(owner: MobileAccountOwner, session: AuthenticatedSessionSnapshot) {
+  if (!isAuthenticatedSessionSnapshotCurrent(session)) throw new AuthRequiredError();
   const response = await mobileFetch(`${DAYFRAME_API_BASE}/api/location/evidence`, {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${session.snapshot.token}` }
+    headers: { Authorization: `Bearer ${session.token}` }
   });
   if (response.status === 401) {
     throw new AuthRequiredError();
@@ -2619,7 +2630,11 @@ export async function deleteRecentLocationEvidence() {
   const local = await import("./location/runtime").then(({ deleteLocationHistoryFor }) =>
     deleteLocationHistoryFor(owner, server.historyMarker)
   );
-  await removeQueuedLocationReadings(owner);
+  if (!local.superseded) {
+    await removeQueuedLocationReadings(owner);
+    // Copies of the readings behind a "?", kept for a week for its map; the question and its answer stay.
+    await import("./locationReviewEvidenceCache").then(({ clearLocationReviewEvidence }) => clearLocationReviewEvidence(owner));
+  }
   return { ok: server.ok, deletedEvidenceCount: server.deletedEvidenceCount, localDeletedEvidenceCount: local.deletedCount };
 }
 

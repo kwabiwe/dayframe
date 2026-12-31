@@ -53,6 +53,7 @@ import {
   completeSkippedHealthRepairKind,
   commitHealthCapturePage,
   handoffHealthEvents,
+  saveHealthChoice,
   healthOwnerKey,
   pruneAcknowledgedHealthCaptureIfDue,
   recordHealthQueryFailure,
@@ -753,7 +754,7 @@ export function setHealthImportPreference(
   type: HealthImportPreferenceKey,
   enabled: boolean,
 ): Promise<HealthImportPreferences> {
-  const save = async () => {
+  const save = () => saveHealthChoice(async () => {
     const current = await getHealthImportPreferences();
     const next = { ...current, [type]: enabled };
     await AsyncStorage.setItem(
@@ -762,7 +763,7 @@ export function setHealthImportPreference(
     );
     healthChoicesRevision += 1;
     return next;
-  };
+  });
   const saved = importPreferencesTail.then(save, save);
   importPreferencesTail = saved.catch(() => undefined);
   return saved;
@@ -805,7 +806,7 @@ export async function setHealthAutoLogMapping(
 ) {
   const account = owner ? { ...owner, backendId: requireBackendIdentity() } : await currentHealthCaptureOwner();
   if (!account) throw new Error("Sign in before changing Apple Health blocks.");
-  return serialMappings(async () => {
+  return serialMappings(() => saveHealthChoice(async () => {
     const normalized =
       normalizeHealthAutoLogMappings({ [type]: mapping })[type] ?? {};
     const next = { ...(await readHealthAutoLogMappings(account)) };
@@ -817,7 +818,7 @@ export async function setHealthAutoLogMapping(
     await AsyncStorage.setItem(AUTO_LOG_MAPPINGS_PREFIX + healthOwnerKey(account), JSON.stringify(next));
     healthChoicesRevision += 1;
     return next;
-  });
+  }));
 }
 
 export async function getHealthWorkoutImportPreferences(): Promise<HealthWorkoutImportPreferences> {

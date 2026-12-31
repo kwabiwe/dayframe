@@ -1205,6 +1205,14 @@ export async function removeCachedLocationReviewEvidence(reviewItemId: string) {
   return result.changes > 0;
 }
 
+export async function deleteLocationReviewEvidenceFor(owner: { workspaceId: string; userId: string }) {
+  const db = await database();
+  const result = await serialiseReviewMutation(() =>
+    db.runAsync("delete from location_review_evidence_cache where account_key = ?", accountKey(owner))
+  );
+  if (result.changes > 0) emitChange();
+}
+
 export async function pruneLocationReviewEvidenceCache() {
   const db = await database();
   const account = await activeAccount(db);

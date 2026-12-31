@@ -2,6 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { NativeModules, Platform } from "react-native";
 import { DAYFRAME_API_BASE } from "./config";
 import { publishMobileSignedOut } from "./mobileSessionTransition";
+import { clearSessionEnded, markSessionEnded } from "./sessionEndedMarker";
 import {
   mobileAccountOwnersEqual,
   type MobileAccountOwner
@@ -242,6 +243,8 @@ export async function setSessionToken(token: string, owner?: MobileAccountOwner)
     );
     await withInteractionRetry(() => SecureStore.deleteItemAsync(LEGACY_SESSION_TOKEN_KEY));
     if (revision !== sessionRevision) return;
+    await clearSessionEnded();
+    if (revision !== sessionRevision) return;
     cachedSession = session;
     await mirrorRuntimeContext(token, owner ?? null);
     emitSessionChange();
@@ -314,6 +317,7 @@ export async function clearSessionToken() {
   sessionRevision += 1;
   cachedSession = null;
   return serialiseSessionOperation(async () => {
+    await markSessionEnded();
     try {
       await withInteractionRetry(() => SecureStore.deleteItemAsync(SESSION_TOKEN_KEY, SESSION_TOKEN_OPTIONS));
       await withInteractionRetry(() => SecureStore.deleteItemAsync(LEGACY_SESSION_TOKEN_KEY));
@@ -343,6 +347,7 @@ export function invalidateMobileSessionIfCurrent(rejectedToken: string) {
     const invalidationRevision = ++sessionRevision;
     cachedSession = null;
     let deletionError: unknown;
+    await markSessionEnded();
     try {
       await withInteractionRetry(() =>
         SecureStore.deleteItemAsync(SESSION_TOKEN_KEY, SESSION_TOKEN_OPTIONS)

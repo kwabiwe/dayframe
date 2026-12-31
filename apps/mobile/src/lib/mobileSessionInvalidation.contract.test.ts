@@ -30,7 +30,7 @@ describe("background session invalidation contracts", () => {
     expect(networkSource).toContain("throw new StaleMobileSessionResponseError()");
     expect(apiSource.match(/await clearSessionToken\(\)/g)).toHaveLength(1);
     expect(apiSource).toContain("export async function logout()");
-    expect(apiSource).toContain("clearActiveOwnerNativeShortcutQueue(activeOwner)");
+    expect(apiSource).toContain("clearActiveOwnerNativeShortcutQueue(departingOwner)");
   });
 
   it("registers Location account and authoritative sign-out listeners beside the headless tasks", () => {

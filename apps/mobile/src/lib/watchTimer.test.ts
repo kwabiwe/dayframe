@@ -47,14 +47,14 @@ it("acknowledges a durable Watch Start with the new timer before the dashboard e
   listener({ requestId: "start-1", action: "start" });
 
   await vi.waitFor(() => expect(bridge.completeTimerCommand).toHaveBeenCalledWith("start-1", running));
-  expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith(idle.ownerKey, null, null, null);
+  expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith(idle.ownerKey, null, null, null, false);
 });
 
 it("tells the Watch the temporary ID a synced block had, so a Stop it holds still finds it", () => {
   bridge.updateTimerSnapshot.mockClear();
-  const synced = { ownerKey: "w:u:0", entryId: "block-1", startedAt: "2026-12-30T10:31:00.000Z", aliasId: "optimistic-active-timer:1" };
+  const synced = { ownerKey: "w:u:0", entryId: "block-1", startedAt: "2026-12-30T10:31:00.000Z", aliasId: "optimistic-active-timer:1", identityKnown: true };
   useWatchTimer(true, synced.ownerKey, synced.entryId, synced.startedAt, () => synced, vi.fn());
-  expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith("w:u:0", "block-1", synced.startedAt, "optimistic-active-timer:1");
+  expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith("w:u:0", "block-1", synced.startedAt, "optimistic-active-timer:1", true);
 });
 
 it("refreshes after a timer push, then lets the iPhone end the push's background time", async () => {
@@ -109,7 +109,7 @@ describe("publishing who is signed in", () => {
     bridge.updateTimerSnapshot.mockClear();
     bridge.updateTimerDisplay.mockClear();
     useWatchTimer(true, null, null, null, () => null, vi.fn(), display);
-    expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith(null, null, null, null);
+    expect(bridge.updateTimerSnapshot).toHaveBeenCalledExactlyOnceWith(null, null, null, null, false);
     expect(bridge.updateTimerDisplay).toHaveBeenCalledExactlyOnceWith(null);
   });
 

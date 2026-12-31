@@ -954,6 +954,54 @@ describe("Motion & Fitness capture", () => {
     expect(await pendingIds(A)).toHaveLength(1);
   });
 
+  it("a Clear history answer that arrives after a newer one, or twice, deletes nothing captured since", async () => {
+    await signIn();
+    const first = new Date(T0 + 500_000).toISOString(), second = new Date(T0 + 600_000).toISOString();
+    vi.setSystemTime(T0 + 600_000);
+    expect(await runtime.deleteLocationHistoryFor(A, second)).toMatchObject({ superseded: false });
+    vi.setSystemTime(T0 + 610_000);
+    await learningTask()({ data: { locations: [fix(T0 + 605_000)] }, error: null });
+    const kept = await pendingIds(A);
+    expect(kept).toHaveLength(1);
+    expect(await runtime.deleteLocationHistoryFor(A, first)).toEqual({ deletedCount: 0, superseded: true });
+    expect(await runtime.deleteLocationHistoryFor(A, second)).toEqual({ deletedCount: 0, superseded: false });
+    expect(await pendingIds(A)).toEqual(kept);
+  });
+
+  it("a background launch after a sign-out that never finished its teardown captures nothing until signed in again", async () => {
+    await signIn();
+    const marker = await import("../sessionEndedMarker");
+    await marker.markSessionEnded();
+    marker.resetSessionEndedForTesting(); // the next process, with this account's binding still enabled
+    vi.setSystemTime(T0 + 60_000);
+    await learningTask()({ data: { locations: [fix(T0 + 50_000)] }, error: null });
+    h.nativeSignals = [visit("late", T0 + 10_000, T0 + 20_000)];
+    await runtime.drainNativeLocationSignals();
+    expect(rows()).toEqual([]);
+    expect(h.nativeSignals).toEqual([]);
+    expect(store.isLocationCaptureSnapshotCurrent(await store.captureLocationOwnership())).toBe(false);
+
+    await marker.clearSessionEnded();
+    await signIn(A, [], false); // Location was never turned off, so it resumes with the account
+    vi.setSystemTime(T0 + 90_000);
+    await learningTask()({ data: { locations: [fix(T0 + 80_000)] }, error: null });
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("a sign-out note that can't be read is not a sign-out", async () => {
+    await signIn();
+    const marker = await import("../sessionEndedMarker");
+    marker.resetSessionEndedForTesting();
+    const storage = (await import("@react-native-async-storage/async-storage")).default;
+    const read = vi.mocked(storage.getItem).getMockImplementation()!;
+    vi.mocked(storage.getItem).mockImplementation(async (key: string) => {
+      if (key === "dayframe.sessionEnded.v1") throw new Error("Synthetic storage failure");
+      return read(key);
+    });
+    expect(store.isLocationCaptureSnapshotCurrent(await store.captureLocationOwnership())).toBe(true);
+    vi.mocked(storage.getItem).mockImplementation(read);
+  });
+
   it("Clear history that finishes after an account change leaves the new account's readings", async () => {
     await signIn();
     await signOut("logout");

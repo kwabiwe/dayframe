@@ -10,8 +10,11 @@ import {
 import { createDeletionCoordinator } from "./historyDeletion";
 
 const locationLifecycle = vi.hoisted(() => ({bind:vi.fn(async()=>true),end:vi.fn(async()=>undefined)}));
+const clearHistory = vi.hoisted(() => vi.fn(async () => ({ deletedCount: 0, superseded: false })));
+const clearEvidenceCopies = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("./locationReviewEvidenceCache",()=>({clearLocationReviewEvidence:clearEvidenceCopies}));
 vi.mock("./location/runtime",()=>({bindLocationCaptureOwner:locationLifecycle.bind,endLocationCaptureOwnership:locationLifecycle.end,beginLocationLogout:()=>()=>undefined,isLocationLogoutCurrent:()=>false,
-  deleteLocationHistoryFor:async()=>({deletedCount:0})}));
+  deleteLocationHistoryFor:clearHistory}));
 // Queue tests here exercise delivery outcomes with an eligible capture session. The real
 // permission, revocation and retained-work behavior runs in locationSession.sqlite.test.ts.
 vi.mock("./location/store", () => ({
@@ -1053,6 +1056,49 @@ describe("mobile API client", () => {
     await deleteRecentLocationEvidence();
     expect((JSON.parse(asyncStore.get("dayframe.offlineQueue.v1")!) as { localId: string }[]).map((item) => item.localId))
       .toEqual(["trip", "start", "other"]);
+  });
+
+  it("clears the copies kept for a question's map too, and says so when they can't be deleted", async () => {
+    storeBoundSession("session-token");
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true, deletedEvidenceCount: 0 }, 200)));
+    clearEvidenceCopies.mockClear();
+    await deleteRecentLocationEvidence();
+    expect(clearEvidenceCopies).toHaveBeenCalledExactlyOnceWith(TIMER_STOP_OWNER);
+    clearEvidenceCopies.mockRejectedValueOnce(new Error("Synthetic Review failure"));
+    await expect(deleteRecentLocationEvidence()).rejects.toThrow("Synthetic Review failure");
+    // An answer older than a clearing already done here touches nothing.
+    clearEvidenceCopies.mockClear();
+    clearHistory.mockResolvedValueOnce({ deletedCount: 0, superseded: true });
+    await deleteRecentLocationEvidence();
+    expect(clearEvidenceCopies).not.toHaveBeenCalled();
+  });
+
+  it("sends one Clear history at a time", async () => {
+    storeBoundSession("session-token");
+    const answers: Array<() => void> = [];
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => {
+      answers.push(() => resolve(jsonResponse({ ok: true, deletedEvidenceCount: 0 }, 200) as Response));
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const first = deleteRecentLocationEvidence(), second = deleteRecentLocationEvidence();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    answers[0]();
+    await first;
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]();
+    await second;
+  });
+
+  it("deletes the signed-out account's waiting readings when no account is active", async () => {
+    storeBoundSession("session-token");
+    const item = storedQueuedEvent({ localId: "learned", source: "location_learning", type: "learned_place_visit", rawPayload: { latitude: 51.5, longitude: -0.1 } });
+    asyncStore.set("dayframe.offlineQueue.v1", JSON.stringify([item]));
+    await (await import("./mobileAccount")).deactivateMobileAccount(TIMER_STOP_OWNER);
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: true })));
+    await logout();
+    expect(asyncStore.get("dayframe.offlineQueue.v1") ?? "").not.toContain("latitude");
   });
 
   it("deletes a kept-aside queue that names a position with the location history, and keeps one that doesn't", async () => {

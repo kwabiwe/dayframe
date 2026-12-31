@@ -58,6 +58,42 @@ function serial<T>(work: () => Promise<T>) {
   tail = result.catch(() => undefined);
   return result;
 }
+let choicesTail: Promise<unknown> = Promise.resolve();
+/**
+ * Saved Health choices, journal commits and hand-offs take turns: what is committed or queued was derived from
+ * the choices saved at that moment.
+ */
+function inChoicesLane<T>(work: () => Promise<T>) {
+  const result = choicesTail.catch(() => undefined).then(work);
+  choicesTail = result.catch(() => undefined);
+  return result;
+}
+
+/**
+ * Saves a Health choice. Events derived from the old choices and not yet handed to the activity queue are
+ * withdrawn first, so none is sent under the new ones; their samples stay, and the next capture derives them
+ * again from the choices then saved. If they can't be withdrawn, the choice is not saved.
+ */
+export function saveHealthChoice<T>(save: () => Promise<T>): Promise<T> {
+  return inChoicesLane(async () => {
+    await withdrawPendingHealthDeliveries();
+    return save();
+  });
+}
+
+function withdrawPendingHealthDeliveries() {
+  return serial(async () => {
+    const db = await database();
+    await db.withExclusiveTransactionAsync(async (transaction) => {
+      // Not a source revision any capture computes: the episode reads as changed and is derived again.
+      await transaction.runAsync(`update health_episodes set source_revision='withdrawn' where exists
+        (select 1 from health_deliveries d where d.owner_key=health_episodes.owner_key
+          and d.episode_id=health_episodes.episode_id and d.state='pending_handoff')`);
+      await transaction.runAsync("delete from health_deliveries where state='pending_handoff'");
+    });
+  });
+}
+
 export function healthOwnerKey(owner: HealthCaptureOwner) {
   if (!owner.backendId || !owner.workspaceId || !owner.userId)
     throw new Error("Health capture requires a verified owner.");
@@ -181,7 +217,7 @@ export async function commitHealthCapturePage(input: {
   isCurrent: () => boolean | Promise<boolean>;
   derive: (samples: HealthJournalSample[]) => HealthEpisodeDraft[];
 }) {
-  return serial(async () => {
+  return inChoicesLane(() => serial(async () => {
     const db = await database();
     const key = healthOwnerKey(input.owner);
     const now = new Date().toISOString();
@@ -471,7 +507,7 @@ export async function commitHealthCapturePage(input: {
       deletionCount: input.deletedIds.length,
       usableSampleCount: input.additions.length,
     };
-  });
+  }));
 }
 
 /**
@@ -521,7 +557,7 @@ export async function handoffHealthEvents(
   const previous = handoffTails.get(key) ?? Promise.resolve();
   const result = previous
     .catch(() => undefined)
-    .then(async () => {
+    .then(() => inChoicesLane(async () => {
       const db = await database();
       const rows = await db.getAllAsync<DeliveryRow>(
         "select * from health_deliveries where owner_key=? and state='pending_handoff' order by created_at,client_event_id limit 250",
@@ -570,7 +606,7 @@ export async function handoffHealthEvents(
       if (error !== undefined) throw error;
       if (payloadError) throw payloadError;
       return { queuedCount };
-    });
+    }));
   handoffTails.set(key, result);
   try {
     return await result;

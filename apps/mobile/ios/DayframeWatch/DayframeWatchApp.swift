@@ -573,6 +573,11 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     let revision: String
     let entryId: String?
     let startedAt: Date?
+    /// A temporary ID the iPhone has not matched to a synced block yet: `entryId` may be that block.
+    var unresolvedId: String? = nil
+
+    /// Whether this is, or may still turn out to be, the block a held Stop is for.
+    func mayBe(_ stop: QueuedStop) -> Bool { entryId == stop.entryId || unresolvedId == stop.entryId }
   }
 
   struct Display: Equatable {
@@ -637,7 +642,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
     }
     guard let snapshot else { return .waiting }
     // A queued Stop shows the block already stopped, as a sent one does.
-    if let queuedStop, snapshot.entryId == queuedStop.entryId { return .idle }
+    if let queuedStop, snapshot.mayBe(queuedStop) { return .idle }
     if let startedAt = snapshot.startedAt { return .running(startedAt) }
     return .idle
   }
@@ -975,9 +980,11 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
       updateComplication(nil)
       return
     }
-    snapshot = Snapshot(revision: revision, entryId: entry, startedAt: start)
+    let current = Snapshot(revision: revision, entryId: entry, startedAt: start, unresolvedId: context["unresolvedId"] as? String)
+    snapshot = current
     // The iPhone has stopped or replaced that block itself since: its state stands.
-    if let queuedStop, entry != queuedStop.entryId {
+    // One it has not matched yet keeps the Stop: it is asked again until the iPhone knows.
+    if let queuedStop, !current.mayBe(queuedStop) {
       // The same block under the ID it got once the iPhone synced: the Stop is still for it, at its own time.
       if let entry, context["aliasId"] as? String == queuedStop.entryId {
         setQueuedStop(QueuedStop(entryId: entry, at: queuedStop.at))
@@ -986,7 +993,7 @@ final class WatchTimer: NSObject, ObservableObject, WCSessionDelegate {
       }
     }
     display = Self.parseDisplay(context["display"])
-    if let entry, let start, queuedStop?.entryId != entry {
+    if let entry, let start, queuedStop.map({ !current.mayBe($0) }) ?? true {
       // Display and timer updates can arrive separately. Keep the heading and colour scoped
       // to the running block.
       let displayEntry = (context["display"] as? [String: Any])?["entryId"] as? String

@@ -55,6 +55,24 @@ describe("account and block ownership in the iPhone screens", () => {
     expect(read("ios/DayframeWatch/DayframeWatchApp.swift")).toContain('if let entry, context["aliasId"] as? String == queuedStop.entryId {');
   });
 
+  it("keeps a Watch Stop whose block the iPhone has not matched yet, until React knows", () => {
+    const bridge = read("ios/Dayframe/DayframeWatchBridge.swift");
+    expect(bridge).toMatch(/if entryId == snapshot\["unresolvedId"\] as\? String \{\s+replyHandler\(\["notReady": true/);
+    expect(bridge).toContain("let unresolved = alias != nil || identityKnown ||");
+    expect(read("ios/DayframeWatch/DayframeWatchApp.swift")).toContain("if let queuedStop, !current.mayBe(queuedStop) {");
+    expect(dashboard).toContain("identityKnown: timerIdCorrelationsLoaded.current,");
+  });
+
+  it("dates a start when it is pressed and keeps a new activity or tag with the account that made it", () => {
+    const start = dashboard.split("async function startTaskWith(")[1];
+    expect(start.indexOf("const startedAt = input.startedAt ?? new Date().toISOString();")).toBeLessThan(start.indexOf("await undoInFlight"));
+    for (const name of ["createSheetActivity", "createTimerSheetTag"]) {
+      const body = dashboard.split(`async function ${name}(`)[1];
+      expect(body.indexOf("const isCurrent = sameSignIn();")).toBeLessThan(body.indexOf("await "));
+      expect(body.indexOf("if (!isCurrent()) return")).toBeLessThan(body.indexOf("updateDashboardData("));
+    }
+  });
+
   it("dates a Stop when it is pressed, before anything it waits for", () => {
     expect(dashboard).toContain("requestedStoppedAt?: string, pressedAt = Date.now()) {");
     expect(dashboard).toContain("watchStopTime(activeEntry.startedAt, requestedStoppedAt, pressedAt)");

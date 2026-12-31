@@ -37,6 +37,7 @@ import {
   readOwnedAuthenticatedSessionSnapshot,
   type AuthenticatedSessionSnapshot
 } from "../secure-session";
+import { hasSessionEnded } from "../sessionEndedMarker";
 import {
   getActiveMobileAccountSnapshot,
   mobileAccountOwnersEqual,
@@ -606,8 +607,10 @@ export function readLocationCaptureBinding() {
 export function captureLocationOwnership(): Promise<LocationCaptureSnapshot> {
   const revision = captureRevision;
   return locationMutationQueue(async () => {
-    const context = await currentContext();
     const binding = await readCaptureBinding();
+    // The sign-in ended and this process may have started before its teardown finished: nothing is captured.
+    if (await hasSessionEnded()) return { revision, binding: binding && { ...binding, enabled: false }, context: null };
+    const context = await currentContext();
     return { revision, binding, context: context?.context ?? null };
   });
 }
@@ -1824,6 +1827,13 @@ export function recordLocationCaptureCleanupFailure() {
     const count = Number(await metadata("capture_cleanup_failure_count") ?? 0);
     await setMetadata("capture_cleanup_failure_count", String(count + 1));
   });
+}
+
+/** Where a clearing's marker stands against the last one applied here: only a new one may clear anything. */
+export async function historyMarkerState(owner: MobileAccountOwner, historyMarker: string): Promise<"new" | "applied" | "superseded"> {
+  const known = await readHistoryMarker(await database(), accountKey(owner));
+  if (isLaterHistoryMarker(historyMarker, known)) return "new";
+  return historyMarker === known ? "applied" : "superseded";
 }
 
 /** Clears the readings of the account that asked, whoever is signed in by the time this runs. */
