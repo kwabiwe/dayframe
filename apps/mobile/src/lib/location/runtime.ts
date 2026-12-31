@@ -385,11 +385,31 @@ export async function stopNativeLocationIntelligence() {
  */
 export function deleteLocationHistoryFor(owner: MobileAccountOwner, historyMarker?: string, isCurrent: () => boolean = () => true) {
   return withLocationCaptureLifecycle(async () => {
+    const until = Date.now();
     const { cleared, ...result } = await deleteRetainedLocationEvidence(owner, historyMarker, isCurrent);
     // Another account's readings now: signing out already cleared the native journal.
-    if (cleared && mobileAccountOwnersEqual(await readActiveMobileAccount(), owner) && isCurrent()) await clearNativeLocationSignals();
+    if (cleared && mobileAccountOwnersEqual(await readActiveMobileAccount(), owner) && isCurrent()) await clearNativeLocationSignalsUntil(until);
     return result;
   });
+}
+
+/**
+ * Removes what the native journal held at `until`, by exact ID. It keeps recording meanwhile, and what it
+ * records after a newer clearing isn't this one's to delete.
+ */
+async function clearNativeLocationSignalsUntil(until: number) {
+  const native = await import("../../../modules/dayframe-location-visits");
+  let removing = new Set<string>();
+  // Oldest first, 100 at a time.
+  for (;;) {
+    const signals = await native.drainSignals(100);
+    // Still there after a removal: never report readings gone that are not.
+    if (signals.some((signal) => removing.has(signal.id))) throw new Error("Location readings could not be removed.");
+    removing = new Set(signals.filter((signal) =>
+      !(Date.parse(signal.metadata.nativeCallbackAt ?? signal.occurredAt) > until)).map((signal) => signal.id));
+    if (!removing.size) return;
+    await native.clearSignals([...removing]);
+  }
 }
 
 export async function clearNativeLocationSignals() {

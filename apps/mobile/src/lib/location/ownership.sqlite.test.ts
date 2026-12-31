@@ -969,6 +969,20 @@ describe("Motion & Fitness capture", () => {
     expect(await pendingIds(A)).toEqual(kept);
   });
 
+  it("an older Clear history leaves what the native journal recorded after it", async () => {
+    await signIn();
+    const visit = (id: string, ms: number) => ({ id, kind: "visit", occurredAt: iso(ms), latitude: 51.5, longitude: -0.1,
+      horizontalAccuracyMeters: 10, metadata: { nativeCallbackAt: iso(ms) } });
+    vi.setSystemTime(T0 + 600_000);
+    h.nativeSignals = Array.from({ length: 150 }, (_, index) => visit(`old-${index}`, T0 + 1_000 + index));
+    h.drain.mockImplementationOnce(async (limit: number) => {
+      h.nativeSignals.push(visit("later", T0 + 700_000));
+      return h.nativeSignals.slice(0, limit);
+    });
+    await runtime.deleteLocationHistoryFor(A, iso(T0 + 600_000));
+    expect(h.nativeSignals.map((signal) => signal.id)).toEqual(["later"]);
+  });
+
   it("a Clear history answer that arrives after its sign-in ended deletes nothing", async () => {
     await signIn();
     vi.setSystemTime(T0 + 600_000);
@@ -977,7 +991,7 @@ describe("Motion & Fitness capture", () => {
     const kept = await pendingIds(A);
     expect(await runtime.deleteLocationHistoryFor(A, iso(T0 + 595_000), () => false)).toEqual({ deletedCount: 0, superseded: true });
     expect(await pendingIds(A)).toEqual(kept);
-    expect(h.nativeCalls).not.toContain("clearAllSignals");
+    expect(h.nativeCalls.filter((call) => call.startsWith("clear"))).toEqual([]);
   });
 
   it("a new sign-in knows of a clearing made elsewhere before its first reading", async () => {

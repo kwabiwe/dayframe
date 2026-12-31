@@ -34,9 +34,11 @@ export async function clearSessionEnded() {
 export async function hasSessionEnded() {
   if (ended === undefined) {
     try {
-      ended = await AsyncStorage.getItem(SESSION_ENDED_KEY) === "1";
+      const stored = await AsyncStorage.getItem(SESSION_ENDED_KEY) === "1";
+      // A sign-out or sign-in that happened during the read knows better.
+      ended ??= stored;
     } catch {
-      return false;
+      return isSessionEnding();
     }
   }
   return ended;
