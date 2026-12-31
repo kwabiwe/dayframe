@@ -59,6 +59,8 @@ describe("account and block ownership in the iPhone screens", () => {
     const bridge = read("ios/Dayframe/DayframeWatchBridge.swift");
     expect(bridge).toMatch(/if entryId == snapshot\["unresolvedId"\] as\? String \{\s+replyHandler\(\["notReady": true/);
     expect(bridge).toContain("let unresolved = alias != nil || identityKnown ||");
+    // Two blocks can start at the same moment: only React says which one a temporary ID became.
+    expect(bridge).toContain('guard let entryId, entryId == snapshot["entryId"] as? String else { return nil }');
     expect(read("ios/DayframeWatch/DayframeWatchApp.swift")).toContain("if let queuedStop, !current.mayBe(queuedStop) {");
     expect(dashboard).toContain("identityKnown: timerIdCorrelationsLoaded.current,");
   });

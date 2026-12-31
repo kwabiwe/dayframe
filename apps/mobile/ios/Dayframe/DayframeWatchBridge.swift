@@ -234,7 +234,7 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
   /// one shown before under a temporary ID, that ID travels as `unresolvedId`: the Watch keeps its Stop.
   func setSnapshot(ownerKey: String?, entryId: String?, startedAt: String?, aliasId: String? = nil, identityKnown: Bool = false) {
     let ownerChanged = ownerKey != self.ownerKey
-    let alias = ownerChanged || entryId == nil ? aliasId : aliasId ?? knownAlias(entryId: entryId, startedAt: startedAt)
+    let alias = ownerChanged || entryId == nil ? aliasId : aliasId ?? (identityKnown ? nil : knownAlias(entryId: entryId))
     let unresolved = alias != nil || identityKnown || Self.account(ownerKey) != Self.account(self.ownerKey)
       ? nil : unresolvedId(entryId: entryId)
     if !ownerChanged,
@@ -265,17 +265,11 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
     if ownerChanged, let pending { complete(requestId: pending.id, nextTimer: nil) }
   }
 
-  /// A push can name the block's real ID before React has matched it: the same start as the one shown under a
-  /// temporary ID is that block.
-  private func knownAlias(entryId: String?, startedAt: String?) -> String? {
-    guard let entryId, let shown = snapshot["entryId"] as? String else { return nil }
-    if shown == entryId { return snapshot["aliasId"] as? String }
-    guard !DayframeShortcutDirectEventClient.isCanonicalEntryId(shown),
-          DayframeShortcutDirectEventClient.isCanonicalEntryId(entryId),
-          let before = Self.instant(snapshot["startedAt"] as? String), let now = Self.instant(startedAt),
-          abs(before.timeIntervalSince(now)) < 0.001
-    else { return nil }
-    return shown
+  /// The temporary ID already matched to the block shown. Another block, even one with the same start, is never
+  /// matched here: only React knows which block a temporary ID became.
+  private func knownAlias(entryId: String?) -> String? {
+    guard let entryId, entryId == snapshot["entryId"] as? String else { return nil }
+    return snapshot["aliasId"] as? String
   }
 
   /// The temporary ID shown before a real one that nothing has matched to it. Its start may have been edited
@@ -289,13 +283,6 @@ final class DayframeWatchPhoneLink: NSObject, WCSessionDelegate {
   /// The workspace and person in an owner key, without its sign-in count.
   private static func account(_ ownerKey: String?) -> String? {
     ownerKey.map { $0.split(separator: ":").prefix(2).joined(separator: ":") }
-  }
-
-  private static func instant(_ value: String?) -> Date? {
-    guard let value else { return nil }
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
   }
 
   func setDisplay(_ value: [String: Any]?) {
