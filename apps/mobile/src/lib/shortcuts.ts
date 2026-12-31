@@ -1,11 +1,12 @@
 import { NativeModules, Platform } from "react-native";
 import { paletteColorFor } from "@dayframe/shared";
-import { enqueueEvents, quarantineUnownedShortcutActions, type MobileBootstrap, type QueuedEvent } from "./api";
+import { enqueueEvents, quarantineUnownedShortcutActions, readQueue, type MobileBootstrap, type QueuedEvent } from "./api";
 import {
   mobileAccountOwnersEqual,
   readActiveMobileAccount,
   type MobileAccountOwner
 } from "./mobileAccount";
+import { isPermanentlyFailedQueuedEvent } from "./queuePermanence";
 
 type NativeShortcutQueuedEvent = {
   localId: string;
@@ -165,6 +166,20 @@ export async function readPendingNativeEntryStops(owner: MobileAccountOwner): Pr
         }]
       : []
   );
+}
+
+/**
+ * Whether a Siri or Shortcuts Start is still waiting here, in the native queue or the app's, that began between
+ * these moments. It isn't shown until the server has it, so a Stop link can't name its block.
+ */
+export async function hasWaitingShortcutStart(owner: MobileAccountOwner, after: number, until: number) {
+  const native = Platform.OS === "ios" && nativeShortcutQueue?.pendingShortcutEvents
+    ? parseNativeShortcutQueue(await nativeShortcutQueue.pendingShortcutEvents().catch(() => null))
+      .filter((event) => nativeEventBelongsToOwner(event, owner))
+    : [];
+  const queued = (await readQueue(owner).catch(() => [])).filter((event) => !isPermanentlyFailedQueuedEvent(event));
+  return [...native, ...queued].some((event) => event.type === "shortcut_action" &&
+    event.occurredAt.getTime() > after && event.occurredAt.getTime() <= until);
 }
 
 function parseNativeShortcutQueue(value: unknown) {

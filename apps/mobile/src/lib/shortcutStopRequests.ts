@@ -21,11 +21,14 @@ let pending: { at: number; accountEpoch: number } | null = null;
 let lastRequestAt = Number.NEGATIVE_INFINITY;
 const listeners = new Set<() => void>();
 
-/** Records a Stop request; returns false when it is the same link reported a second time. */
-export function requestShortcutStop(now = Date.now()) {
+/**
+ * Records a Stop request; returns false when it is the same link reported a second time. `accountEpoch`: the
+ * account lifetime the link arrived in, which may have ended while a Start before it was saved.
+ */
+export function requestShortcutStop(now = Date.now(), accountEpoch = currentMobileAccountEpoch()) {
   if (now - lastRequestAt < SHORTCUT_STOP_COALESCE_MS) return false;
   lastRequestAt = now;
-  pending = { at: now, accountEpoch: currentMobileAccountEpoch() };
+  pending = { at: now, accountEpoch };
   for (const listener of [...listeners]) listener();
   return true;
 }

@@ -305,7 +305,7 @@ import { reprocessHealthOnCalendarFront } from "@/lib/calendarHealthReprocess";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { firstCheckReachingDay } from "@/lib/reviewLinks";
 import { useCheckVenueGuess, venueGuessEligible } from "@/components/calendar/useCheckVenueGuess";
-import { drainNativeShortcutQueue, syncShortcutCatalog } from "@/lib/shortcuts";
+import { drainNativeShortcutQueue, hasWaitingShortcutStart, syncShortcutCatalog } from "@/lib/shortcuts";
 import {
   MOBILE_MOTION,
   localLayoutTransition,
@@ -507,6 +507,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   // Notices belong to the session that raised them: a sign-out bumps this, so a start that is
   // accepted after the account left never shows its "Switched to …" over sign-in or another account.
   const noticeSessionGeneration = useRef(0);
+  const linkStartShown = useRef<Promise<void>>(Promise.resolve());
   const reduceTransparency = useReduceTransparencyPreference();
   const refreshInFlight = useRef(false);
   const refreshQueued = useRef(false);
@@ -1726,9 +1727,33 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
   // another account lifetime, is dropped).
   const stopActiveTimerRef = useRef<(expectedEntryId: string, requestedStoppedAt?: string) => Promise<boolean>>(async () => false);
   useShortcutStopHandoff(authState === "authenticated" && data !== null, async (requestedAt) => {
+    const before = latestData.current;
+    if (!before) return false;
+    const owner = timerStopOwner(before);
+    const generation = noticeSessionGeneration.current;
+    const accountEpoch = currentMobileAccountEpoch();
+    // The link was for this sign-in: it never stops the next one's block.
+    const sameSession = () => generation === noticeSessionGeneration.current && accountEpoch === currentMobileAccountEpoch() &&
+      latestData.current !== null && sameTimerStopOwner(timerStopOwner(latestData.current), owner);
     await showQueuedLinkStart();
+    if (!sameSession()) return false;
+    const shownAt = latestData.current?.activeEntry?.startedAt;
+    const waiting = await hasWaitingShortcutStart(owner, shownAt ? Date.parse(shownAt) : Number.NEGATIVE_INFINITY, requestedAt);
+    if (!sameSession()) return false;
     const shown = latestData.current?.activeEntry?.id;
-    return shown ? stopActiveTimerRef.current(shown, new Date(requestedAt).toISOString()) : false;
+    if (shown && !waiting) return stopActiveTimerRef.current(shown, new Date(requestedAt).toISOString());
+    // What is running isn't shown here: the Stop names its moment, as Siri's does, and the server ends what ran then.
+    try {
+      await enqueueEvent({
+        owner, source: "shortcut", type: "timer_stop", occurredAt: new Date(requestedAt),
+        rawPayload: { origin: "shortcut_link", stopScope: "running_at" }
+      });
+    } catch {
+      if (sameSession()) Alert.alert("Block not stopped", "tocblocs could not save this Stop on your iPhone. Check available storage and try again.");
+      return false;
+    }
+    if (sameSession() && connectivityCurrent.current.isOnline) void syncQueuedEventsAndReload();
+    return true;
   });
 
   useEffect(() => {
@@ -3297,8 +3322,17 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     return true;
   }
 
-  /** A block a link started, shown at once: a reload that would show it may be waiting for a connection. */
-  async function showQueuedLinkStart() {
+  /**
+   * A block a link started, shown at once: a reload that would show it may be waiting for a connection. One at a
+   * time, so a Stop link that asks while its Start is still being shown waits for it.
+   */
+  function showQueuedLinkStart() {
+    const shown = linkStartShown.current.then(projectQueuedLinkStart).catch(() => undefined);
+    linkStartShown.current = shown;
+    return shown;
+  }
+
+  async function projectQueuedLinkStart() {
     const before = latestData.current;
     if (!before) return; // The first load shows it.
     const localId = takeQueuedLinkStarts().at(-1);

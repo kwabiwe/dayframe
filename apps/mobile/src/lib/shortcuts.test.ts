@@ -32,6 +32,7 @@ vi.mock("react-native", () => ({
 
 vi.mock("./api", () => ({
   quarantineUnownedShortcutActions: mocks.quarantine,
+  readQueue: async () => [],
   // The drain batches the backlog; each event still reaches the per-event mock in order.
   enqueueEvents: async (events: unknown[]) => {
     for (let index = 0; index < events.length; index++) {
@@ -58,6 +59,7 @@ const {
   clearShortcutCatalog,
   drainNativeShortcutQueue,
   getNativeShortcutPendingCount,
+  hasWaitingShortcutStart,
   readPendingNativeEntryStops,
   syncShortcutCatalog
 } = await import("./shortcuts");
@@ -145,6 +147,17 @@ describe("native Shortcut bridge", () => {
     }]);
     expect(mocks.removeShortcutEvents).not.toHaveBeenCalled();
     expect(mocks.enqueueEvent).not.toHaveBeenCalled();
+  });
+
+  it("finds a Siri Start of this account still waiting in the native queue, between two moments", async () => {
+    const start = { localId: "siri-start", type: "shortcut_action", occurredAt: "2026-10-24T09:00:00.000Z", rawPayload: {}, userId: OWNER.userId, workspaceId: OWNER.workspaceId };
+    const at = Date.parse(start.occurredAt);
+    mocks.pendingShortcutEvents.mockResolvedValue([start]);
+    expect(await hasWaitingShortcutStart(OWNER, Number.NEGATIVE_INFINITY, at + 1)).toBe(true);
+    expect(await hasWaitingShortcutStart(OWNER, at + 1, at + 2)).toBe(false);
+    expect(await hasWaitingShortcutStart(OWNER, at - 2, at - 1)).toBe(false);
+    mocks.pendingShortcutEvents.mockResolvedValue([{ ...start, userId: "user-2" }, { ...start, type: "timer_stop" }]);
+    expect(await hasWaitingShortcutStart(OWNER, Number.NEGATIVE_INFINITY, at + 1)).toBe(false);
   });
 
   it("moves native pending Shortcut events into the normal offline queue", async () => {

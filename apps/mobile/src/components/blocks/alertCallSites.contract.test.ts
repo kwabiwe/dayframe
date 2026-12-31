@@ -55,6 +55,7 @@ const ALLOWED_ALERTS: Record<string, string[]> = {
   ],
   "src/components/DayframeDashboard.tsx": [
     '"Unable to refresh tocblocs"',
+    '"Block not stopped"', // a Stop link could not be saved on this iPhone
     '"Block not split"', // a running block's split could not be saved on this iPhone (owner 28 Oct 2026)
     '"Unable to add time"',
     '"Block already added"', // the draft changed after an earlier try was saved

@@ -8,7 +8,8 @@ vi.mock("./api", () => ({
   enqueueEvent: apiMocks.enqueueEvent
 }));
 
-vi.mock("./mobileAccount", () => ({ currentMobileAccountEpoch: () => 0 }));
+const account = vi.hoisted(() => ({ epoch: 0 }));
+vi.mock("./mobileAccount", () => ({ currentMobileAccountEpoch: () => account.epoch }));
 
 vi.mock("expo-linking", () => ({
   parse: vi.fn()
@@ -80,6 +81,30 @@ describe("tocblocs deep links", () => {
     const requestedAt = takeShortcutStopRequest()!;
     expect(requestedAt).toBeGreaterThanOrEqual(before);
     expect(requestedAt).toBeLessThanOrEqual(after);
+  });
+
+  it("drops a Stop whose sign-in ended while the Start before it was being saved", async () => {
+    resetShortcutStopRequestsForTests();
+    let save!: (queue: unknown[]) => void;
+    apiMocks.enqueueEvent.mockReturnValueOnce(new Promise((resolve) => { save = resolve; }));
+    const starting = enqueueShortcutAction("action/start", { description: "Swim" });
+    const stopping = enqueueShortcutAction("action/stop", {});
+    account.epoch += 1;
+    save([]);
+    await Promise.all([starting, stopping]);
+    expect(takeShortcutStopRequest()).toBeNull();
+  });
+
+  it("starts again after a Stop, while the other handler's report of the first link is still one block", async () => {
+    resetShortcutStopRequestsForTests();
+    const start = (reporter: "url" | "route") => enqueueShortcutAction("action/start", { description: "Stretch" }, { [reporter]: "x" });
+    await start("url");
+    await enqueueShortcutAction("action/stop", {});
+    await start("route");
+    expect(apiMocks.enqueueEvent).toHaveBeenCalledTimes(1);
+    await start("url");
+    await start("route");
+    expect(apiMocks.enqueueEvent).toHaveBeenCalledTimes(2);
   });
 
   it("hands a Shortcut Stop to the Dashboard instead of queueing a Stop with no target", async () => {
