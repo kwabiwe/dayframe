@@ -54,21 +54,6 @@ from (
 ) item
 where item.id = c.id;
 
--- An item that can't be found: a person whose places and trips all come from one device made it there.
-update public.location_timeline_corrections c set device_id = person.device_id
-from (
-  select workspace_id, user_id, min(device_id) as device_id
-  from (
-    select workspace_id, user_id, device_id from public.stay_segments
-    union all
-    select workspace_id, user_id, device_id from public.commute_segments
-  ) segment
-  where device_id is not null
-  group by workspace_id, user_id
-  having count(distinct device_id) = 1
-) person
-where c.device_id is null and person.workspace_id = c.workspace_id and person.user_id = c.user_id;
-
 -- When a person last cleared their location history: older readings that arrive later are not stored.
 create table if not exists dayframe_sync.location_evidence_purges (
   workspace_id uuid not null,

@@ -110,24 +110,26 @@ export async function DELETE(request: Request) {
       }, 409);
     }
     const owner = [session.workspaceId, session.userId];
-    const deletedEvidenceCount = await withSyncTransaction("location_evidence_delete", async ({ client, phase }) => {
+    const deleted = await withSyncTransaction("location_evidence_delete", async ({ client, phase }) => {
       // Use replay's owner lock so a purge cannot remove evidence that an in-flight replay is using.
       phase("owner_lock");
       await client.query("select pg_advisory_xact_lock(hashtext($1), hashtext($2))", owner);
       phase("effect");
       // A batch already on its way from the phone must not bring the cleared readings back.
-      await client.query(
+      const { rows: [purge] } = await client.query<{ purgedAt: Date }>(
         `insert into dayframe_sync.location_evidence_purges (workspace_id, user_id, purged_at)
          values ($1, $2, clock_timestamp())
          on conflict (workspace_id, user_id) do update
-           set purged_at = greatest(location_evidence_purges.purged_at, excluded.purged_at)`, owner
+           set purged_at = greatest(location_evidence_purges.purged_at, excluded.purged_at)
+         returning purged_at as "purgedAt"`, owner
       );
       const result = await client.query(
         `delete from location_evidence where workspace_id = $1 and user_id = $2`, owner
       );
-      return result.rowCount ?? 0;
+      return { deletedEvidenceCount: result.rowCount ?? 0, historyMarker: purge.purgedAt.toISOString() };
     }, { signal: request.signal });
-    return privateJson({ ok: true, deletedEvidenceCount });
+    // The marker lets the phone that asked send what it captures from now on.
+    return privateJson({ ok: true, ...deleted });
   } catch (error) {
     const authResponse = authErrorResponse(error);
     if (authResponse) {

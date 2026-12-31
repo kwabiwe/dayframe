@@ -54,21 +54,6 @@ from (
 ) item
 where item.id = c.id;
 
--- An item that can't be found: a person whose places and trips all come from one device made it there.
-update public.location_timeline_corrections c set device_id = person.device_id
-from (
-  select workspace_id, user_id, min(device_id) as device_id
-  from (
-    select workspace_id, user_id, device_id from public.stay_segments
-    union all
-    select workspace_id, user_id, device_id from public.commute_segments
-  ) segment
-  where device_id is not null
-  group by workspace_id, user_id
-  having count(distinct device_id) = 1
-) person
-where c.device_id is null and person.workspace_id = c.workspace_id and person.user_id = c.user_id;
-
 -- When a person last cleared their location history: older readings that arrive later are not stored.
 create table if not exists dayframe_sync.location_evidence_purges (
   workspace_id uuid not null,
@@ -172,3 +157,23 @@ end $$;
 -- What happened to a block (who set its end, say) is written by the server alone; members still read it.
 drop policy if exists "workspace members can write" on public.audit_log;
 revoke insert, update, delete, truncate on table public.audit_log from anon, authenticated;
+
+-- Signing in is all the app uses Supabase for: every read and change goes through tocblocs' own server, which
+-- checks the app session. A provider sign-in from before a password reset or sign-out stays valid until it
+-- expires, so it opens no table directly. The policies above and in earlier migrations stay as a second line.
+do $$
+declare
+  relation record;
+begin
+  for relation in
+    select c.oid::regclass as name, c.relkind from pg_class c
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'S')
+      and pg_has_role(current_user, c.relowner, 'USAGE')
+      and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+  loop
+    execute format('revoke all on %s %s from anon, authenticated',
+      case when relation.relkind = 'S' then 'sequence' else 'table' end, relation.name);
+  end loop;
+end $$;
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;

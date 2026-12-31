@@ -1398,9 +1398,10 @@ async function lateShortcutStartWindow(
   // never turns a fresh Start into a finished block.
   const nowMs = Date.now();
   const late = nowMs - startedMs > LATE_SHORTCUT_START_MS;
-  // A block saved for later today, or one that ends later, hasn't happened yet: it never ends a Start.
+  // A block saved for a few seconds from now or for later today, or one that ends later, hasn't happened yet:
+  // it never ends a Start.
   const happened = (value: string | Date | null) =>
-    value !== null && new Date(value).getTime() <= nowMs + LATE_SHORTCUT_START_MS ? value : null;
+    value !== null && new Date(value).getTime() <= nowMs ? value : null;
   const bounds = [
     happened(nextStartedAt),
     later.rows[0]?.laterShortcutStopAt ?? null,

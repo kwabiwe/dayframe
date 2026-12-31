@@ -173,7 +173,8 @@ describe("POST /api/location/evidence", () => {
   });
 
   it("deletes only the authenticated owner's evidence with private response headers", async () => {
-    mocks.query.mockResolvedValue({ rowCount: 3, rows: [] });
+    const purgedAt = new Date("2026-12-30T12:00:00.123Z");
+    mocks.query.mockResolvedValue({ rowCount: 3, rows: [{ purgedAt }] });
     const response = await DELETE(deleteRequest(session));
 
     expect(response.status).toBe(200);
@@ -187,7 +188,7 @@ describe("POST /api/location/evidence", () => {
       expect.stringContaining("workspace_id = $1 and user_id = $2"),
       [session.workspaceId, session.userId]
     );
-    expect(await response.json()).toEqual({ ok: true, deletedEvidenceCount: 3 });
+    expect(await response.json()).toEqual({ ok: true, deletedEvidenceCount: 3, historyMarker: purgedAt.toISOString() });
   });
 
   it("deletes nothing when the signed-in owner is not the one who confirmed", async () => {
@@ -197,7 +198,7 @@ describe("POST /api/location/evidence", () => {
     ]) expect((await DELETE(request)).status).toBe(409);
     expect(mocks.query).not.toHaveBeenCalled();
     // The iPhone's bearer token names its owner already.
-    mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
+    mocks.query.mockResolvedValue({ rows: [{ purgedAt: new Date() }], rowCount: 0 });
     expect((await DELETE(deleteRequest(null, { authorization: "Bearer synthetic" }))).status).toBe(200);
   });
 

@@ -228,7 +228,7 @@ export async function replayLocationEvidence(
     savedPlaces: placesResult.rows,
     learnedPlaces: learnedResult.rows.map(({ savedPlaceId: _savedPlaceId, ...place }) => ({ ...place, accepted: true as const }))
   };
-  const output = runLocationEngine({
+  const derived = runLocationEngine({
     priorState: { ...EMPTY_LOCATION_ENGINE_STATE, algorithmVersion: options.algorithmVersion },
     evidence,
     savedPlaces: places.savedPlaces,
@@ -238,6 +238,7 @@ export async function replayLocationEvidence(
     broadReadingTimes: (broadResult.rows ?? []).filter((row) => row.observed !== false).map((row) => new Date(row.occurredAt).getTime()),
     rejectedReadingTimes: (broadResult.rows ?? []).map((row) => new Date(row.occurredAt).getTime())
   });
+  const output = await withDistinctSegmentIds(client, session, options.deviceId, derived);
   observeLocationTiming(options, "engine_computation", "completed");
 
   observeLocationStage(options, "segment_persistence");
@@ -827,6 +828,79 @@ async function retireOpenReviewsForMissingSegments(
 // At most 5,750 parameters per write and 250 IDs per locking read. Every chunk
 // remains under the original advisory lock, checked-out client and deadline.
 export const LOCATION_SEGMENT_PERSIST_CHUNK_SIZE = 250;
+/** Two segments further apart than this are not one segment whose times moved. */
+const SAME_SEGMENT_MAX_GAP_MS = 24 * 60 * 60_000;
+const SEGMENT_ID_ALTERNATIVES = 4;
+
+/**
+ * A segment's ID is a short hash of its first and last readings, so two unrelated ones can share it. One whose ID
+ * already belongs to a segment (or a decision) from another time takes the next free alternative, the same one each
+ * replay, instead of standing for the old one; every other ID, and what was decided about it, stays as it was.
+ */
+export async function withDistinctSegmentIds<T extends Pick<LocationEngineOutput, "segmentUpserts" | "openTrip">>(
+  client: pg.PoolClient, session: RequestSession, deviceId: string, output: T
+): Promise<T> {
+  if (!output.segmentUpserts.length) return output;
+  const alternatives = (id: string) => Array.from({ length: SEGMENT_ID_ALTERNATIVES }, (_, index) => index ? `${id}_${index + 1}` : id);
+  const candidates = [...new Set(output.segmentUpserts.flatMap((segment) => alternatives(segment.clientSegmentId)))];
+  const { rows } = await client.query<{ id: string; startedAt: Date | string; stoppedAt: Date | string }>(
+    `/* segment ids in use */
+     select client_segment_id as id, started_at as "startedAt", coalesce(stopped_at, started_at) as "stoppedAt" from stay_segments
+      where workspace_id = $1 and user_id = $2 and device_id = $3 and client_segment_id = any($4::text[])
+     union all
+     select client_segment_id, started_at, coalesce(stopped_at, started_at) from commute_segments
+      where workspace_id = $1 and user_id = $2 and device_id = $3 and client_segment_id = any($4::text[])
+     union all
+     select substr(client_event_id, 18), occurred_at, occurred_at from activity_events
+      where workspace_id = $1 and user_id = $2 and client_event_id = any($5::text[])`,
+    [session.workspaceId, session.userId, deviceId, candidates, candidates.map((id) => `location-segment:${id}`)]);
+  const uses = new Map<string, Array<{ from: number; to: number }>>();
+  for (const row of rows) {
+    const use = { from: new Date(row.startedAt).getTime(), to: new Date(row.stoppedAt).getTime() };
+    uses.set(row.id, [...uses.get(row.id) ?? [], use]);
+  }
+  const renamed = new Map<LocationSegment, string>();
+  const taken = new Set<string>();
+  for (const segment of output.segmentUpserts) {
+    const from = Date.parse(segment.startedAt);
+    const to = Date.parse(segment.stoppedAt ?? segment.startedAt);
+    const isThis = (use: { from: number; to: number }) =>
+      from - use.to <= SAME_SEGMENT_MAX_GAP_MS && use.from - to <= SAME_SEGMENT_MAX_GAP_MS;
+    const free = alternatives(segment.clientSegmentId).filter((id) => !taken.has(id));
+    const id = free.find((candidate) => uses.get(candidate)?.some(isThis)) ?? free.find((candidate) => !uses.has(candidate));
+    if (!id) throw new Error("No free location segment ID is left.");
+    taken.add(id);
+    if (id !== segment.clientSegmentId) renamed.set(segment, id);
+  }
+  if (!renamed.size) return output;
+  // A trip and the journey in progress name their stays: the one with that ID nearest their own end of it.
+  const stayId = (id: string, at: string) => {
+    const [nearest] = output.segmentUpserts
+      .filter((segment) => segment.kind === "stay" && segment.clientSegmentId === id)
+      .sort((left, right) => distanceFrom(left, at) - distanceFrom(right, at));
+    return (nearest && renamed.get(nearest)) ?? id;
+  };
+  return {
+    ...output,
+    segmentUpserts: output.segmentUpserts.map((segment) => {
+      const clientSegmentId = renamed.get(segment) ?? segment.clientSegmentId;
+      return segment.kind === "stay" ? { ...segment, clientSegmentId } : {
+        ...segment, clientSegmentId,
+        fromStaySegmentId: stayId(segment.fromStaySegmentId, segment.startedAt),
+        toStaySegmentId: stayId(segment.toStaySegmentId, segment.stoppedAt)
+      };
+    }),
+    ...(output.openTrip && {
+      openTrip: { ...output.openTrip, fromStaySegmentId: stayId(output.openTrip.fromStaySegmentId, output.openTrip.startedAt) }
+    })
+  };
+}
+
+function distanceFrom(segment: LocationSegment, at: string) {
+  const instant = Date.parse(at);
+  return Math.max(Date.parse(segment.startedAt) - instant, instant - Date.parse(segment.stoppedAt ?? segment.startedAt), 0);
+}
+
 function* segmentChunks<T>(items: T[]) {
   for (let offset = 0; offset < items.length; offset += LOCATION_SEGMENT_PERSIST_CHUNK_SIZE) {
     yield items.slice(offset, offset + LOCATION_SEGMENT_PERSIST_CHUNK_SIZE);

@@ -247,6 +247,23 @@ async function run() {
       assert.equal((await client.query(link, [rows.time_entries.member, tag])).rowCount, 0, "an outsider reads no entry tags");
     });
 
+    // Since 202612300002 a provider sign-in opens no table at all: one from before a password reset is still valid.
+    const ownership = readFileSync(resolve("supabase/migrations/202612300002_workspace_and_session_ownership.sql"), "utf8");
+    const closing = ownership.slice(ownership.indexOf("-- Signing in is all the app uses Supabase for"));
+    assert(closing.includes("alter default privileges"), "202612300002 closes the client roles' direct access.");
+    await client.query(closing);
+    await client.query(closing);
+    const open = await client.query<{ name: string }>(
+      `select c.relname as name from pg_class c
+       where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+         and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+         and (has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+           or has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`);
+    assert.deepEqual(open.rows, [], "no table is open to a provider sign-in");
+    for (const statement of ["select 1 from public.time_entries", "update public.users set name = name", "delete from public.devices"]) {
+      await assert.rejects(asUser(owner, () => client.query(statement)), /permission denied/, statement);
+    }
+
     console.log("Activity events, time entries and entry tags: members read the workspace's rows; only a row's own user writes it.");
   } finally {
     await client.end();
