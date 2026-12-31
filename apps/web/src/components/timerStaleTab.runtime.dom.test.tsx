@@ -521,6 +521,21 @@ describe("a server answer that lands while a timer change waits is kept", () => 
     expect(tab.runtime().shellData?.activeEntry ?? null).toBeNull();
   });
 
+  it("a refused Stop brings the block back after a load that still said it was running", async () => {
+    server.entry = entry({ id: "original", description: "Before" });
+    server.refuseStop = true;
+    const tab = await openTab();
+    server.holdNext = "stop";
+    let stopping!: Promise<unknown>;
+    act(() => { stopping = tab.runtime().stopTimer(); });
+    await waitFor(() => expect(server.release).not.toBeNull());
+    await tab.refresh();
+    expect(tab.runtime().shellData?.activeEntry ?? null).toBeNull();
+    await act(async () => { server.release!(); await stopping; });
+    expect(tab.runtime().shellData?.activeEntry?.id).toBe("original");
+    expect(tab.input.value).toBe("Before");
+  });
+
   it("a refused Stop brings the block back when nothing newer says otherwise", async () => {
     server.entry = entry({ id: "original", description: "Before" });
     server.refuseStop = true;

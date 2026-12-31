@@ -303,6 +303,9 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   const lastFullBootstrapAtRef = useRef(0);
   const mutationGateRef = useRef(createTimerMutationGate());
   const timerStateRef = useRef<TimerStateFingerprint | null>(null);
+  // The running block in the server's last answer, as it came: `timerStateRef` holds what is shown, which may
+  // still be this tab's own unconfirmed Stop. A cached period or a page's props are not an answer.
+  const serverRunningRef = useRef<{ activeEntryId: string | null } | null>(null);
 
   useEffect(() => {
     const gate = mutationGateRef.current;
@@ -369,6 +372,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         })
       : null;
     dataRef.current = nextData;
+    if (incoming && source === "canonical") serverRunningRef.current = { activeEntryId: incoming.activeEntry?.id ?? null };
     if (nextData?.user?.id) setTabOwner({ userId: nextData.user.id, workspaceId: nextData.workspace.id });
     lastCommitAtRef.current = nextData ? Date.now() : 0;
     if (!nextData || source === "canonical" || source === "hydrate") {
@@ -879,8 +883,8 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   ), []);
 
   /** Whether the server has answered since `before` that this block isn't running: a failed Stop or Discard never brings it back then. */
-  const serverSaidStopped = useCallback((before: typeof timerStateRef.current, entryId: string) =>
-    timerStateRef.current !== before && timerStateRef.current?.activeEntryId !== entryId, []);
+  const serverSaidStopped = useCallback((before: typeof serverRunningRef.current, entryId: string) =>
+    serverRunningRef.current !== before && serverRunningRef.current?.activeEntryId !== entryId, []);
 
   const isSameBlock = useCallback((left: string, right: string) => (
     left === right || (serverEntryId(left) ?? left) === (serverEntryId(right) ?? right)
@@ -1378,7 +1382,8 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       setIsTimerBusy(true);
       setTimerError(null);
       refreshRequestRef.current += 1;
-      const before = timerStateRef.current;
+      const before = serverRunningRef.current;
+      const beforeState = timerStateRef.current;
       const stopped = applyOptimisticTimerStop(snapshot, new Date().toISOString());
       commitData(stopped, "optimistic");
 
@@ -1437,6 +1442,8 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         if (!current.activeEntry) {
           if (!serverSaidStopped(before, targetId)) {
             rollbackDraftRef.current = { draft: draftSnapshot, entryId: activeEntry.id };
+            // What was loaded meanwhile showed no block: the next poll compares with the block now back.
+            timerStateRef.current = beforeState;
             commitData(current === stopped ? snapshot : applyServerTimerBlocks(current, [activeEntry]), "optimistic");
             setTimerDraft(draftSnapshot);
           }
@@ -1498,12 +1505,14 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     const targetId = serverEntryId(active.id);
     if (!targetId) return { ok: false, error: "The block is still starting." };
     const draftSnapshot = draftRef.current;
-    const before = timerStateRef.current;
+    const before = serverRunningRef.current;
+    const beforeState = timerStateRef.current;
     const owner = pendingOwner(snapshot).owner;
     const restoreIfStillCurrent = () => {
       const current = dataRef.current;
       if (current && !current.activeEntry && !serverSaidStopped(before, targetId)) {
         rollbackDraftRef.current = { draft: draftSnapshot, entryId: active.id };
+        timerStateRef.current = beforeState;
         commitData(applyServerTimerBlocks(current, [active]), "optimistic");
         setTimerDraft(draftSnapshot);
       }
