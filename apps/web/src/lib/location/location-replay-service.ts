@@ -631,7 +631,8 @@ function rebuildLegWithinDecidedStops(
   // A rebuilt journey gets legs over its new times (location v4 step 6).
   return withTripLegs(deriveCommutes([from, to], acceptedEvidence, config, options.processingAt,
     { ...places, ...(outingLeg ? { outingLeg: (fromId: string, toId: string) => fromId === leg.fromStaySegmentId && toId === leg.toStaySegmentId } : {}) })
-    .filter((rebuilt) => rebuilt.clientSegmentId === leg.clientSegmentId), acceptedEvidence, config, options.processingAt, undefined, broadReadingTimes)
+    // Two stays make one trip at most: this one, whose ID may name them as they were before `withDistinctSegmentIds`.
+    .map((rebuilt) => ({ ...rebuilt, clientSegmentId: leg.clientSegmentId })), acceptedEvidence, config, options.processingAt, undefined, broadReadingTimes)
     .map((rebuilt) => withinEngineEligibility(rebuilt, leg));
 }
 
@@ -836,6 +837,8 @@ const SEGMENT_ID_ALTERNATIVES = 4;
  * A segment's ID is a short hash of its first and last readings, so two unrelated ones can share it. One whose ID
  * already belongs to a segment (or a decision) from another time takes the next free alternative, the same one each
  * replay, instead of standing for the old one; every other ID, and what was decided about it, stays as it was.
+ * Within a day of each other they are taken for the same one, whose times may have moved: two visits that close on
+ * one phone share a 32-bit ID about once in 100,000 years.
  */
 export async function withDistinctSegmentIds<T extends Pick<LocationEngineOutput, "segmentUpserts" | "openTrip">>(
   client: pg.PoolClient, session: RequestSession, deviceId: string, output: T
@@ -880,15 +883,20 @@ export async function withDistinctSegmentIds<T extends Pick<LocationEngineOutput
       .sort((left, right) => distanceFrom(left, at) - distanceFrom(right, at));
     return (nearest && renamed.get(nearest)) ?? id;
   };
+  // Its stops, its outing and the trips it would fall back to name them too.
+  const withStayIds = (trip: CommuteSegment): CommuteSegment => ({
+    ...trip,
+    fromStaySegmentId: stayId(trip.fromStaySegmentId, trip.startedAt),
+    toStaySegmentId: stayId(trip.toStaySegmentId, trip.stoppedAt),
+    ...(trip.stops && { stops: trip.stops.map((stop) => ({ ...stop, staySegmentId: stayId(stop.staySegmentId, stop.startedAt) })) }),
+    ...(trip.outingStayIds && { outingStayIds: trip.outingStayIds.map((id) => stayId(id, trip.startedAt)) }),
+    ...(trip.legs && { legs: trip.legs.map(withStayIds) })
+  });
   return {
     ...output,
     segmentUpserts: output.segmentUpserts.map((segment) => {
       const clientSegmentId = renamed.get(segment) ?? segment.clientSegmentId;
-      return segment.kind === "stay" ? { ...segment, clientSegmentId } : {
-        ...segment, clientSegmentId,
-        fromStaySegmentId: stayId(segment.fromStaySegmentId, segment.startedAt),
-        toStaySegmentId: stayId(segment.toStaySegmentId, segment.stoppedAt)
-      };
+      return segment.kind === "stay" ? { ...segment, clientSegmentId } : { ...withStayIds(segment), clientSegmentId };
     }),
     ...(output.openTrip && {
       openTrip: { ...output.openTrip, fromStaySegmentId: stayId(output.openTrip.fromStaySegmentId, output.openTrip.startedAt) }

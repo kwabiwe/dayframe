@@ -444,7 +444,8 @@ describe("Location replay decided commute endpoints", () => {
     slowAt: [700_000, 900_000, 1_300_000, 1_700_000, 2_100_000, 2_180_000], departAt: 2_200_000, returnAt: 2_288_000 };
 
   async function replayWithDecided(fixture: ReturnType<typeof physicalStopFixture>, decidedId: string,
-    canonical: Record<string, string | null | undefined>, persistenceProfile?: typeof LOCATION_REPLAY_SCALABILITY_PROFILE) {
+    canonical: Record<string, string | null | undefined>, persistenceProfile?: typeof LOCATION_REPLAY_SCALABILITY_PROFILE,
+    idsInUse: Array<{ id: string; startedAt: string; stoppedAt: string }> = []) {
     const local = runLocationEngine(fixture);
     const base = journeyReplayQuery(fixture as unknown as ReturnType<typeof journeyIdentityFixture>, [], [{
       id: "decided-row", clientSegmentId: decidedId, continuityStatus: "supported_by_visit", preservesManualCorrection: true
@@ -452,7 +453,7 @@ describe("Location replay decided commute endpoints", () => {
     const stayRows = local.segmentUpserts.filter((segment) => segment.kind === "stay" && segment.clientSegmentId !== decidedId)
       .map((segment) => ({ id: `db-${segment.clientSegmentId}`, clientSegmentId: segment.clientSegmentId }));
     const query = vi.fn(async (sql: string, params?: unknown[]) =>
-      sql.includes("decided stay bounds") ? { rows: [{ clientSegmentId: decidedId, ...canonical }] }
+      sql.includes("segment ids in use") ? { rows: idsInUse } : sql.includes("decided stay bounds") ? { rows: [{ clientSegmentId: decidedId, ...canonical }] }
         : sql.includes("insert into stay_segments") ? { rows: stayRows } : base(sql, params));
     const server = await replayLocationEvidence({ query } as never, {
       workspaceId: "workspace-private", userId: "user-private", authMode: "provider", scopes: []
@@ -495,6 +496,23 @@ describe("Location replay decided commute endpoints", () => {
       evidenceIds: ["back-0", "back-1", "back-2"]
     });
     expect(server.stayIds.get(stop.clientSegmentId)).toBe("decided-row");
+  });
+
+  it("keeps the trips, and their IDs, of a decided stop that took another ID because an old visit has its own (Codex r5)", async () => {
+    const fixture = physicalStopFixture(LONG_STOP);
+    const engine = runLocationEngine(fixture).segmentUpserts;
+    const stop = engine.find((segment) => segment.kind === "stay" && segment.placeMatchKind === "unknown")!;
+    const legs = engine.filter((segment) => segment.kind === "commute");
+    const canonical = { startedAt: physicalStopAt(665_000), stoppedAt: physicalStopAt(2_205_000) };
+    const renamed = `${stop.clientSegmentId}_2`;
+    const { server, commutes } = await replayWithDecided(fixture, renamed, canonical, undefined, [
+      { id: stop.clientSegmentId, startedAt: "2020-01-01T10:00:00.000Z", stoppedAt: "2020-01-01T11:00:00.000Z" }
+    ]);
+    expect(server.stayIds.get(renamed)).toBe("decided-row");
+    expect(commutes).toEqual([
+      expect.objectContaining({ clientSegmentId: legs[0].clientSegmentId, toStaySegmentId: renamed, stoppedAt: canonical.startedAt }),
+      expect.objectContaining({ clientSegmentId: legs[1].clientSegmentId, fromStaySegmentId: renamed, startedAt: canonical.stoppedAt })
+    ]);
   });
 
   it("holds a journey that re-derivation stretches over a decided motion-only journey (review round 4)", async () => {

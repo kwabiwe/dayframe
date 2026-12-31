@@ -50,11 +50,17 @@ describe("segment IDs that two visits share", () => {
   it("moves the trips that name a renamed visit with it, and tells two in one day's replay apart", async () => {
     const trip = {
       kind: "commute", clientSegmentId: "commute_a", fromStaySegmentId: fresh.clientSegmentId, toStaySegmentId: "stay_other",
-      startedAt: "2026-12-30T11:00:00.000Z", stoppedAt: "2026-12-30T11:30:00.000Z"
+      startedAt: "2026-12-30T11:00:00.000Z", stoppedAt: "2026-12-30T11:30:00.000Z",
+      stops: [{ staySegmentId: fresh.clientSegmentId, startedAt: "2026-12-30T10:00:00.000Z" }],
+      outingStayIds: [fresh.clientSegmentId, "stay_other"],
+      legs: [{ clientSegmentId: "leg", fromStaySegmentId: fresh.clientSegmentId, toStaySegmentId: "stay_other",
+        startedAt: "2026-12-30T11:00:00.000Z", stoppedAt: "2026-12-30T11:10:00.000Z" }]
     } as unknown as LocationSegment;
     const output = await distinct([], [old, fresh, trip], { fromStaySegmentId: fresh.clientSegmentId, startedAt: "2026-12-30T11:40:00.000Z" });
     expect(output.segmentUpserts.map((segment) => segment.clientSegmentId)).toEqual([old.clientSegmentId, `${old.clientSegmentId}_2`, "commute_a"]);
-    expect(output.segmentUpserts[2]).toMatchObject({ fromStaySegmentId: `${old.clientSegmentId}_2`, toStaySegmentId: "stay_other" });
+    expect(output.segmentUpserts[2]).toMatchObject({ fromStaySegmentId: `${old.clientSegmentId}_2`, toStaySegmentId: "stay_other",
+      stops: [{ staySegmentId: `${old.clientSegmentId}_2` }], outingStayIds: [`${old.clientSegmentId}_2`, "stay_other"],
+      legs: [{ clientSegmentId: "leg", fromStaySegmentId: `${old.clientSegmentId}_2`, toStaySegmentId: "stay_other" }] });
     expect(output.openTrip).toMatchObject({ fromStaySegmentId: `${old.clientSegmentId}_2` });
   });
 });
