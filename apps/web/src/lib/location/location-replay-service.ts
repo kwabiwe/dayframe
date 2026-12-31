@@ -342,18 +342,19 @@ export async function replayLocationEvidence(
 }
 
 type ProtectedSourceLink = {
+  segmentKind: "stay" | "commute";
   clientSegmentId: string; clientEvidenceId: string; kind: string;
   occurredAt: Date | string; startedAt: Date | string; stoppedAt: Date | string | null;
-  /** For a visit the person merged (or split since): when each original visit in it began. */
-  sourceStarts?: Array<Date | string> | null;
+  /** For a visit the person merged (or split since): when each original visit in it ran. */
+  sources?: Array<{ startedAt: Date | string; stoppedAt: Date | string | null }> | null;
 };
 
-/** When the visits behind a merged one began, through merges of merges and later splits; null for any other visit. */
-const MERGED_SOURCE_STARTS_SQL = `case when s.continuity_status = 'manual' then (
-             with recursive sources(id, started_at, parent_id, merged, depth) as (
-               select s.id, s.started_at, s.parent_segment_id, s.metadata -> 'mergedSegmentIds', 0
+/** When the visits behind a merged one ran, through merges of merges and later splits; null for any other visit. */
+const MERGED_SOURCES_SQL = `case when s.continuity_status = 'manual' then (
+             with recursive sources(id, started_at, stopped_at, parent_id, merged, depth) as (
+               select s.id, s.started_at, s.stopped_at, s.parent_segment_id, s.metadata -> 'mergedSegmentIds', 0
                union
-               select origin.id, origin.started_at, origin.parent_segment_id, origin.metadata -> 'mergedSegmentIds', sources.depth + 1
+               select origin.id, origin.started_at, origin.stopped_at, origin.parent_segment_id, origin.metadata -> 'mergedSegmentIds', sources.depth + 1
                  from sources
                  cross join lateral (
                    select sources.parent_id as id where sources.parent_id is not null
@@ -362,10 +363,13 @@ const MERGED_SOURCE_STARTS_SQL = `case when s.continuity_status = 'manual' then 
                     where original ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') ancestor
                  join stay_segments origin on origin.id = ancestor.id and origin.workspace_id = $1 and origin.user_id = $2
                 where sources.depth < ${LINEAGE_MAX_DEPTH})
-             select array_agg(started_at) from sources where depth > 0) end`;
+             select jsonb_agg(jsonb_build_object('startedAt', started_at, 'stoppedAt', stopped_at)) from sources where depth > 0) end`;
 
-/** Exact provenance plus the occupied portion, never name/time proximity alone. */
-function sharesProtectedPortion(segment: LocationSegment, link: ProtectedSourceLink) {
+/**
+ * Exact provenance plus the occupied portion, never name/time proximity alone. `sharing`: every segment
+ * made with this evidence now, which tells a visit whose arrival moved from a later episode of the same Visit.
+ */
+export function sharesProtectedPortion(segment: LocationSegment, link: ProtectedSourceLink, sharing: readonly LocationSegment[]) {
   if (segment.clientSegmentId === link.clientSegmentId) return false;
   // An open segment runs on to now: an open replacement can overlap decided history too (Codex r3 on #591).
   const start = Date.parse(iso(link.startedAt)!);
@@ -373,9 +377,19 @@ function sharesProtectedPortion(segment: LocationSegment, link: ProtectedSourceL
   const nextStart = Date.parse(segment.startedAt);
   const nextStop = segment.stoppedAt ? Date.parse(segment.stoppedAt) : Number.POSITIVE_INFINITY;
   if (!(Math.min(stop, nextStop) > Math.max(start, nextStart))) return false;
-  // A long Visit reused after departure cannot claim the later episode.
-  if (link.kind === "visit") return start === nextStart ||
-    (link.sourceStarts ?? []).some((source) => Date.parse(iso(source)!) === nextStart);
+  if (link.kind === "visit") {
+    const episodes = [{ start, stop }, ...(link.sources ?? []).map((source) => ({
+      start: Date.parse(iso(source.startedAt)!), stop: source.stoppedAt ? Date.parse(iso(source.stoppedAt)!) : Number.POSITIVE_INFINITY }))];
+    if (episodes.some((episode) => episode.start === nextStart)) return true;
+    if (link.segmentKind !== "stay" || segment.kind !== "stay") return false;
+    // A late reading can move an arrival. The first visit now made from this Visit within the decided time is
+    // still that visit; a long Visit reused after departure cannot claim the later episode.
+    return episodes.some((episode) => {
+      const within = (other: LocationSegment) => other.kind === "stay" && Date.parse(other.startedAt) < episode.stop &&
+        (other.stoppedAt ? Date.parse(other.stoppedAt) : Number.POSITIVE_INFINITY) > episode.start;
+      return within(segment) && !sharing.some((other) => within(other) && Date.parse(other.startedAt) < nextStart);
+    });
+  }
   if (!["standard_location", "significant_change"].includes(link.kind)) return false;
   const at = Date.parse(iso(link.occurredAt)!);
   // A single shared endpoint belongs to neither interval's interior.
@@ -429,10 +443,10 @@ async function excludeProtectedReplacements(
         // shares the bounded ID request, never a row predicate or a lock target.
         const reads = tables.map(table => {
           const column = table === "stay_segments" ? "stay_segment_id" : "commute_segment_id";
-          return `select s.client_segment_id as "clientSegmentId", le.client_evidence_id as "clientEvidenceId",
+          return `select '${table === "stay_segments" ? "stay" : "commute"}' as "segmentKind", s.client_segment_id as "clientSegmentId", le.client_evidence_id as "clientEvidenceId",
                   le.evidence_type as kind, le.occurred_at as "occurredAt",
                   s.started_at as "startedAt", s.stopped_at as "stoppedAt",
-                  ${table === "stay_segments" ? MERGED_SOURCE_STARTS_SQL : "null::timestamptz[]"} as "sourceStarts"
+                  ${table === "stay_segments" ? MERGED_SOURCES_SQL : "null::jsonb"} as sources
            from ${table} s
            join location_segment_evidence lse on lse.${column} = s.id
              and lse.workspace_id = s.workspace_id and lse.user_id = s.user_id
@@ -467,7 +481,7 @@ async function excludeProtectedReplacements(
   };
   const links = await protectedLinks(candidateEvidenceIds);
   for (const link of links) for (const candidate of byEvidence.get(link.clientEvidenceId) ?? []) {
-    if (sharesProtectedPortion(candidate, link)) held.add(candidate.clientSegmentId);
+    if (sharesProtectedPortion(candidate, link, byEvidence.get(link.clientEvidenceId) ?? [])) held.add(candidate.clientSegmentId);
   }
   // A journey only Motion & Fitness showed has no lineage, and one it timed can
   // hold its only route observation at an adjusted boundary, so the reads above
@@ -537,7 +551,7 @@ async function excludeProtectedReplacements(
   const uncheckedIds = [...new Set(rebuiltTimeAway.flatMap((segment) => segment.evidenceIds))].filter((id) => !byEvidence.has(id)).sort();
   const rebuiltLinks = [...links, ...(uncheckedIds.length ? await protectedLinks(uncheckedIds) : [])];
   const claimsDecided = (segment: LocationSegment) => rebuiltTimeAway.includes(segment) &&
-    rebuiltLinks.some((link) => segment.evidenceIds.includes(link.clientEvidenceId) && sharesProtectedPortion(segment, link));
+    rebuiltLinks.some((link) => segment.evidenceIds.includes(link.clientEvidenceId) && sharesProtectedPortion(segment, link, byEvidence.get(link.clientEvidenceId) ?? []));
   // A rebuild sees only its two endpoint stays, so it must never stretch time
   // away across another visit replay keeps: a saved or learned place, or an
   // unknown stay long enough to be its own Review (short stops stay allowed).

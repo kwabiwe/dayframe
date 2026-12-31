@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { replayLocationEvidence, withinDecidedEnds, withinEngineEligibility } from "./location-replay-service";
+import { replayLocationEvidence, sharesProtectedPortion, withinDecidedEnds, withinEngineEligibility } from "./location-replay-service";
 import { LOCATION_REPLAY_SCALABILITY_PROFILE } from "./location-replay-batching";
 import {
   journeyIdentityFixture, LOCATION_ENGINE_V2_CONFIG, PHYSICAL_STOP_PICKUP, physicalStopAt, physicalStopFixture, runLocationEngine,
-  type LocationEngineInput, type LocationEvidence
+  type LocationEngineInput, type LocationEvidence, type LocationSegment
 } from "@dayframe/shared";
 
 function journeyReplayQuery(
@@ -271,6 +271,37 @@ describe("Location replay physical stops", () => {
     ]);
     expect(JSON.stringify(trip)).not.toMatch(/latitude|longitude/i);
     expect(metadataOf("stay_segments").filter((metadata) => metadata.formation === "physical_stop")).toHaveLength(1);
+  });
+});
+
+describe("a decided visit's protection by the Visit it was made from", () => {
+  const T = (minutes: number) => new Date(Date.UTC(2026, 9, 20, 10, minutes)).toISOString();
+  const stay = (id: string, start: number, stop: number) =>
+    ({ kind: "stay", clientSegmentId: id, startedAt: T(start), stoppedAt: T(stop), evidenceIds: ["visit"] }) as unknown as LocationSegment;
+  const link = (start: number, stop: number, sources?: Array<[number, number]>) => ({
+    segmentKind: "stay" as const, clientSegmentId: "decided", clientEvidenceId: "visit", kind: "visit", occurredAt: T(start),
+    startedAt: T(start), stoppedAt: T(stop), sources: sources?.map(([from, to]) => ({ startedAt: T(from), stoppedAt: T(to) })) ?? null });
+  const held = (candidate: LocationSegment, decided: ReturnType<typeof link>, others: LocationSegment[] = []) =>
+    sharesProtectedPortion(candidate, decided, [candidate, ...others]);
+
+  it("holds the same visit when a late reading moves its arrival either way, merged or not", () => {
+    expect(held(stay("new", 79, 120), link(80, 120))).toBe(true);
+    expect(held(stay("new", 82, 120), link(80, 120))).toBe(true);
+    expect(held(stay("new", 79, 120), link(0, 120, [[0, 60], [80, 120]]))).toBe(true);
+  });
+
+  it("never holds a later episode of a long Visit, nor a visit outside the decided time", () => {
+    expect(held(stay("later", 90, 180), link(0, 180), [stay("first", 0, 60)])).toBe(false);
+    expect(held(stay("later", 90, 180), link(0, 60))).toBe(false);
+  });
+
+  it("holds a merged visit's later part though the same Visit made the earlier one", () => {
+    expect(held(stay("new", 89, 180), link(0, 180, [[0, 60], [90, 180]]), [stay("first", 0, 60)])).toBe(true);
+  });
+
+  it("leaves a trip that shares the Visit to its own evidence", () => {
+    const trip = { ...stay("trip", 60, 80), kind: "commute" } as unknown as LocationSegment;
+    expect(held(trip, link(0, 120))).toBe(false);
   });
 });
 

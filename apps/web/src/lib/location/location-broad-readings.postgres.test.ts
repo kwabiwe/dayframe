@@ -149,6 +149,10 @@ describeWithDatabase("broad readings across ingest and replay on disposable Post
     await reading("late", "standard_location", 705, null);
     await replay(deviceId, at(810));
     expect((await stays()).map((row) => row.id)).toEqual([merged]);
+    // One that moves the second visit's arrival is still that visit.
+    await reading("arrival", "standard_location", 679, null);
+    await replay(deviceId, at(815));
+    expect((await stays()).map((row) => row.id)).toEqual([merged]);
     // The late reading did change the second visit's ID: without the merge it is a new one.
     await db.query("delete from stay_segments where id = $1", [merged]);
     await replay(deviceId, at(820));
