@@ -33,12 +33,13 @@ import { validateManualTimeEntryWindow } from "@/lib/manual-time-entry";
 import type { BootstrapData } from "@/lib/queries";
 import { searchTaskSuggestions } from "@/lib/task-suggestion-search";
 import { shouldStartTimerFromEntrySubmit } from "@/lib/timer-entry-draft";
-import { DISCARD_RESTORE_REFUSALS, discardedBlockRestoreBlocker, quickActionTimerDraft, type TimerDraft } from "@/lib/timer-runtime";
+import { DISCARD_RESTORE_REFUSALS, discardedBlockRestoreBlocker, OUTGOING_DETAILS_BUSY_MESSAGE, quickActionTimerDraft, type TimerDraft } from "@/lib/timer-runtime";
 import { newBlockCommandId, runningSplitBounds } from "@/lib/time-entry-split";
 import { blockStyle } from "@/lib/block-style";
 import { alreadyRecordingToastMessage, switchedToastCopy } from "@/lib/blocks-toast-copy";
 import { parseCommand } from "@/lib/command-parse";
 import { hasOpenDialog, isTypingTarget } from "@/lib/keyboard-ownership";
+import { webOwnerKey } from "@/lib/web-owner";
 import { runningTabTitle, useRunningTabTitle } from "@/lib/running-tab-title";
 
 const TASK_SUGGESTION_LIMIT = 5;
@@ -80,6 +81,7 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
     createCategory,
     createManualEntry,
     deleteActiveTimer,
+    isSameBlock,
     joinSplitTimer,
     splitActiveTimer,
     isManualEntryOpen,
@@ -112,7 +114,8 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
   const [hashtagSuggestionsOpen, setHashtagSuggestionsOpen] = useState(false);
   const [startEditorOpen, setStartEditorOpen] = useState(false);
   const [timerActionsOpen, setTimerActionsOpen] = useState(false);
-  const [splitDialogOpen, setSplitDialogOpen] = useState(false);
+  /** The block, and whose, the Split dialog was opened for: it closes when any other runs. */
+  const [splitTarget, setSplitTarget] = useState<{ entryId: string; owner: string } | null>(null);
   const [switchSource, setSwitchSource] = useState<{
     entryId: string;
     workspaceId: string;
@@ -345,6 +348,7 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
   });
 
   if (!data) return null;
+  const owner = webOwnerKey({ userId: data.user?.id, workspaceId: data.workspace?.id });
 
   async function submitTimer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -449,7 +453,8 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
     if (!switchTarget && !active) setTimerDraft(draft);
     void started.then((outcome) => {
       if (!outcome.ok) {
-        if (switchTarget && (outcome.error === SWITCH_BLOCK_CHANGED || outcome.error === SWITCH_ACTIVITY_UNAVAILABLE)) {
+        if (outcome.error === OUTGOING_DETAILS_BUSY_MESSAGE ||
+          (switchTarget && (outcome.error === SWITCH_BLOCK_CHANGED || outcome.error === SWITCH_ACTIVITY_UNAVAILABLE))) {
           setCommandNotice(outcome.error);
         }
         return;
@@ -582,29 +587,34 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
     });
   }
 
+  function isSplitTarget(snapshot: BootstrapData | null | undefined) {
+    return Boolean(splitTarget && snapshot?.activeEntry && isSameBlock(snapshot.activeEntry.id, splitTarget.entryId) &&
+      webOwnerKey({ userId: snapshot.user?.id, workspaceId: snapshot.workspace?.id }) === splitTarget.owner);
+  }
+
   /**
    * Split for the running block (owner 28 Oct 2026, as Toggl): it ends at the chosen minute and its second
    * part keeps running with the same activity, description, tags and place. The toast offers Undo for its
    * five seconds, which puts the two back as one running block. Resolves with an error for the dialog.
    */
   async function splitRunningBlock(atMs: number): Promise<string | null> {
-    if (!active) return "There is no running block to split.";
+    if (!active || !splitTarget) return "There is no running block to split.";
     const name = timeEntryTitle({
       ...active,
       description: timerDraft.description.trim() || active.description,
       categoryName: timerDraft.categoryId ? selectedCategory?.name ?? active.categoryName : active.categoryName
     });
     const swatch = selectedCategory ? blockStyle(selectedCategory.color, selectedCategory.name) : undefined;
-    const outcome = await splitActiveTimer(atMs);
+    const outcome = await splitActiveTimer(atMs, splitTarget);
     if (!outcome.ok) {
-      // Nothing runs any more (the block went meanwhile): the dialog goes with it, so the reason is a notice.
-      if (!readShellData()?.activeEntry) {
-        setSplitDialogOpen(false);
+      // That block no longer runs (it went meanwhile): the dialog goes with it, so the reason is a notice.
+      if (!isSplitTarget(readShellData())) {
+        setSplitTarget(null);
         announce(outcome.error);
       }
       return outcome.error;
     }
-    setSplitDialogOpen(false);
+    setSplitTarget(null);
     // Back to "…" without its tip or ring, so at phone width the tip never covers Stop (owner, 28 Oct 2026).
     window.requestAnimationFrame(() => focusQuietly(timerActionsTriggerRef.current));
     // One command id for this Undo, Try again included: a repeat of one that was done is answered as done.
@@ -727,6 +737,8 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
 
         {/* The activity block opens the same Activities list as `@`, under the Description. */}
         <CategoryPicker
+          // Its Create form belongs to the workspace it was opened in.
+          key={owner}
           anchorRef={suggestionsRef}
           ariaLabelledBy="persistent-timer-category-label"
           categories={data.categories}
@@ -1047,7 +1059,7 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
                   onClick={() => {
                     if (!runningSplitBounds(active, Date.now())) return;
                     setTimerActionsOpen(false);
-                    setSplitDialogOpen(true);
+                    setSplitTarget({ entryId: active.id, owner });
                   }}
                   role="menuitem"
                   title={runningSplitBounds(active, Date.now()) ? undefined : "Split needs a block of two minutes or more"}
@@ -1158,13 +1170,13 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
         />
       ) : null}
 
-      {splitDialogOpen && active ? (
+      {active && isSplitTarget(data) ? (
         <RunningSplitDialog
           clock={clock}
           color={selectedCategory?.color ?? active.categoryColor}
           colorName={selectedCategory?.name ?? active.categoryName}
           entry={active}
-          onClose={() => setSplitDialogOpen(false)}
+          onClose={() => setSplitTarget(null)}
           onSplit={splitRunningBlock}
         />
       ) : null}

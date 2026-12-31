@@ -385,7 +385,7 @@ describe("Split for the running block (owner 28 Oct 2026)", () => {
     fireEvent.change(line, { target: { value: String(Date.parse("2026-08-14T09:45:20.000Z")) } });
     const confirm = Array.from(dialog.querySelectorAll("button")).find((button) => button.textContent?.startsWith("Split at"))!;
     await act(async () => { fireEvent.click(confirm); });
-    expect(runtime.splitActiveTimer).toHaveBeenCalledWith(Date.parse("2026-08-14T09:45:00.000Z"));
+    expect(runtime.splitActiveTimer).toHaveBeenCalledWith(Date.parse("2026-08-14T09:45:00.000Z"), { entryId: "running-entry", owner: expect.any(String) });
     expect(screen.queryByRole("dialog", { hidden: true, name: "Split running block" })).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("Split Plan launch at");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo" })); });
@@ -451,6 +451,29 @@ describe("Split for the running block (owner 28 Oct 2026)", () => {
     expect(screen.getByRole("status").textContent).toContain("already split and put back together");
   });
 
+  it("closes Split when another block or workspace takes over, and never splits what runs then", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-14T10:00:30.000Z"));
+    const open = async () => {
+      runtime = runtimeFixture({ activeEntry: timeEntry({ description: "Plan launch" }), description: "Plan launch" });
+      const view = render(<PersistentTimerBar />);
+      await act(async () => { fireEvent.click(screen.getByRole("menuitem", { hidden: true, name: "Split" })); });
+      expect(screen.queryByRole("dialog", { hidden: true, name: "Split running block" })).not.toBeNull();
+      return view;
+    };
+    const first = await open();
+    runtime = runtimeFixture({ activeEntry: timeEntry({ id: "another-block" }) });
+    first.rerender(<PersistentTimerBar />);
+    expect(screen.queryByRole("dialog", { hidden: true, name: "Split running block" })).toBeNull();
+    first.unmount();
+
+    const second = await open();
+    const moved = { ...(runtime.shellData as BootstrapData), workspace: { id: "other", name: "Other" } } as BootstrapData;
+    runtime = { ...runtime, shellData: moved, readShellData: vi.fn(() => moved) };
+    second.rerender(<PersistentTimerBar />);
+    expect(screen.queryByRole("dialog", { hidden: true, name: "Split running block" })).toBeNull();
+  });
+
   it("can't split a block under two minutes yet", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-08-14T09:01:30.000Z"));
@@ -493,6 +516,7 @@ function runtimeFixture(overrides: {
     createManualEntry: vi.fn().mockResolvedValue({ ok: true }),
     deleteActiveTimer: vi.fn().mockResolvedValue({ ok: true }),
     joinSplitTimer: vi.fn().mockResolvedValue({ ok: true }),
+    isSameBlock: (left: string, right: string) => left === right,
     splitActiveTimer: vi.fn().mockResolvedValue({ ok: true, entryId: "running-entry", newEntryId: "second-part", running: true }),
     isManualEntryOpen: false,
     isTimerBusy: false,

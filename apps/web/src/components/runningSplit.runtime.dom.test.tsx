@@ -445,7 +445,7 @@ function Harness({ initial }: { initial: BootstrapData }) {
     <output data-testid="error">{timerError ?? ""}</output>
     <button onClick={() => setTimerDraft((draft) => ({ ...draft, description: "Typed more" }))}>Type more</button>
     <button onClick={() => hydrate(initial)}>Hydrate</button>
-    <button onClick={() => void splitActiveTimer(SPLIT_AT)}>Split</button>
+    <button onClick={() => void splitActiveTimer(SPLIT_AT, { entryId: data!.activeEntry!.id, owner: `${data!.user.id}:${data!.workspace.id}` })}>Split</button>
     <button onClick={() => void joinSplitTimer({ entryId: FIRST, newEntryId: SECOND }).then((outcome) => setUndo(outcome.ok ? "ok" : outcome.error))}>Undo split</button>
     <output data-testid="active">{data?.activeEntry ? `${data.activeEntry.id}@${data.activeEntry.startedAt}` : "idle"}</output>
   </>;

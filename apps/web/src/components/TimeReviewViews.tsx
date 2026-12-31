@@ -1165,7 +1165,8 @@ export function CalendarReview({
   const firstVisibleDay = visibleDays[0];
   const selectionDaysKey = visibleDays.length === 1 ? `day:${formatCalendarDateKey(firstVisibleDay)}`
     : `week:${formatCalendarDateKey(addDays(firstVisibleDay, -((firstVisibleDay.getDay() + 6) % 7)))}`;
-  const selectionScopeKey = `${calendarHoursMode}:${selectionDaysKey}`;
+  // What is open belongs to the workspace it was opened in.
+  const selectionScopeKey = `${shellData ? webOwnerKey({ userId: shellData.user.id, workspaceId: shellData.workspace.id }) : ""}:${calendarHoursMode}:${selectionDaysKey}`;
   const visibleSelectedTarget = selectedTarget?.scopeKey === selectionScopeKey ? selectedTarget : null;
   const selectedEntry = visibleSelectedTarget?.kind === "entry"
     ? entries.find((entry) => entry.id === visibleSelectedTarget.entryId) ?? null

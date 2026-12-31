@@ -29,6 +29,7 @@ import { useBandScrolled } from "@/components/useBandScrolled";
 import { ModalDialog, PopoverPanel } from "@/components/ui/Primitives";
 import { clientFetch } from "@/lib/client-auth-fetch";
 import { beforeSessionChange } from "@/lib/session-change";
+import { webOwnerKey } from "@/lib/web-owner";
 import { basePaletteCommands, type PaletteCommand } from "@/lib/command-palette";
 import { isSearchShortcut, SEARCH_SHORTCUT_LABEL } from "@/lib/keyboard-shortcuts";
 import type { BootstrapData, CategoryRow, ReviewItemRow } from "@/lib/queries";
@@ -139,15 +140,28 @@ function AppShellContent({ children }: { children: ReactNode }) {
     loadDate,
     openManualEntry,
     refresh,
+    shellData,
     startTimer,
     toggleTimer
   } = useAppShellRuntime();
+  const shown = shellData ?? data;
+  const owner = shown ? webOwnerKey({ userId: shown.user.id, workspaceId: shown.workspace.id }) : "";
   const shellIdentity = data ? { userName: data.user.name, workspaceName: data.workspace.name } : null;
   // The phone button only shows initials, unlike the full desktop account label.
   const mobileProfileLabel = shellIdentity
     ? `${initials(shellIdentity.userName)}: profile and settings for ${shellIdentity.userName}`
     : "Profile and settings";
   const [overlay, setOverlay] = useState<Overlay>(null);
+  // Search, its results and its commands belong to the workspace it was opened in: another one closes it.
+  const [overlayOwner, setOverlayOwner] = useState(owner);
+  if (owner && overlayOwner !== owner) {
+    setOverlayOwner(owner);
+    if (overlay === "search") setOverlay(null);
+  }
+  const startFromSearch = useCallback((draft: Parameters<typeof startTimer>[0]) => startTimer(draft, {
+    guard: (snapshot) => webOwnerKey({ userId: snapshot.user.id, workspaceId: snapshot.workspace.id }) === owner
+      ? null : "The account or workspace changed. Start again in the current workspace."
+  }), [owner, startTimer]);
   const goToPending = useRef(false);
   const goToTimer = useRef<number | undefined>(undefined);
   const isTimeline = pathname === "/timeline";
@@ -171,7 +185,7 @@ function AppShellContent({ children }: { children: ReactNode }) {
     setOverlay(command.action.kind === "shortcuts" ? "help" : null);
     switch (command.action.kind) {
       case "start":
-        void startTimer(command.action.draft);
+        void startFromSearch(command.action.draft);
         return;
       case "navigate":
         router.push(command.action.href);
@@ -185,7 +199,7 @@ function AppShellContent({ children }: { children: ReactNode }) {
       case "shortcuts":
         return;
     }
-  }, [openManualEntry, resolvedTheme, router, startTimer]);
+  }, [openManualEntry, resolvedTheme, router, startFromSearch]);
   const showDateNavigation = pathname === "/timeline";
   const timelineState = useMemo(
     () => timelineStateFromSearchParams(searchParams),
@@ -422,7 +436,7 @@ function AppShellContent({ children }: { children: ReactNode }) {
           onRun={runPaletteCommand}
           onStartTyped={(description) => {
             setOverlay(null);
-            void startTimer({ categoryId: "", description, tagNames: [] });
+            void startFromSearch({ categoryId: "", description, tagNames: [] });
           }}
         />
       ) : null}

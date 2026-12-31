@@ -231,6 +231,9 @@ export function timerDetailEquivalent(field: TimerDetailField, left: TimerDraft,
  * The fields this tab's user changed: the draft compared with the server copy each field's edit
  * was based on (the base), never with whatever server copy is newest.
  */
+// Typing that keeps outrunning its own save: the block stays, with all of it, instead of switching without the end of it.
+export const OUTGOING_DETAILS_BUSY_MESSAGE = "This block’s details are still being typed. Switch again when you’ve finished.";
+
 export function timerDraftEditedFields(draft: TimerDraft, base: TimerDraft): TimerDetailField[] {
   return TIMER_DETAIL_FIELDS.filter((field) => !timerDetailEquivalent(field, draft, base));
 }

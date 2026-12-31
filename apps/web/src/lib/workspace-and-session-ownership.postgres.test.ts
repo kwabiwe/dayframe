@@ -191,9 +191,9 @@ describeWithDatabase("Workspace and session ownership on disposable PostgreSQL",
     expect(await stored()).toEqual([]);
 
     const result = await ingestLocationEvidence(batchOf([reading(20), reading(5)], unaware.historyMarker), mine.session);
-    // Both are acknowledged, so the phone drops them; only the later one is kept.
+    // The phone removed its earlier readings when it took the marker: a time before the clearing is a slow clock.
     expect(result.acknowledgedEvidenceIds).toEqual(["reading-20", "reading-5"]);
-    expect(await stored()).toEqual(["reading-5"]);
+    expect((await stored()).sort()).toEqual(["reading-20", "reading-5"]);
 
     // Made before the next clearing by a phone whose clock runs ahead, and sent (or sent again) after it.
     const batch = batchOf([{ ...reading(-1), clientEvidenceId: "reading-ahead" }], unaware.historyMarker);

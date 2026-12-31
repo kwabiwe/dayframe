@@ -67,6 +67,7 @@ vi.mock("@/lib/client-auth-fetch", () => ({
   })
 }));
 
+const { clientFetch } = await import("@/lib/client-auth-fetch");
 const { AppShellRuntimeProvider, useAppShellRuntime, useRuntimePageData } = await import("./AppShellRuntime");
 const { TimelineDeleteUndoProvider, useTimelineDeleteUndo } = await import("./useTimelineDeleteUndo");
 
@@ -452,6 +453,28 @@ describe("web Calendar data owner (stability audit WEB-UI-3/4/5/6)", () => {
     expect(probe.runtime!.dateLoadError).toBeNull();
     expect(probe.runtime!.isDateLoading).toBe(false);
     expect(shown()).toBe("workspace-B@2026-08-17#r1");
+  });
+
+  it("adds an activity, splits and keeps Add time open only for the workspace they were opened in", async () => {
+    render(tree());
+    await settle();
+    const inA = probe.runtime!;
+    const ownerA = `${inA.data!.user.id}:${inA.data!.workspace.id}`;
+    act(() => inA.openManualEntry());
+    expect(probe.runtime!.isManualEntryOpen).toBe(true);
+
+    server.workspace = "workspace-B";
+    await act(async () => { await probe.runtime!.refresh({ force: true }); });
+    expect(probe.runtime!.data?.workspace.id).toBe("workspace-B");
+    expect(probe.runtime!.isManualEntryOpen).toBe(false);
+    const before = vi.mocked(clientFetch).mock.calls.length;
+    expect(await inA.createCategory("From A")).toMatchObject({ ok: false });
+    expect(await probe.runtime!.splitActiveTimer(Date.now(), { entryId: "block-1", owner: ownerA })).toMatchObject({ ok: false });
+    expect(vi.mocked(clientFetch).mock.calls.length).toBe(before);
+
+    await act(async () => { await probe.runtime!.createCategory("From B"); });
+    const sent = vi.mocked(clientFetch).mock.calls.find(([url]) => url === "/api/categories");
+    expect(sent?.[1]?.headers).toMatchObject({ "x-dayframe-web-owner": `${probe.runtime!.data!.user.id}:workspace-B` });
   });
 
   it("after a workspace switch, the old workspace's cached days are never shown (WEB-UI-6)", async () => {

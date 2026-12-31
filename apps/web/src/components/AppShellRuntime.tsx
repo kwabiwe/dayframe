@@ -14,7 +14,7 @@ import {
   type TimerStateFingerprint
 } from "@dayframe/shared";
 import { clientFetch } from "@/lib/client-auth-fetch";
-import { setTabOwner, webOwnerKey } from "@/lib/web-owner";
+import { setTabOwner, WEB_OWNER_HEADER, webOwnerKey } from "@/lib/web-owner";
 import { joinSplitTimeEntries, newBlockCommandId, splitRunningTimeEntry } from "@/lib/time-entry-split";
 import { onBeforeSessionChange } from "@/lib/session-change";
 import { WEB_TIMER_POLL_SCOPE_HEADER, webTimerPollOwner, webTimerStatePollDelay } from "@/lib/timer-state-poll";
@@ -37,6 +37,7 @@ import { snapshotFitsViewerZone } from "@/lib/viewer-time-zone";
 import { timelineStateFromSearchParams } from "@/lib/timeline-view";
 import { goalDrafts } from "@/lib/goal-stepper";
 import {
+  OUTGOING_DETAILS_BUSY_MESSAGE,
   applyAuthoritativeActiveEntryVersion,
   applyOptimisticActiveEntryPatch,
   applyOptimisticTimerDelete,
@@ -92,6 +93,7 @@ type RuntimeContext = {
   clearDateLoadError: () => void;
   clearTimerError: () => void;
   closeManualEntry: () => void;
+  /** Creates it only in the workspace this copy of the function was drawn for. */
   createCategory: (name: string, color?: DayframePaletteKey, icon?: string) => Promise<CategoryMutationOutcome>;
   /** `commandId` names one draft: saving it again after a lost reply never adds a second block. */
   /** `owner` is the `userId:workspaceId` the block was typed for; the server refuses it for any other. */
@@ -99,9 +101,12 @@ type RuntimeContext = {
   deleteActiveTimer: () => Promise<MutationOutcome>;
   /**
    * Splits the running block at `atMs` (owner 28 Oct 2026, as Toggl): it ends there, and its second part
-   * keeps running with every detail. The outcome names both blocks, for Undo.
+   * keeps running with every detail. The outcome names both blocks, for Undo. `target` is the block and the
+   * `webOwnerKey` it was chosen for: any other running block is left alone.
    */
-  splitActiveTimer: (atMs: number) => Promise<ActiveSplitOutcome>;
+  splitActiveTimer: (atMs: number, target: { entryId: string; owner: string }) => Promise<ActiveSplitOutcome>;
+  /** Whether two ids are one block: a started block keeps its first id until the server's own arrives. */
+  isSameBlock: (left: string, right: string) => boolean;
   /** Undo of a split: puts the two blocks back as one (running again when the second part runs). */
   joinSplitTimer: (split: { entryId: string; newEntryId: string; commandId?: string }) => Promise<MutationOutcome>;
   data: BootstrapData | null;
@@ -382,7 +387,11 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     if (nextData) {
       const cache = dateDataCacheRef.current;
       if (dateDataCacheWorkspaceRef.current !== nextData.workspace.id) {
-        if (dateDataCacheWorkspaceRef.current !== null) workspaceGenerationRef.current += 1;
+        if (dateDataCacheWorkspaceRef.current !== null) {
+          workspaceGenerationRef.current += 1;
+          // Add time was opened, and typed, for the workspace being left.
+          setIsManualEntryOpen(false);
+        }
         cache.clear();
         dateDataCacheWorkspaceRef.current = nextData.workspace.id;
       }
@@ -863,6 +872,10 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   const serverEntryId = useCallback((entryId: string) => (
     isOptimisticTimerId(entryId) ? startHandoffsRef.current.get(entryId) ?? null : entryId
   ), []);
+
+  const isSameBlock = useCallback((left: string, right: string) => (
+    left === right || (serverEntryId(left) ?? left) === (serverEntryId(right) ?? right)
+  ), [serverEntryId]);
 
   // A save the server refused because the details changed elsewhere (409): the server's copy is
   // shown and becomes the base, and the refused edit is dropped.
@@ -1543,12 +1556,18 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     };
   }, []);
 
-  const splitActiveTimerUntracked = useCallback(async (atMs: number): Promise<ActiveSplitOutcome> => {
+  const splitActiveTimerUntracked = useCallback(async (
+    atMs: number, target: { entryId: string; owner: string }
+  ): Promise<ActiveSplitOutcome> => {
     const initial = dataRef.current;
     const requested = initial?.activeEntry;
-    if (!initial || !requested) return { ok: false, error: "There is no running block to split." };
-    const owner = captureSplitOwner(initial);
     const changedOwner = "The account or workspace changed. Check the current block before trying again.";
+    if (initial && webOwnerKey({ userId: initial.user.id, workspaceId: initial.workspace.id }) !== target.owner) {
+      return { ok: false, error: changedOwner };
+    }
+    if (!initial || !requested) return { ok: false, error: "There is no running block to split." };
+    if (!isSameBlock(requested.id, target.entryId)) return { ok: false, error: "That block is no longer running." };
+    const owner = captureSplitOwner(initial);
     // As Stop and Discard: a block whose Start is still in flight waits behind it, and a rejected Start
     // leaves nothing to split.
     if (!serverEntryId(requested.id)) {
@@ -1610,7 +1629,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       }
     }, owner.isCurrent));
     return result.ran ? result.value : { ok: false, error: "A block update is already in progress." };
-  }, [captureSplitOwner, commitData, endingWithLeftoverEdits, refresh, saveActiveDetails, serverEntryId, versionOf]);
+  }, [captureSplitOwner, commitData, endingWithLeftoverEdits, isSameBlock, refresh, saveActiveDetails, serverEntryId, versionOf]);
   const splitActiveTimer = useCallback(
     (...args: Parameters<typeof splitActiveTimerUntracked>) => trackTimerAction(() => splitActiveTimerUntracked(...args)),
     [splitActiveTimerUntracked, trackTimerAction]
@@ -1991,15 +2010,24 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     return result.ran ? result.value : { ok: false, error: "A block update is already in progress." };
   }, [refresh]);
 
+  const shownOwner = data?.user?.id ? webOwnerKey({ userId: data.user.id, workspaceId: data.workspace.id }) : null;
   const createCategory = useCallback(async (
     name: string,
     color?: DayframePaletteKey,
     icon?: string
   ): Promise<CategoryMutationOutcome> => {
+    const generation = workspaceGenerationRef.current;
+    const sameOwner = () => {
+      const current = dataRef.current;
+      return generation === workspaceGenerationRef.current && Boolean(current) &&
+        webOwnerKey({ userId: current!.user.id, workspaceId: current!.workspace.id }) === shownOwner;
+    };
+    const changedOwner = { ok: false, error: "The account or workspace changed. Open the list again to add an activity." } as const;
+    if (!shownOwner || !sameOwner()) return changedOwner;
     try {
       const response = await clientFetch("/api/categories", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [WEB_OWNER_HEADER]: shownOwner },
         body: JSON.stringify({ name, color, icon })
       });
       if (!response.ok) {
@@ -2009,6 +2037,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         };
       }
       const payload = (await response.json()) as { category?: CategoryRow };
+      if (!sameOwner()) return changedOwner;
       if (!payload.category) {
         return { ok: false, error: "The activity was created, but its details could not be loaded. Refresh and try again." };
       }
@@ -2023,7 +2052,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     } catch {
       return { ok: false, error: "Unable to create this activity. Check your connection and try again." };
     }
-  }, [commitData]);
+  }, [commitData, shownOwner]);
 
   const setProjectedEnds = useCallback((ends: ReadonlyMap<string, string>) => setProjectedEndsState((current) =>
     current.size === ends.size && [...ends].every(([id, at]) => current.get(id) === at) ? current : ends), []);
@@ -2050,6 +2079,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     deleteActiveTimer,
     joinSplitTimer,
     splitActiveTimer,
+    isSameBlock,
     data: selectedData,
     dateLoadError,
     hydrate,
@@ -2083,6 +2113,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
     deleteActiveTimer,
     joinSplitTimer,
     splitActiveTimer,
+    isSameBlock,
     data,
     dateLoadError,
     hydrate,
@@ -2152,9 +2183,7 @@ function detailsHold(entry: TimeEntryRow, base: TimerDraft, fields: TimerDetailF
 const DETAILS_CONFLICT_MESSAGE = "This block was changed in another window or device, so its latest details are shown.";
 const DETAILS_CONFLICT_SWITCH_MESSAGE = "Switched. The block you left was changed in another window or device, so your edit to it was not saved.";
 const DETAILS_CONFLICT_STOP_MESSAGE = "Stopped. This block was changed in another window or device, so it kept those details.";
-// Typing that keeps outrunning its own save: the block stays, with all of it, instead of switching without the end of it.
 const OUTGOING_DETAILS_MAX_SAVES = 5;
-const OUTGOING_DETAILS_BUSY_MESSAGE = "This block’s details are still being typed. Switch again when you’ve finished.";
 const DETAILS_FAILED_MESSAGE = "Block details were not saved. Your previous values were restored.";
 const DETAILS_UNCONFIRMED_MESSAGE = "tocblocs couldn’t confirm the block details. Your edits are still here.";
 const DETAILS_FAILED_STOP_MESSAGE = "Stopped. Its latest details could not be saved, so it kept its previous details.";

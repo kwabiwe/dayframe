@@ -102,17 +102,17 @@ export async function ingestLocationEvidence(
     );
     phase("effect");
     // Readings from before the person last cleared their history stay cleared, however late they arrive. The
-    // phone's own clock can't show that, so a batch must also carry the marker that clearing gave out: a phone
-    // that has not heard of it (or can't say so) sent readings from before it did.
+    // phone's own clock can't show that, so a batch must carry the marker that clearing gave out: a phone that
+    // has not heard of it (or can't say so) sent readings from before it did. One that carries it removed its
+    // earlier readings when it took the marker, so its clock (which may run behind) is not asked again.
     const { rows: [purge] } = await client.query<{ purgedAt: Date }>(
       `select purged_at as "purgedAt" from dayframe_sync.location_evidence_purges
        where workspace_id = $1 and user_id = $2`,
       [session.workspaceId, session.userId]
     );
     const historyMarker = purge?.purgedAt.toISOString();
-    const cleared = new Set(purge ? batch.evidence
-      .filter((item) => batch.historyMarker !== historyMarker || Date.parse(item.occurredAt) <= purge.purgedAt.getTime())
-      .map((item) => item.clientEvidenceId) : []);
+    const cleared = new Set(purge && batch.historyMarker !== historyMarker
+      ? batch.evidence.map((item) => item.clientEvidenceId) : []);
     const outsideWindow = new Set([...outsideReplayWindow, ...cleared]);
     observeLocationStage(options, "evidence_cleanup");
     await client.query(

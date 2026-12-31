@@ -31,7 +31,13 @@ vi.mock("@/components/AppShellRuntime", () => ({
   useAppShellRuntime: () => runtime
 }));
 vi.mock("@/components/PersistentTimerBar", () => ({ PersistentTimerBar: () => null }));
-vi.mock("@/components/blocks/CommandPalette", () => ({ CommandPalette: () => null }));
+const palette = vi.hoisted(() => ({ start: null as null | ((text: string) => void) }));
+vi.mock("@/components/blocks/CommandPalette", () => ({
+  CommandPalette: ({ onStartTyped }: { onStartTyped: (text: string) => void }) => {
+    palette.start = onStartTyped;
+    return <div data-testid="palette" />;
+  }
+}));
 vi.mock("@/components/location/useClashesBeyondCap", () => ({ useClashesBeyondCap: () => [] }));
 vi.mock("@/components/location/ListChecks", () => ({
   CheckDecisionsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -87,5 +93,27 @@ describe("Alt+← with a Calendar tap while its period loads (Codex r4 on #625)"
       await Promise.resolve();
     });
     expect(new URLSearchParams(window.location.search).get("date")).toBe("2026-10-28");
+  });
+});
+
+describe("Search opened for one workspace", () => {
+  it("closes when the tab moves to another, and its late choice starts nothing there", async () => {
+    const shell = (workspace: string) => ({ categories: [], reviewItems: [], stats: {}, user: { id: "u", name: "Pat" }, workspace: { id: workspace, name: workspace } });
+    runtime.data = shell("a");
+    runtime.startTimer.mockClear();
+    const { AppShell } = await import("./AppShell");
+    const view = render(<AppShell><p>Page</p></AppShell>);
+    await act(async () => undefined);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true })); });
+    expect(view.queryByTestId("palette")).not.toBeNull();
+    const late = palette.start!;
+    runtime.data = shell("b");
+    view.rerender(<AppShell><p>Page</p></AppShell>);
+    expect(view.queryByTestId("palette")).toBeNull();
+    act(() => late("Private to a"));
+    const guard = runtime.startTimer.mock.calls[0][1].guard;
+    expect(guard(shell("b"))).toMatch(/workspace changed/);
+    expect(guard(shell("a"))).toBeNull();
+    runtime.data = null;
   });
 });
