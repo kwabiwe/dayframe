@@ -892,7 +892,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
   const detailsOutcomeRef = useRef<{ seq: number; entryId: string; conflict: boolean; error: string | null }>(
     { seq: 0, entryId: "", conflict: false, error: null }
   );
-  const pendingStopRef = useRef<Promise<MutationOutcome> | null>(null);
+  const pendingStopRef = useRef<{ stopping: Promise<MutationOutcome>; entryId: string; generation: number } | null>(null);
   const [isStopPending, setIsStopPending] = useState(false);
   // Every description write this tab sends is numbered: only the newest may retry after a 409 that
   // only its version caused; an older one (a hung save a Stop went past) is dropped (Codex r3).
@@ -1364,7 +1364,8 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       setIsTimerBusy(true);
       setTimerError(null);
       refreshRequestRef.current += 1;
-      commitData(applyOptimisticTimerStop(snapshot, new Date().toISOString()), "optimistic");
+      const stopped = applyOptimisticTimerStop(snapshot, new Date().toISOString());
+      commitData(stopped, "optimistic");
 
       try {
         if (fields.length) {
@@ -1414,10 +1415,14 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         return { ok: true } as const;
       } catch (error) {
         if (!sameOwner()) return { ok: false, error: changedOwner } as const;
-        // The block comes back with the edits it had (the rollback draft), not its saved details.
-        rollbackDraftRef.current = { draft: draftSnapshot, entryId: activeEntry.id };
-        commitData(snapshot, "optimistic");
-        setTimerDraft(draftSnapshot);
+        // The block comes back with the edits it had (the rollback draft), not its saved details. A block that
+        // started elsewhere meanwhile stays, with what was typed for it.
+        const current = dataRef.current!;
+        if (!current.activeEntry || isSameBlock(current.activeEntry.id, activeEntry.id)) {
+          rollbackDraftRef.current = { draft: draftSnapshot, entryId: activeEntry.id };
+          commitData(current === stopped ? snapshot : applyServerTimerBlocks(current, [activeEntry]), "optimistic");
+          setTimerDraft(draftSnapshot);
+        }
         const message = errorMessage(error, "Unable to stop the block.");
         setTimerError(message);
         return { ok: false, error: message } as const;
@@ -1430,18 +1435,25 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       await refresh({ force: true });
     }
     return result.ran ? result.value : { ok: false, error: "A block update is already in progress." };
-  }, [baseFor, commitData, pendingOwner, refresh, sendDetailsPatch, serverEntryId, setTimerDraft, versionOf]);
+  }, [baseFor, commitData, isSameBlock, pendingOwner, refresh, sendDetailsPatch, serverEntryId, setTimerDraft, versionOf]);
 
-  // One Stop at a time: pressing again while one waits or runs joins it (no stacked waiters).
+  // One Stop per block: pressing again while it waits or runs joins it (no stacked waiters). A block that
+  // appears while the last Stop still reloads is another block, and gets its own.
   const stopTimer = useCallback((input: TimerDraftInput = {}): Promise<MutationOutcome> => {
-    if (pendingStopRef.current) return pendingStopRef.current;
+    const entryId = dataRef.current?.activeEntry?.id;
+    const pending = pendingStopRef.current;
+    if (pending && pending.generation === workspaceGenerationRef.current && (!entryId ||
+        isSameBlock(entryId, pending.entryId) || splitSuccessorsRef.current.get(pending.entryId) === entryId)) {
+      return pending.stopping;
+    }
     const stopping = trackTimerAction(() => stopTimerNow(input)).finally(() => {
-      if (pendingStopRef.current === stopping) pendingStopRef.current = null;
+      if (pendingStopRef.current?.stopping !== stopping) return;
+      pendingStopRef.current = null;
       setIsStopPending(false);
     });
-    pendingStopRef.current = stopping;
+    if (entryId) pendingStopRef.current = { stopping, entryId, generation: workspaceGenerationRef.current };
     return stopping;
-  }, [stopTimerNow, trackTimerAction]);
+  }, [isSameBlock, stopTimerNow, trackTimerAction]);
 
   const deleteActiveTimerUntracked = useCallback(async (): Promise<MutationOutcome> => {
     const original = dataRef.current;
@@ -1912,6 +1924,12 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       const ownId = expected.includes(activeId) || expected.some((id) => serverEntryId(id) === activeId);
       if (!ownId) return { ok: false, error: "That block is no longer running." };
     }
+    const activeEntry = snapshot.activeEntry;
+    const generation = workspaceGenerationRef.current;
+    const stillShown = () => {
+      const current = dataRef.current?.activeEntry;
+      return Boolean(current) && generation === workspaceGenerationRef.current && isSameBlock(current!.id, activeEntry.id);
+    };
     const draft = draftRef.current;
     const base = baseFor(snapshot.activeEntry);
     // The new start time, plus only the details this tab's user edited (with their base values).
@@ -1922,7 +1940,17 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       setTimerError(null);
       refreshRequestRef.current += 1;
       detailsSavesInFlightRef.current += 1;
-      commitData(applyOptimisticActiveEntryPatch(snapshot, sending, startedAt), "optimistic");
+      const optimistic = applyOptimisticActiveEntryPatch(snapshot, sending, startedAt);
+      commitData(optimistic, "optimistic");
+      /** Only this edit is taken back: a newer copy of the block, or another block and its draft, stays. */
+      const rollBack = () => {
+        if (!stillShown()) return;
+        const current = dataRef.current!;
+        if (current.activeEntry === optimistic.activeEntry) {
+          commitData(applyServerActiveEntry(current, activeEntry.id, activeEntry), "optimistic");
+        }
+        setTimerDraftBase(base, current.activeEntry!.id);
+      };
       if (patch) setTimerDraftBase(timerDraftBaseAfterSave(base, draft, patch.fields), snapshot.activeEntry!.id);
       try {
         // A block shown at its optimistic id right after an accepted Start is edited at its real id
@@ -1936,15 +1964,14 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
           "Unable to update start time"
         );
         if (saved.kind === "conflict") {
-          if (!adoptServerDetails(snapshot.activeEntry!.id, saved.entry)) {
-            commitData(snapshot, "optimistic");
-            setTimerDraftBase(base, snapshot.activeEntry!.id);
+          if (stillShown()) {
+            if (!adoptServerDetails(dataRef.current!.activeEntry!.id, saved.entry)) rollBack();
+            setTimerError(DETAILS_CONFLICT_MESSAGE);
           }
-          setTimerError(DETAILS_CONFLICT_MESSAGE);
           return { ok: false, error: DETAILS_CONFLICT_MESSAGE } as const;
         }
         if (saved.kind === "refused") throw new Error(saved.error);
-        if (saved.updatedAt && dataRef.current) {
+        if (saved.updatedAt && dataRef.current && stillShown()) {
           commitData(
             applyAuthoritativeActiveEntryVersion(dataRef.current, snapshot.activeEntry!.id, saved.updatedAt),
             "canonical"
@@ -1952,10 +1979,11 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
         }
         return { ok: true } as const;
       } catch (error) {
-        commitData(snapshot, "optimistic");
-        setTimerDraftBase(base, snapshot.activeEntry!.id);
         const message = errorMessage(error, "Unable to update the start time.");
-        setTimerError(message);
+        if (stillShown()) {
+          rollBack();
+          setTimerError(message);
+        }
         return { ok: false, error: message } as const;
       } finally {
         detailsSavesInFlightRef.current -= 1;
@@ -1966,7 +1994,7 @@ export function AppShellRuntimeProvider({ children }: { children: React.ReactNod
       await refresh({ force: true });
     }
     return result.ran ? result.value : { ok: false, error: "A block update is already in progress." };
-  }, [adoptServerDetails, baseFor, commitData, deliverRunningEdit, refresh, serverEntryId, setTimerDraftBase]);
+  }, [adoptServerDetails, baseFor, commitData, deliverRunningEdit, isSameBlock, refresh, serverEntryId, setTimerDraftBase]);
   const updateActiveStartTime = useCallback(
     (...args: Parameters<typeof updateActiveStartTimeUntracked>) => trackTimerAction(() => updateActiveStartTimeUntracked(...args)),
     [updateActiveStartTimeUntracked, trackTimerAction]

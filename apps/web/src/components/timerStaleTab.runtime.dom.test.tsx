@@ -16,7 +16,7 @@ import { WEB_TIMER_DISCARD_OWNER_HEADER } from "@/lib/time-entry-details-precond
 // match.
 
 type Details = { categoryId: string | null; description: string | null; tagNames: string[] };
-type Hold = "patch" | "start" | "bootstrap" | "discard";
+type Hold = "patch" | "start" | "bootstrap" | "discard" | "stop";
 
 const server = {
   entry: null as TimeEntryRow | null,
@@ -26,6 +26,10 @@ const server = {
   dropDiscardReply: false,
   stallDiscardReply: false,
   refuseDiscard: false,
+  /** Every Stop, by the block it names. */
+  stops: [] as string[],
+  refuseStop: false,
+  refusePatch: false,
   posts: [] as Record<string, unknown>[],
   conflicts: 0,
   /** 409s caused by a stale `expectedUpdatedAt` alone. */
@@ -65,6 +69,7 @@ vi.mock("@/lib/client-auth-fetch", () => ({
       server.patches.push({ url, body });
       if (url !== `/api/time-entries/${server.entry?.id}`) return reply(404, { error: "Block not found." });
       await maybeHold("patch");
+      if (server.refusePatch) return reply(500, { error: "Start time refused." });
       const { expectedDetails, expectedUpdatedAt, ...sent } = body as Partial<Details> & {
         expectedDetails?: Partial<Details>;
         expectedUpdatedAt?: string;
@@ -113,6 +118,15 @@ vi.mock("@/lib/client-auth-fetch", () => ({
       });
       return reply(200, { timeEntryId: server.entry.id });
     }
+    if (method === "POST" && url === "/api/events") {
+      const body = JSON.parse(String(init?.body)) as { type: string; rawPayload: { targetEntryId: string } };
+      if (body.type !== "timer_stop") return reply(500, {});
+      server.stops.push(body.rawPayload.targetEntryId);
+      await maybeHold("stop");
+      if (server.refuseStop) return reply(409, { error: "Stop refused." });
+      if (server.entry?.id === body.rawPayload.targetEntryId) server.entry = null;
+      return reply(200, { ok: true });
+    }
     return reply(500, {});
   })
 }));
@@ -133,6 +147,9 @@ beforeEach(() => {
   server.dropDiscardReply = false;
   server.stallDiscardReply = false;
   server.refuseDiscard = false;
+  server.stops = [];
+  server.refuseStop = false;
+  server.refusePatch = false;
   server.posts = [];
   server.conflicts = 0;
   server.versionConflicts = 0;
@@ -424,6 +441,51 @@ describe("Codex r1 on #387", () => {
     await wait(300);
     const alert = tab.container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain("your edit to it was not saved");
+  });
+});
+
+describe("a block that started elsewhere meanwhile is another block", () => {
+  it("gets its own Stop while the last one still reloads", async () => {
+    server.entry = entry({ id: "original" });
+    const tab = await openTab();
+    server.holdNext = "bootstrap";
+    let first!: Promise<unknown>;
+    act(() => { first = tab.runtime().stopTimer(); });
+    await waitFor(() => expect(server.stops).toHaveLength(1));
+    await waitFor(() => expect(server.release).not.toBeNull());
+    const releaseReload = server.release!;
+    server.entry = entry({ id: "newer", description: "Recording elsewhere" });
+    await tab.refresh();
+    expect(tab.runtime().shellData?.activeEntry?.id).toBe("newer");
+    let second!: Promise<unknown>;
+    act(() => { second = tab.runtime().stopTimer(); });
+    expect(second).not.toBe(first);
+    await act(async () => { releaseReload(); await first; await second; });
+    expect(server.stops).toEqual(["original", "newer"]);
+    expect(server.entry).toBeNull();
+  });
+
+  it("stays, with its draft, when the original's Stop or start time is refused", async () => {
+    for (const action of ["stop", "start time"] as const) {
+      server.entry = entry({ id: "original", description: "Before" });
+      server.refuseStop = server.refusePatch = true;
+      const tab = await openTab();
+      server.holdNext = action === "stop" ? "stop" : "patch";
+      server.release = null;
+      let acting!: Promise<unknown>;
+      act(() => {
+        acting = action === "stop" ? tab.runtime().stopTimer() : tab.runtime().updateActiveStartTime("2026-08-17T08:30:00.000Z");
+      });
+      await waitFor(() => expect(server.release).not.toBeNull());
+      const release = server.release! as () => void;
+      server.entry = entry({ id: "newer", description: "Recording elsewhere" });
+      await tab.refresh();
+      expect(tab.runtime().shellData?.activeEntry?.id, action).toBe("newer");
+      await act(async () => { release(); await acting; });
+      expect(tab.runtime().shellData?.activeEntry?.id, action).toBe("newer");
+      expect(tab.input.value, action).toBe("Recording elsewhere");
+      tab.unmount();
+    }
   });
 });
 

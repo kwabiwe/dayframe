@@ -80,6 +80,22 @@ describe("Add time with a future day selected", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add time manually" }));
   });
 
+  it("a save that finishes after a workspace switch never closes the Add time opened since", async () => {
+    runtime = runtimeFixture("2026-10-14");
+    let saved!: (result: { ok: true }) => void;
+    runtime.createManualEntry = vi.fn(() => new Promise((resolve) => { saved = resolve; }));
+    const { rerender } = render(<PersistentTimerBar />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add block" })); });
+    const other = runtimeFixture("2026-10-14");
+    (other.shellData as BootstrapData).workspace.id = "workspace-b";
+    other.closeManualEntry = runtime.closeManualEntry as typeof other.closeManualEntry;
+    runtime = other;
+    rerender(<PersistentTimerBar />);
+    await act(async () => { saved({ ok: true }); });
+    expect(runtime.closeManualEntry).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "New block" })).not.toBeNull();
+  });
+
   it("adds the block through Add time's own rules", async () => {
     runtime = runtimeFixture("2026-10-14");
     render(<PersistentTimerBar />);

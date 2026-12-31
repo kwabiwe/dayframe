@@ -1183,6 +1183,7 @@ export function PersistentTimerBar({ workspaceMode = false, onToday = false }: {
 
       {isManualEntryOpen ? (
         <ManualEntryEditor
+          key={`${data.user.id}:${data.workspace.id}`}
           data={data}
           fallbackFocus={() => addTimeButtonRef.current ?? descriptionInputRef.current}
           isBusy={isTimerBusy}
@@ -1226,6 +1227,12 @@ function ManualEntryEditor({
   // Fixed for this opening, so a re-render never moves the draft under the person.
   const [capturedNow] = useState(() => new Date());
   const [source] = useState(() => manualEntrySource(data.dateRange.selectedDate));
+  // A save that finishes after this editor closed (a workspace switch) never closes one opened since.
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => { isOpen.current = false; };
+  }, []);
 
   async function save(plan: CalendarEntryCompactCreatePlan, commandId: string, owner: string) {
     const { startedAt, stoppedAt } = plan.input;
@@ -1250,7 +1257,7 @@ function ManualEntryEditor({
       categories={data.categories}
       fallbackFocus={fallbackFocus}
       isTimerBusy={isBusy}
-      onClose={onClose}
+      onClose={() => { if (isOpen.current) onClose(); }}
       onCreateCategory={onCreateCategory}
       onSave={save}
       owner={`${data.user.id}:${data.workspace.id}`}

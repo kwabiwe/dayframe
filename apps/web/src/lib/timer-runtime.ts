@@ -467,9 +467,13 @@ export async function runTimerStartMutation({
       const keptDraft = acceptedSnapshot.activeEntry
         ? timerDraftForEntry(acceptedSnapshot.activeEntry)
         : timerDraftsEqual(latestDraft, draft) ? draft : latestDraft;
-      onRollback?.(keptDraft, acceptedSnapshot.activeEntry?.id ?? null);
-      commit(acceptedSnapshot);
-      setDraft(keptDraft);
+      // Another block that started elsewhere meanwhile stays, with what was typed for it.
+      const shown = getCurrentSnapshot?.()?.activeEntry;
+      if (!shown || shown.id === startedEntryId || shown.id === acceptedSnapshot.activeEntry?.id) {
+        onRollback?.(keptDraft, acceptedSnapshot.activeEntry?.id ?? null);
+        commit(acceptedSnapshot);
+        setDraft(keptDraft);
+      }
       const message = timerStartErrorMessage(error);
       setError(message);
       return { ok: false, error: message } as const;
