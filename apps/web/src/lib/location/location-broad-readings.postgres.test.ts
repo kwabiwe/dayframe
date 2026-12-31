@@ -85,13 +85,13 @@ describeWithDatabase("broad readings across ingest and replay on disposable Post
     }
   }
 
-  async function replay(deviceId: string) {
+  async function replay(deviceId: string, processingAt = at(200)) {
     const { replayLocationEvidence } = await import("./location-replay-service");
     const client = await database!.connect();
     try {
       await client.query("begin");
       await replayLocationEvidence(client, session, {
-        deviceId, algorithmVersion: config.algorithmVersion, processingAt: at(200),
+        deviceId, algorithmVersion: config.algorithmVersion, processingAt,
         persistenceProfile: LOCATION_REPLAY_SCALABILITY_PROFILE
       });
       await client.query("commit");
@@ -117,6 +117,42 @@ describeWithDatabase("broad readings across ingest and replay on disposable Post
     await seed("device-seen", true);
     expect(await legModes("device-quiet")).toEqual(["underground"]);
     expect(await legModes("device-seen")).toEqual([]);
+  }, 30_000);
+
+  it("never offers part of a merged visit again when a late reading changes its ID", async () => {
+    const deviceId = "device-merged-visit";
+    const db = database!;
+    const reading = (id: string, kind: string, minute: number, end: number | null, metres = 400) => db.query(
+      `insert into location_evidence (workspace_id, user_id, device_id, client_evidence_id, client_batch_id, evidence_type, occurred_at, ended_at,
+         coordinate, horizontal_accuracy_m, accepted, algorithm_version, time_zone, is_simulated, expires_at)
+       values ($1, $2, $3, $4, 'batch-1', $5, $6, $7, ST_SetSRID(ST_MakePoint($8, $9), 4326)::geography, 10, true, $10, 'UTC', false, $11)`,
+      [workspaceId, userId, deviceId, id, kind, at(minute), end == null ? null : at(end), along(metres).longitude, along(metres).latitude, config.algorithmVersion, at(60 * 24 * 30)]);
+    const stays = async () => (await db.query<{ id: string; segment: string; start: Date; status: string }>(
+      `select id, client_segment_id as segment, started_at as start, continuity_status as status from stay_segments
+       where workspace_id = $1 and device_id = $2 and status <> 'superseded' order by started_at`, [workspaceId, deviceId])).rows;
+    await reading("visit-1", "visit", 600, 660, 0);
+    await reading("visit-2", "visit", 680, 720);
+    await replay(deviceId, at(800));
+    const originals = await stays();
+    expect(originals.map((row) => row.start.toISOString())).toEqual([at(600), at(680)]);
+    // As the Review merge does it.
+    const ids = originals.map((row) => row.id);
+    const merged = (await db.query<{ id: string }>(
+      `insert into stay_segments (workspace_id, user_id, device_id, client_segment_id, algorithm_version, status, source, started_at, stopped_at,
+         centre, sample_count, confidence, continuity_status, parent_segment_id, metadata)
+       select workspace_id, user_id, device_id, 'stay_merged', algorithm_version, 'finalised', 'manual_merge', $1, $2,
+         centre, sample_count, confidence, 'manual', id, jsonb_build_object('mergedSegmentIds', $3::text[]) from stay_segments where id = $4 returning id`,
+      [at(600), at(720), ids, ids[0]])).rows[0]!.id;
+    await db.query("update stay_segments set status = 'superseded', superseded_by_segment_id = $1 where id = any($2::uuid[])", [merged, ids]);
+    await db.query("update location_segment_evidence set stay_segment_id = $1 where stay_segment_id = any($2::uuid[])", [merged, ids]);
+
+    await reading("late", "standard_location", 705, null);
+    await replay(deviceId, at(810));
+    expect((await stays()).map((row) => row.id)).toEqual([merged]);
+    // The late reading did change the second visit's ID: without the merge it is a new one.
+    await db.query("delete from stay_segments where id = $1", [merged]);
+    await replay(deviceId, at(820));
+    expect((await stays()).map((row) => row.segment)).not.toContain(originals[1]!.segment);
   }, 30_000);
 
   it("preserves unchanged links and replaces only a changed segment's links", async () => {

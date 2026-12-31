@@ -34,6 +34,7 @@ import { OPEN_TRIP_ORIGIN_LOOKBACK_MS } from "./open-trip-window";
 import type { RequestSession } from "../session";
 import { reviewLeavesSegmentToReplay, SUPERSEDED_REVIEW_SCOPE } from "./location-review-supersession";
 import { withTimelineCorrections } from "./location-timeline-corrections";
+import { LINEAGE_MAX_DEPTH } from "./location-groups";
 import {
   autoLogStayTiming, autoLoggedUneditedSql, lockAutoLoggedBlocks, retireAutoLoggedMissingStays, type AutoLogOrphan, type AutoLogReconciliation
 } from "./location-auto-log";
@@ -343,7 +344,25 @@ export async function replayLocationEvidence(
 type ProtectedSourceLink = {
   clientSegmentId: string; clientEvidenceId: string; kind: string;
   occurredAt: Date | string; startedAt: Date | string; stoppedAt: Date | string | null;
+  /** For a visit the person merged (or split since): when each original visit in it began. */
+  sourceStarts?: Array<Date | string> | null;
 };
+
+/** When the visits behind a merged one began, through merges of merges and later splits; null for any other visit. */
+const MERGED_SOURCE_STARTS_SQL = `case when s.continuity_status = 'manual' then (
+             with recursive sources(id, started_at, parent_id, merged, depth) as (
+               select s.id, s.started_at, s.parent_segment_id, s.metadata -> 'mergedSegmentIds', 0
+               union
+               select origin.id, origin.started_at, origin.parent_segment_id, origin.metadata -> 'mergedSegmentIds', sources.depth + 1
+                 from sources
+                 cross join lateral (
+                   select sources.parent_id as id where sources.parent_id is not null
+                   union
+                   select original::uuid from jsonb_array_elements_text(coalesce(sources.merged, '[]'::jsonb)) original
+                    where original ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') ancestor
+                 join stay_segments origin on origin.id = ancestor.id and origin.workspace_id = $1 and origin.user_id = $2
+                where sources.depth < ${LINEAGE_MAX_DEPTH})
+             select array_agg(started_at) from sources where depth > 0) end`;
 
 /** Exact provenance plus the occupied portion, never name/time proximity alone. */
 function sharesProtectedPortion(segment: LocationSegment, link: ProtectedSourceLink) {
@@ -355,7 +374,8 @@ function sharesProtectedPortion(segment: LocationSegment, link: ProtectedSourceL
   const nextStop = segment.stoppedAt ? Date.parse(segment.stoppedAt) : Number.POSITIVE_INFINITY;
   if (!(Math.min(stop, nextStop) > Math.max(start, nextStart))) return false;
   // A long Visit reused after departure cannot claim the later episode.
-  if (link.kind === "visit") return start === nextStart;
+  if (link.kind === "visit") return start === nextStart ||
+    (link.sourceStarts ?? []).some((source) => Date.parse(iso(source)!) === nextStart);
   if (!["standard_location", "significant_change"].includes(link.kind)) return false;
   const at = Date.parse(iso(link.occurredAt)!);
   // A single shared endpoint belongs to neither interval's interior.
@@ -411,7 +431,8 @@ async function excludeProtectedReplacements(
           const column = table === "stay_segments" ? "stay_segment_id" : "commute_segment_id";
           return `select s.client_segment_id as "clientSegmentId", le.client_evidence_id as "clientEvidenceId",
                   le.evidence_type as kind, le.occurred_at as "occurredAt",
-                  s.started_at as "startedAt", s.stopped_at as "stoppedAt"
+                  s.started_at as "startedAt", s.stopped_at as "stoppedAt",
+                  ${table === "stay_segments" ? MERGED_SOURCE_STARTS_SQL : "null::timestamptz[]"} as "sourceStarts"
            from ${table} s
            join location_segment_evidence lse on lse.${column} = s.id
              and lse.workspace_id = s.workspace_id and lse.user_id = s.user_id
@@ -845,7 +866,10 @@ export async function withDistinctSegmentIds<T extends Pick<LocationEngineOutput
 ): Promise<T> {
   if (!output.segmentUpserts.length) return output;
   const alternatives = (id: string) => Array.from({ length: SEGMENT_ID_ALTERNATIVES }, (_, index) => index ? `${id}_${index + 1}` : id);
-  const candidates = [...new Set(output.segmentUpserts.flatMap((segment) => alternatives(segment.clientSegmentId)))];
+  // A trip's legs take its place when it can't be kept, so their IDs are theirs alone too.
+  const tripOfLeg = new Map<LocationSegment, LocationSegment>(output.segmentUpserts.flatMap((segment) =>
+    segment.kind === "commute" ? (segment.legs ?? []).map((leg) => [leg, segment] as const) : []));
+  const candidates = [...new Set([...output.segmentUpserts, ...tripOfLeg.keys()].flatMap((segment) => alternatives(segment.clientSegmentId)))];
   const { rows } = await client.query<{ id: string; startedAt: Date | string; stoppedAt: Date | string }>(
     `/* segment ids in use */
      select client_segment_id as id, started_at as "startedAt", coalesce(stopped_at, started_at) as "stoppedAt" from stay_segments
@@ -864,12 +888,15 @@ export async function withDistinctSegmentIds<T extends Pick<LocationEngineOutput
   }
   const renamed = new Map<LocationSegment, string>();
   const taken = new Set<string>();
-  for (const segment of output.segmentUpserts) {
+  for (const segment of [...output.segmentUpserts, ...tripOfLeg.keys()]) {
     const from = Date.parse(segment.startedAt);
     const to = Date.parse(segment.stoppedAt ?? segment.startedAt);
     const isThis = (use: { from: number; to: number }) =>
       from - use.to <= SAME_SEGMENT_MAX_GAP_MS && use.from - to <= SAME_SEGMENT_MAX_GAP_MS;
-    const free = alternatives(segment.clientSegmentId).filter((id) => !taken.has(id));
+    // A leg may share its own trip's ID, as it always could: only one of them is ever kept.
+    const trip = tripOfLeg.get(segment);
+    const tripId = trip && (renamed.get(trip) ?? trip.clientSegmentId);
+    const free = alternatives(segment.clientSegmentId).filter((id) => !taken.has(id) || id === tripId);
     const id = free.find((candidate) => uses.get(candidate)?.some(isThis)) ?? free.find((candidate) => !uses.has(candidate));
     if (!id) throw new Error("No free location segment ID is left.");
     taken.add(id);
@@ -886,6 +913,7 @@ export async function withDistinctSegmentIds<T extends Pick<LocationEngineOutput
   // Its stops, its outing and the trips it would fall back to name them too.
   const withStayIds = (trip: CommuteSegment): CommuteSegment => ({
     ...trip,
+    clientSegmentId: renamed.get(trip) ?? trip.clientSegmentId,
     fromStaySegmentId: stayId(trip.fromStaySegmentId, trip.startedAt),
     toStaySegmentId: stayId(trip.toStaySegmentId, trip.stoppedAt),
     ...(trip.stops && { stops: trip.stops.map((stop) => ({ ...stop, staySegmentId: stayId(stop.staySegmentId, stop.startedAt) })) }),
@@ -894,10 +922,8 @@ export async function withDistinctSegmentIds<T extends Pick<LocationEngineOutput
   });
   return {
     ...output,
-    segmentUpserts: output.segmentUpserts.map((segment) => {
-      const clientSegmentId = renamed.get(segment) ?? segment.clientSegmentId;
-      return segment.kind === "stay" ? { ...segment, clientSegmentId } : { ...withStayIds(segment), clientSegmentId };
-    }),
+    segmentUpserts: output.segmentUpserts.map((segment) => segment.kind === "stay"
+      ? { ...segment, clientSegmentId: renamed.get(segment) ?? segment.clientSegmentId } : withStayIds(segment)),
     ...(output.openTrip && {
       openTrip: { ...output.openTrip, fromStaySegmentId: stayId(output.openTrip.fromStaySegmentId, output.openTrip.startedAt) }
     })

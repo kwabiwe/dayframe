@@ -63,4 +63,18 @@ describe("segment IDs that two visits share", () => {
       legs: [{ clientSegmentId: "leg", fromStaySegmentId: `${old.clientSegmentId}_2`, toStaySegmentId: "stay_other" }] });
     expect(output.openTrip).toMatchObject({ fromStaySegmentId: `${old.clientSegmentId}_2` });
   });
+
+  it("gives a trip's legs their own IDs too, since they stand in for it", async () => {
+    const leg = (clientSegmentId: string, start: string, stop: string) => ({ kind: "commute", clientSegmentId, fromStaySegmentId: "stay_a",
+      toStaySegmentId: "stay_b", startedAt: `2026-12-30T${start}:00.000Z`, stoppedAt: `2026-12-30T${stop}:00.000Z` });
+    const trip = { ...leg("commute_a", "11:00", "11:30"), legs: [leg("commute_a", "11:00", "11:10"), leg("commute_old", "11:10", "11:30")] };
+    const other = leg("commute_b", "12:00", "12:30");
+    const later = { ...leg("commute_c", "13:00", "13:30"), legs: [leg("commute_b", "13:00", "13:10")] };
+    const [first, , last] = (await distinct([{ id: "commute_old", startedAt: "2026-12-01T09:00:00.000Z", stoppedAt: "2026-12-01T09:30:00.000Z" }],
+      [trip, other, later] as unknown as LocationSegment[])).segmentUpserts as unknown as Array<typeof trip>;
+    // Its own trip's ID is fine: only one of the two is ever kept.
+    expect(first.clientSegmentId).toBe("commute_a");
+    expect(first.legs.map((item) => item.clientSegmentId)).toEqual(["commute_a", "commute_old_2"]);
+    expect(last.legs.map((item) => item.clientSegmentId)).toEqual(["commute_b_2"]);
+  });
 });
