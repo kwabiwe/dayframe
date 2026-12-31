@@ -1345,6 +1345,9 @@ async function mergeReviews(
     throw new ReviewResolutionError("review_item_not_found", "One of the visit segments was not found.", { status: 404 });
   }
   const clientSegmentId = stableLocationId("stay", [ordered[0].segmentId, ordered[1].segmentId, "merge"]);
+  // One place for the merged visit, its block and its question, whichever part was open.
+  const suggestedPlaceId = ordered[0].suggestedPlaceId ?? ordered[1].suggestedPlaceId;
+  const learning = { ...mergedLearning(item, adjacent), suggestedPlaceId };
   const merged = await client.query<{ id: string }>(
     `insert into stay_segments (
        workspace_id, user_id, device_id, client_segment_id, algorithm_version, status, source,
@@ -1362,7 +1365,7 @@ async function mergeReviews(
       clientSegmentId,
       action.edit?.placeId !== undefined
         ? action.edit.placeId
-        : ordered[0].suggestedPlaceId ?? ordered[1].suggestedPlaceId,
+        : suggestedPlaceId,
       action.edit?.placeId !== undefined
         ? null
         : ordered[0].learnedPlaceId ?? ordered[1].learnedPlaceId,
@@ -1402,7 +1405,7 @@ async function mergeReviews(
     const entryId = await createChildEntry(
       client,
       session,
-      mergedLearning(item, adjacent),
+      learning,
       mergedId,
       new Date(ordered[0].suggestedStartedAt).toISOString(),
       new Date(ordered[1].suggestedStoppedAt).toISOString(),
@@ -1414,7 +1417,7 @@ async function mergeReviews(
   await createChildReview(
     client,
     session,
-    mergedLearning(item, adjacent),
+    learning,
     mergedId,
     new Date(ordered[0].suggestedStartedAt).toISOString(),
     new Date(ordered[1].suggestedStoppedAt).toISOString(),

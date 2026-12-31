@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { withSyncTransaction, type SyncTransactionOptions } from "../sync-transaction";
-import { normalizeHealthWorkoutType, type MotionTravelMode } from "@dayframe/shared";
+import { normalizeHealthWorkoutType, type MotionTravelMode, type TripLeg } from "@dayframe/shared";
 import type { RequestSession } from "../session";
 import { SUPERSEDED_REVIEW_SCOPE } from "./location-review-supersession";
 import { LOCATION_AUTO_LOG_SOURCE } from "./location-auto-log";
@@ -36,14 +36,15 @@ export function healthWorkoutKind(hints: readonly unknown[]) {
  * Whether one workout covers the Move: the workout is a walk, run or ride and the Move's mode is the
  * same and the workout covers at least half of the Move, or the Move lies inside the workout give or
  * take five minutes. A Move whose mode is unknown is covered only in the second case: travel that
- * happened during a walk workout is the walk.
+ * happened during a walk workout is the walk. A leg the person said was travelled another way is never the
+ * workout, whatever Motion & Fitness made of it.
  */
 export function healthWorkoutCoversMove(
-  move: { startedAt: string; stoppedAt: string; travelMode?: MotionTravelMode | null },
+  move: { startedAt: string; stoppedAt: string; travelMode?: MotionTravelMode | null; correctedModes?: readonly string[] | null },
   workout: HealthWorkoutWindow
 ) {
   const kind = MODE_FOR_WORKOUT[healthWorkoutKind(Array.isArray(workout.workoutType) ? workout.workoutType : [workout.workoutType])];
-  if (!kind) return false;
+  if (!kind || move.correctedModes?.some((mode) => mode !== kind)) return false;
   const moveStart = Date.parse(move.startedAt), moveStop = Date.parse(move.stoppedAt);
   const workoutStart = Date.parse(workout.startedAt), workoutStop = Date.parse(workout.stoppedAt);
   if (![moveStart, moveStop, workoutStart, workoutStop].every(Number.isFinite) || moveStop <= moveStart || workoutStop <= workoutStart) {
@@ -69,7 +70,7 @@ const chunks = <T,>(items: readonly T[]) => Array.from({ length: Math.ceil(items
  */
 async function coveredMoveKeys(
   client: Pick<pg.PoolClient, "query">, session: RequestSession,
-  moves: ReadonlyArray<{ key: string; startedAt: string; stoppedAt: string; travelMode: MotionTravelMode | null }>
+  moves: ReadonlyArray<{ key: string; startedAt: string; stoppedAt: string; travelMode: MotionTravelMode | null; correctedModes?: readonly string[] | null }>
 ) {
   const covered = new Set<string>();
   for (const batch of chunks(moves)) {
@@ -98,11 +99,12 @@ async function coveredMoveKeys(
 /** The candidate Moves (by client event ID) a Health workout covers: they are not offered. */
 export async function healthCoveredMoves(
   client: Pick<pg.PoolClient, "query">, session: RequestSession,
-  candidates: ReadonlyArray<{ clientEventId: string; segment: { kind: string; startedAt: string; stoppedAt?: string | null; travelMode?: MotionTravelMode } }>
+  candidates: ReadonlyArray<{ clientEventId: string; segment: { kind: string; startedAt: string; stoppedAt?: string | null; travelMode?: MotionTravelMode; tripLegs?: readonly TripLeg[] } }>
 ) {
   return coveredMoveKeys(client, session, candidates.flatMap(({ clientEventId, segment }) =>
     segment.kind === "commute" && segment.stoppedAt
-      ? [{ key: clientEventId, startedAt: segment.startedAt, stoppedAt: segment.stoppedAt, travelMode: segment.travelMode ?? null }]
+      ? [{ key: clientEventId, startedAt: segment.startedAt, stoppedAt: segment.stoppedAt, travelMode: segment.travelMode ?? null,
+          correctedModes: segment.tripLegs?.flatMap((leg) => leg.setByYou ? [leg.mode] : []) }]
       : []));
 }
 
@@ -140,6 +142,11 @@ export async function retireHealthCoveredMoveCards(
   }
 }
 
+/** The modes the person set on a trip's legs (`cs` is the trip). */
+const CORRECTED_MODES_BODY = `(select jsonb_agg(leg ->> 'mode')
+              from jsonb_array_elements(case when jsonb_typeof(cs.metadata -> 'legs') = 'array' then cs.metadata -> 'legs' else '[]'::jsonb end) leg
+              where leg ->> 'setByYou' = 'true')`;
+
 /**
  * One page of the Moves that logged themselves (PRD D19) whose unedited block a Health workout covers,
  * judged by the block's current window (it follows its Move) and the Move's mode, so it is reconciled
@@ -153,11 +160,14 @@ async function retireHealthCoveredAutoMovePage(
 ): Promise<{ retired: number; next: PageCursor | null }> {
   const modes = new Set(["walking", "running", "cycling", "automotive"]);
   const cursor = options.cursor;
-  const page = await client.query<{ entryId: string; eventId: string; startedAt: Date; stoppedAt: Date; travelMode: string | null }>(
+  const page = await client.query<{ entryId: string; eventId: string; startedAt: Date; stoppedAt: Date; travelMode: string | null; correctedModes: string[] | null }>(
     // The block's own bounds: replay moves an unedited block with its Move but keeps the confirmed
     // event's payload, so the event's window can be stale (Codex r3 on #462).
     `select te.id as "entryId", ae.id as "eventId", te.started_at as "startedAt",
-            te.stopped_at as "stoppedAt", ae.raw_payload ->> 'travelMode' as "travelMode"
+            te.stopped_at as "stoppedAt", ae.raw_payload ->> 'travelMode' as "travelMode",
+            (select ${CORRECTED_MODES_BODY} from commute_segments cs
+              where cs.created_from_event_id = ae.id and cs.workspace_id = ae.workspace_id and cs.user_id = ae.user_id
+              order by cs.updated_at desc limit 1) as "correctedModes"
      from activity_events ae
      join time_entries te on te.created_from_event_id = ae.id and te.workspace_id = ae.workspace_id and te.user_id = ae.user_id
      where ae.workspace_id = $1 and ae.user_id = $2 and ae.source = 'location_learning' and ae.event_type = 'commute_detected'
@@ -181,7 +191,8 @@ async function retireHealthCoveredAutoMovePage(
   const valid = page.rows.filter((row) => row.stoppedAt > row.startedAt);
   const covered = await coveredMoveKeys(client, session, valid.map((row) => ({
     key: row.eventId, startedAt: row.startedAt.toISOString(), stoppedAt: row.stoppedAt.toISOString(),
-    travelMode: row.travelMode && modes.has(row.travelMode) ? row.travelMode as MotionTravelMode : null
+    travelMode: row.travelMode && modes.has(row.travelMode) ? row.travelMode as MotionTravelMode : null,
+    correctedModes: row.correctedModes
   })));
   const targets = valid.filter((row) => covered.has(row.eventId));
   let retired = 0;
@@ -210,9 +221,11 @@ async function retireHealthCoveredMoveCardPage(
   const modes = new Set(["walking", "running", "cycling", "automotive"]);
   const cursor = options.cursor;
   {
-    const page: { rows: Array<{ reviewId: string; startedAt: Date; stoppedAt: Date; travelMode: string | null }> } = await client.query(
+    const page: { rows: Array<{ reviewId: string; startedAt: Date; stoppedAt: Date; travelMode: string | null; correctedModes: string[] | null }> } = await client.query(
       `select ri.id as "reviewId", ri.suggested_started_at as "startedAt",
-              ri.suggested_stopped_at as "stoppedAt", ae.raw_payload ->> 'travelMode' as "travelMode"
+              ri.suggested_stopped_at as "stoppedAt", ae.raw_payload ->> 'travelMode' as "travelMode",
+              (select ${CORRECTED_MODES_BODY} from commute_segments cs
+                where cs.id = ri.location_segment_id and cs.workspace_id = ri.workspace_id and cs.user_id = ri.user_id) as "correctedModes"
        from review_items ri
        join activity_events ae on ae.id = ri.event_id and ae.workspace_id = ri.workspace_id and ae.user_id = ri.user_id
        where ri.workspace_id = $1 and ri.user_id = $2 and ri.status = 'open'
@@ -239,7 +252,8 @@ async function retireHealthCoveredMoveCardPage(
     if (page.rows.length === 0) return { retired: 0, next: null };
     const covered = await coveredMoveKeys(client, session, page.rows.map((row) => ({
       key: row.reviewId, startedAt: row.startedAt.toISOString(), stoppedAt: row.stoppedAt.toISOString(),
-      travelMode: row.travelMode && modes.has(row.travelMode) ? row.travelMode as MotionTravelMode : null
+      travelMode: row.travelMode && modes.has(row.travelMode) ? row.travelMode as MotionTravelMode : null,
+    correctedModes: row.correctedModes
     })));
     const retired = await retireReviews(client, session, page.rows.filter((row) => covered.has(row.reviewId)).map((row) => row.reviewId));
     const last = page.rows[page.rows.length - 1];

@@ -33,6 +33,14 @@ describe("Health walks win (PRD D19)", () => {
     expect(healthWorkoutCoversMove(move(0, 40, null), workout(0, 30))).toBe(false);
   });
 
+  it("never covers a leg the person said was travelled another way", () => {
+    const move = { startedAt: "2026-10-16T10:00:00.000Z", stoppedAt: "2026-10-16T10:30:00.000Z", travelMode: "walking" as const };
+    const walk = { startedAt: "2026-10-16T10:00:00.000Z", stoppedAt: "2026-10-16T10:30:00.000Z", workoutType: "walking" };
+    expect(healthWorkoutCoversMove(move, walk)).toBe(true);
+    expect(healthWorkoutCoversMove({ ...move, correctedModes: ["automotive"] }, walk)).toBe(false);
+    expect(healthWorkoutCoversMove({ ...move, correctedModes: ["walking"] }, walk)).toBe(true);
+  });
+
   it("ignores impossible windows", () => {
     expect(healthWorkoutCoversMove(move(10, 10), workout(0, 30))).toBe(false);
     expect(healthWorkoutCoversMove({ startedAt: "nope", stoppedAt: at(1), travelMode: "walking" }, workout(0, 30))).toBe(false);

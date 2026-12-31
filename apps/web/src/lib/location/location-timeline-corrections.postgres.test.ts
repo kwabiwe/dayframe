@@ -897,5 +897,68 @@ describeWithDatabase("timeline corrections on disposable PostgreSQL (location v4
     await expect(correctLocationTimeline({ kind: "times", subject: "place", itemId: "logged-auto", startedAt: at(2000), stoppedAt: at(2030) }, session))
       .rejects.toMatchObject({ status: 409 });
   });
-});
 
+  it("keeps a logged trip the person said was a drive when a walking workout arrives", async () => {
+    const db = database!;
+    const { correctLocationTimeline } = await import("./location-timeline-corrections");
+    const { retireHealthCoveredMoveCards } = await import("./health-coverage");
+    const client = await db.connect();
+    try {
+      const logged = async (segmentId: string, start: number) => {
+        const event = (await db.query<{ id: string }>(
+          `insert into activity_events (workspace_id, user_id, source, event_type, occurred_at, confidence, raw_payload, review_status)
+           values ($1, $2, 'location_learning', 'commute_detected', $3, 'medium', '{"travelMode":"walking","semanticDisposition":"auto_logged"}'::jsonb, 'confirmed') returning id`,
+          [workspaceId, userId, at(start)])).rows[0].id;
+        await db.query(
+          `insert into commute_segments (workspace_id, user_id, device_id, client_segment_id, algorithm_version, status, started_at, stopped_at,
+             from_stay_segment_id, to_stay_segment_id, confidence, created_from_event_id, metadata)
+           select $1, $2, 'device-1', $3, 'location-v2.0', 'finalised', $4, $5, a.id, b.id, 'medium', $6, $7::jsonb
+             from stay_segments a, stay_segments b where a.workspace_id = $1 and b.workspace_id = $1
+              and a.client_segment_id = 'seg-a' and b.client_segment_id = 'seg-b'`,
+          [workspaceId, userId, segmentId, at(start), at(start + 30), event, JSON.stringify({ travelMode: "walking", legs: [
+            { startedAt: at(start), stoppedAt: at(start + 30), mode: "walking", confidence: "likely" }] })]);
+        await db.query(
+          `insert into health_workouts (workspace_id, user_id, workout_type, started_at, stopped_at) values ($1, $2, 'walking', $3, $4)`,
+          [workspaceId, userId, at(start), at(start + 30)]);
+        return (await db.query<{ id: string }>(
+          `insert into time_entries (workspace_id, user_id, source, started_at, stopped_at, created_from_event_id)
+           values ($1, $2, 'location_auto_log', $3, $4, $5) returning id`, [workspaceId, userId, at(start), at(start + 30), event])).rows[0].id;
+      };
+      const drive = await logged("trip-corrected", 4000);
+      const walk = await logged("trip-walked", 4100);
+      await correctLocationTimeline({ kind: "leg_mode", subject: "leg", itemId: "trip-corrected", legStartedAt: at(4000), legStoppedAt: at(4030), mode: "automotive" }, session);
+      await retireHealthCoveredMoveCards(client, session, { now: at(4200) });
+      expect((await db.query<{ id: string }>("select id from time_entries where id = any($1::uuid[])", [[drive, walk]])).rows).toEqual([{ id: drive }]);
+    } finally {
+      client.release();
+    }
+  });
+
+  it("saves a merged visit's block and visit with the same place, whichever part was open", async () => {
+    const db = database!;
+    const { resolveLocationReviewAction } = await import("./location-review-service");
+    const part = async (segmentId: string, start: number, stop: number, placeId: string | null) => {
+      const event = (await db.query<{ id: string }>(
+        `insert into activity_events (workspace_id, user_id, source, event_type, occurred_at, confidence, raw_payload, suggested_place_id, review_status)
+         values ($1, $2, 'location_learning', 'unknown_stay', $3, 'medium', '{}'::jsonb, $4, 'needs_review') returning id`,
+        [workspaceId, userId, at(start), placeId])).rows[0].id;
+      const segment = (await db.query<{ id: string }>(
+        `insert into stay_segments (workspace_id, user_id, client_segment_id, device_id, algorithm_version, status, place_id, started_at, stopped_at, centre, created_from_event_id)
+         values ($1, $2, $3, 'device-1', 'location-v2.0', 'finalised', $4, $5, $6, ST_SetSRID(ST_MakePoint(20, 10), 4326)::geography, $7) returning id`,
+        [workspaceId, userId, segmentId, placeId, at(start), at(stop), event])).rows[0].id;
+      return (await db.query<{ id: string }>(
+        `insert into review_items (workspace_id, user_id, event_id, location_segment_id, type, title, status, suggested_place_id, suggested_started_at, suggested_stopped_at)
+         values ($1, $2, $3, $4, 'location_stay', 'Visit', 'open', $5, $6, $7) returning id`,
+        [workspaceId, userId, event, segment, placeId, at(start), at(stop)])).rows[0].id;
+    };
+    const named = await part("merge-named", 5000, 5020, homeId);
+    const unnamed = await part("merge-unnamed", 5025, 5060, null);
+    const result = await resolveLocationReviewAction(unnamed, {
+      action: "merge_and_confirm", adjacentReviewItemId: named, acknowledgeContradictoryEvidence: true
+    }, session) as unknown as { entryId: string; mergedSegmentId: string };
+    const saved = await db.query(
+      `select te.place_id as block, st.place_id as visit from time_entries te, stay_segments st where te.id = $1 and st.id = $2`,
+      [result.entryId, result.mergedSegmentId]);
+    expect(saved.rows).toEqual([{ block: homeId, visit: homeId }]);
+  });
+});
