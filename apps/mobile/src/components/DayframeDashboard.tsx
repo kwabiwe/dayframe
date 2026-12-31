@@ -204,7 +204,7 @@ import {
   queuedStartEntry
 } from "@/lib/durableLocalProjection";
 import { projectCompletedEntryCopy, rollbackRejectedCompletedCopy } from "@/lib/completedEntryCopyProjection";
-import { readDurableLocalWork, readQueuedAndNativeStops } from "@/lib/durableLocalWork";
+import { readDurableLocalWork, readQueuedAndNativeStops, readTimerIdMatches } from "@/lib/durableLocalWork";
 import { createWaitingLockScreenStopsApplier } from "@/lib/waitingLockScreenStops";
 import {
   currentSessionGeneration,
@@ -797,6 +797,8 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     ) {
       return;
     }
+    // The Watch may still name a block here by its temporary ID. Read before the check for newer local changes.
+    const matches = await readTimerIdMatches(timerStopOwner(bootstrap)).catch(() => null);
     const reconciled = await reconcileDashboardRefreshCandidate({
       candidate: bootstrap,
       currentRevision: () => dashboardMutationRevision.current,
@@ -818,6 +820,7 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
       return;
     }
     if (!dashboardReadOrder.current.accept(requestedAt)) return;
+    for (const [localId, timeEntryId] of matches ?? []) optimisticTimerIds.current.set(localId, timeEntryId);
     refreshQueued.current = false;
     lastStopServerBootstrap.current = serverBootstrap;
     lastDashboardReadAt.current = requestedAt;
@@ -1738,23 +1741,23 @@ export function DayframeDashboardProvider({ children }: { children: ReactNode })
     const shownBefore = before.activeEntry?.id;
     await showQueuedLinkStart();
     if (!sameSession()) return false;
-    // The block shown ends at once, unless it began after the link was opened.
-    const shown = latestData.current?.activeEntry;
-    const target = shown && (Date.parse(shown.startedAt) < requestedAt ||
-      (shownBefore && timerEntryIdentity(shown.id) === timerEntryIdentity(shownBefore))) ? shown.id : null;
-    const stopped = target ? await stopActiveTimerRef.current(target, new Date(requestedAt).toISOString()) : false;
-    if (!sameSession()) return stopped;
     // What ran then may not be the block shown here (a Siri or Shortcuts Start this screen hasn't loaded), so the
-    // Stop always names its moment too, as Siri's does: the server ends whatever ran then, and nothing if it already ended.
+    // Stop names its moment, as Siri's does: the server ends whatever ran then. Without it saved, nothing was stopped.
     try {
       await enqueueEvent({
         owner, source: "shortcut", type: "timer_stop", occurredAt: new Date(requestedAt),
         rawPayload: { origin: "shortcut_link", stopScope: "running_at" }
       });
     } catch {
-      if (!target && sameSession()) Alert.alert("Block not stopped", "tocblocs could not save this Stop on your iPhone. Check available storage and try again.");
-      return stopped;
+      if (sameSession()) Alert.alert("Block not stopped", "tocblocs could not save this Stop on your iPhone. Check available storage and try again.");
+      return false;
     }
+    if (!sameSession()) return true;
+    // The block shown also ends here at once, unless it began after the link was opened.
+    const shown = latestData.current?.activeEntry;
+    const target = shown && (Date.parse(shown.startedAt) < requestedAt ||
+      (shownBefore && timerEntryIdentity(shown.id) === timerEntryIdentity(shownBefore))) ? shown.id : null;
+    if (target) await stopActiveTimerRef.current(target, new Date(requestedAt).toISOString());
     if (sameSession() && connectivityCurrent.current.isOnline) void syncQueuedEventsAndReload();
     return true;
   });

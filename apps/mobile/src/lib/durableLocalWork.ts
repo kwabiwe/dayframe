@@ -11,7 +11,7 @@ import { readPendingNativeEntryStops } from "./shortcuts";
 import type { MobileAccountOwner } from "./mobileAccount";
 import { readPendingTimeEntryCommands } from "./timeEntryOutbox";
 import { OPTIMISTIC_TIMER_ID_PREFIX } from "./timerPresentation";
-import { readTimerCacheAcknowledgements } from "./timerCacheAcknowledgements";
+import { readTimerCacheAcknowledgements, type TimerCacheAcknowledgement } from "./timerCacheAcknowledgements";
 import {
   pendingTimerStopsForOwner,
   readPendingTimerStops
@@ -31,15 +31,26 @@ export async function readDurableLocalWork(
   // Delivery writes the receipt before removing the command. Read receipts last so a concurrent
   // handover cannot leave the projection with neither copy.
   const timerAcknowledgements = await readTimerCacheAcknowledgements(owner).catch(() => []);
-  // A Start's receipt also says which block it became, so its temporary ID is known even when saving that match failed.
-  for (const { commandId, effect } of timerAcknowledgements) {
+  addReceiptMatches(correlations, timerAcknowledgements);
+  const queuedIds = new Set(queued.map((event) => event.localId));
+  const activityEvents = [...queued, ...nativeStops.filter((event) => !queuedIds.has(event.localId))];
+  return { owner, activityEvents, timeEntryCommands, timerStops, correlations, timerAcknowledgements };
+}
+
+/** A Start's receipt also says which block it became, so its temporary ID is known even when saving that match failed. */
+function addReceiptMatches(correlations: Map<string, string>, receipts: readonly TimerCacheAcknowledgement[]) {
+  for (const { commandId, effect } of receipts) {
     if (!commandId.startsWith(OPTIMISTIC_TIMER_ID_PREFIX) || correlations.has(commandId)) continue;
     if (effect.kind === "start") correlations.set(commandId, effect.block.id);
     if (effect.kind === "entry") correlations.set(commandId, effect.entry.id);
   }
-  const queuedIds = new Set(queued.map((event) => event.localId));
-  const activityEvents = [...queued, ...nativeStops.filter((event) => !queuedIds.has(event.localId))];
-  return { owner, activityEvents, timeEntryCommands, timerStops, correlations, timerAcknowledgements };
+}
+
+/** The block each temporary ID of this account became, as far as this iPhone knows. */
+export async function readTimerIdMatches(owner: MobileAccountOwner) {
+  const matches = await readTimerEntryIdCorrelations(owner);
+  addReceiptMatches(matches, await readTimerCacheAcknowledgements(owner).catch(() => []));
+  return matches;
 }
 
 export async function projectBootstrapWithDurableLocalWork(

@@ -8,7 +8,7 @@ vi.mock("./shortcuts", () => ({ readPendingNativeEntryStops: vi.fn(async () => [
 vi.mock("./timeEntryOutbox", () => ({ readPendingTimeEntryCommands: vi.fn(async () => []) }));
 vi.mock("./timerCacheAcknowledgements", () => ({ readTimerCacheAcknowledgements: vi.fn(async () => h.receipts) }));
 vi.mock("./timerStopOutbox", () => ({ readPendingTimerStops: vi.fn(async () => []), pendingTimerStopsForOwner: (stops: unknown[]) => stops }));
-const { readDurableLocalWork } = await import("./durableLocalWork");
+const { readDurableLocalWork, readTimerIdMatches } = await import("./durableLocalWork");
 
 const owner = { userId: "user", workspaceId: "workspace" };
 const local = "optimistic-active-timer:1";
@@ -21,6 +21,7 @@ describe("durable local work", () => {
   it("knows which block a synced Start became when only its receipt was saved", async () => {
     h.receipts = [started(local, "real"), started("edit-command", "other")];
     expect([...(await readDurableLocalWork(owner)).correlations]).toEqual([[local, "real"]]);
+    expect([...await readTimerIdMatches(owner)]).toEqual([[local, "real"]]);
   });
 
   it("keeps a match already saved", async () => {
