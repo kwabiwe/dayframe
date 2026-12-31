@@ -835,7 +835,7 @@ describe("Health revision identity comes from source facts only (stability audit
     let walking = true;
     const committing = page([sample("early")], { isCurrent: () => { order.push("commit"); return walking; } });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const saving = store.saveHealthChoice(async () => { order.push("save"); walking = false; });
+    const saving = store.saveHealthChoice(owner, async () => { order.push("save"); walking = false; });
     await committing;
     await saving;
     expect(order.at(-1)).toBe("save");
@@ -850,11 +850,25 @@ describe("Health revision identity comes from source facts only (stability audit
     expect(deliveries()).toHaveLength(1);
     expect(JSON.parse(String(deliveries()[0].payload_json)).description).toBe("Rest");
   });
+  it("a choice change withdraws only its own account's events, and only what can be made again", async () => {
+    const other = { ...owner, userId: "other" };
+    await page([sample("theirs")], { owner: other });
+    await page([sample("mine")]);
+    expect(deliveries()).toHaveLength(2);
+    await store.saveHealthChoice(owner, async () => undefined);
+    expect(db.prepare("select owner_key from health_deliveries").all().map((row) => row.owner_key)).toEqual([store.healthOwnerKey(other)]);
+    // Its samples have expired: this delivery is the only copy left, so it stays.
+    db.prepare("update health_samples set sample_json=null where owner_key=?").run(store.healthOwnerKey(other));
+    await store.saveHealthChoice(other, async () => undefined);
+    expect(deliveries()).toHaveLength(1);
+    await store.saveHealthChoice(null, async () => undefined);
+    expect(deliveries()).toHaveLength(1);
+  });
   it("a choice change never withdraws an event the activity queue already has", async () => {
     await page([sample("early")]);
     await store.handoffHealthEvents(owner, async (events) => ({ acceptedCount: events.length }), () => true);
     const sent = deliveries();
-    await store.saveHealthChoice(async () => undefined);
+    await store.saveHealthChoice(owner, async () => undefined);
     await page([], { derive: deriveWith({ description: "Rest" }) });
     expect(deliveries()).toEqual(sent);
   });

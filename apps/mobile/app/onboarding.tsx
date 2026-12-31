@@ -29,6 +29,7 @@ import {
 import Svg, { Defs, Path, Pattern, Rect } from "react-native-svg";
 import { ActivityIcon, DayframeIcon } from "@/components/icons/DayframeIcon";
 import { colorWithAlpha } from "@/components/today/todayBlocksLayout";
+import { pressHealthImport } from "@/lib/healthImportPresses";
 import { AuthRequiredError, ensureAutomaticLoggingCategories, fetchBootstrap, updateCategory, type MobileBootstrap } from "@/lib/api";
 import { getLocationVisitDiagnostics, locationAccessNeedsIosSettings, requestAlwaysLocationPermission, requestForegroundLocationPermission, setLocationLearningEnabled } from "@/lib/geofence";
 import { playHaptic } from "@/lib/haptics";
@@ -1164,10 +1165,12 @@ function healthPickFrom(preferences: HealthImportPreferences): HealthPick {
 /** Saves the picks as Settings › Apple Health would: workouts keep their own types, or the defaults. */
 async function applyHealthPick(pick: HealthPick) {
   const preferences = await getHealthImportPreferences();
+  pressHealthImport("sleep");
   await setHealthImportPreference("sleep", pick.sleep);
   const workouts = HEALTH_IMPORT_PREFERENCE_OPTIONS.filter((option) => option.key !== "sleep");
   const anyOn = workouts.some((option) => preferences[option.key]);
   for (const option of workouts) {
+    pressHealthImport(option.key);
     await setHealthImportPreference(option.key, pick.workouts ? (anyOn ? preferences[option.key] : option.defaultEnabled) : false);
   }
 }

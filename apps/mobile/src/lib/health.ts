@@ -754,7 +754,7 @@ export function setHealthImportPreference(
   type: HealthImportPreferenceKey,
   enabled: boolean,
 ): Promise<HealthImportPreferences> {
-  const save = () => saveHealthChoice(async () => {
+  const save = async () => saveHealthChoice(await currentHealthCaptureOwner(), async () => {
     const current = await getHealthImportPreferences();
     const next = { ...current, [type]: enabled };
     await AsyncStorage.setItem(
@@ -806,7 +806,7 @@ export async function setHealthAutoLogMapping(
 ) {
   const account = owner ? { ...owner, backendId: requireBackendIdentity() } : await currentHealthCaptureOwner();
   if (!account) throw new Error("Sign in before changing Apple Health blocks.");
-  return serialMappings(() => saveHealthChoice(async () => {
+  return serialMappings(() => saveHealthChoice(account, async () => {
     const normalized =
       normalizeHealthAutoLogMappings({ [type]: mapping })[type] ?? {};
     const next = { ...(await readHealthAutoLogMappings(account)) };

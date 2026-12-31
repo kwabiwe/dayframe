@@ -72,24 +72,30 @@ function inChoicesLane<T>(work: () => Promise<T>) {
 /**
  * Saves a Health choice. Events derived from the old choices and not yet handed to the activity queue are
  * withdrawn first, so none is sent under the new ones; their samples stay, and the next capture derives them
- * again from the choices then saved. If they can't be withdrawn, the choice is not saved.
+ * again from the choices then saved. If they can't be withdrawn, the choice is not saved. `owner`: the account
+ * whose choice it is; what waits for another account was made from that one's choices and stays.
  */
-export function saveHealthChoice<T>(save: () => Promise<T>): Promise<T> {
+export function saveHealthChoice<T>(owner: HealthCaptureOwner | null, save: () => Promise<T>): Promise<T> {
   return inChoicesLane(async () => {
-    await withdrawPendingHealthDeliveries();
+    if (owner) await withdrawPendingHealthDeliveries(healthOwnerKey(owner));
     return save();
   });
 }
 
-function withdrawPendingHealthDeliveries() {
+function withdrawPendingHealthDeliveries(key: string) {
   return serial(async () => {
     const db = await database();
     await db.withExclusiveTransactionAsync(async (transaction) => {
-      // Not a source revision any capture computes: the episode reads as changed and is derived again.
-      await transaction.runAsync(`update health_episodes set source_revision='withdrawn' where exists
+      // Not a source revision any capture computes: the episode reads as changed and is derived again. One whose
+      // samples are gone (another account signed in meanwhile) can't be, so its delivery is the only copy and stays.
+      await transaction.runAsync(`update health_episodes set source_revision='withdrawn' where owner_key=? and exists
         (select 1 from health_deliveries d where d.owner_key=health_episodes.owner_key
-          and d.episode_id=health_episodes.episode_id and d.state='pending_handoff')`);
-      await transaction.runAsync("delete from health_deliveries where state='pending_handoff'");
+          and d.episode_id=health_episodes.episode_id and d.state='pending_handoff')
+        and not exists (select 1 from json_each(health_episodes.sample_ids_json) member where not exists
+          (select 1 from health_samples s where s.owner_key=health_episodes.owner_key and s.kind=health_episodes.kind
+            and s.sample_id=member.value and (s.sample_json is not null or s.deleted=1)))`, key);
+      await transaction.runAsync(`delete from health_deliveries where owner_key=? and state='pending_handoff' and episode_id in
+        (select episode_id from health_episodes where owner_key=? and source_revision='withdrawn')`, key, key);
     });
   });
 }

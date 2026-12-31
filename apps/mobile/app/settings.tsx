@@ -68,6 +68,7 @@ import {
   formatActivityWeek,
   pinLimitReached
 } from "@/lib/activitiesPage";
+import { healthImportPressCount, pressHealthImport } from "@/lib/healthImportPresses";
 import { healthSyncNote, mergeHealthStatuses } from "@/lib/healthSyncNote";
 import { setHapticsEnabled, useHapticsPreference } from "@/lib/haptics";
 import { setClockFormatPreference, useClockFormat, useClockFormatPreference } from "@/lib/clockFormat";
@@ -588,7 +589,6 @@ export default function SettingsScreen() {
     });
   }, []);
 
-  const healthImportPresses = useRef<Partial<Record<HealthImportPreferenceKey, number>>>({});
   const setHealthImportPreferencesAndCache = useCallback((action: SetStateAction<HealthImportPreferences | null>) => {
     setHealthImportPreferences((current) => {
       const next = resolveStateAction(action, current);
@@ -2049,13 +2049,6 @@ export default function SettingsScreen() {
     }
   }
 
-  /** One number per switch press: an earlier press that finishes late never replaces a newer choice. */
-  function pressHealthImport(type: HealthImportPreferenceKey) {
-    const press = (healthImportPresses.current[type] ?? 0) + 1;
-    healthImportPresses.current[type] = press;
-    return () => healthImportPresses.current[type] === press;
-  }
-
   async function updateHealthImportPreference(
     type: HealthImportPreferenceKey,
     enabled: boolean
@@ -2123,7 +2116,7 @@ export default function SettingsScreen() {
   // Settings › Apple Health › Sleep: the first switch-on asks for Apple Health access, so the
   // switch never reads "on" while nothing can be imported.
   async function setSleepImport(enabled: boolean) {
-    const pressesBefore = healthImportPresses.current.sleep;
+    const pressesBefore = healthImportPressCount("sleep");
     if (enabled && healthPermissionStatus?.status !== "available") {
       try {
         const permissions = await requestHealthKitPermissions();
@@ -2138,7 +2131,7 @@ export default function SettingsScreen() {
       }
     }
     // Pressed again while Apple Health's sheet was up: that press decides.
-    if (healthImportPresses.current.sleep !== pressesBefore) return;
+    if (healthImportPressCount("sleep") !== pressesBefore) return;
     await updateHealthImportPreference("sleep", enabled);
   }
 
