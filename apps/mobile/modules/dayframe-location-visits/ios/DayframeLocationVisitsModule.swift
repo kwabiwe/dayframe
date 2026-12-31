@@ -22,6 +22,10 @@ public final class DayframeLocationVisitsModule: Module {
       DayframeLocationSignalStore.shared.read(limit: max(1, min(100, limit))).map { $0.dictionary }
     }
 
+    AsyncFunction("signalIds") { () -> [String] in
+      try DayframeLocationSignalStore.shared.ids()
+    }
+
     AsyncFunction("clearSignals") { (ids: [String]) -> Int in
       DayframeLocationSignalStore.shared.remove(ids: Set(ids.prefix(100)))
     }

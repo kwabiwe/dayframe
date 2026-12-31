@@ -70,6 +70,7 @@ vi.mock("expo-location", () => ({
 vi.mock("./locationGeocoding", () => ({ reverseGeocodeLocation: vi.fn(async () => null) }));
 vi.mock("../../modules/dayframe-location-visits", () => ({
   drainSignals: vi.fn(async (limit: number) => h.nativeSignals.slice(0, limit)),
+  signalIds: vi.fn(async () => h.nativeSignals.map(s => s.id as string)),
   clearSignals: vi.fn(async (ids: string[]) => { h.nativeSignals = h.nativeSignals.filter(s => !ids.includes(s.id as string)); return ids.length; }),
   clearAllSignals: vi.fn(async () => { if (h.cleanupFailure) throw new Error("Synthetic native cleanup failure"); h.nativeCalls.push("clearAllSignals"); const n = h.nativeSignals.length; h.nativeSignals = []; return n; }),
   startMonitoring: vi.fn(async () => { h.nativeCalls.push("startMonitoring"); return {}; }),

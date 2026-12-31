@@ -385,31 +385,31 @@ export async function stopNativeLocationIntelligence() {
  */
 export function deleteLocationHistoryFor(owner: MobileAccountOwner, historyMarker?: string, isCurrent: () => boolean = () => true) {
   return withLocationCaptureLifecycle(async () => {
-    const until = Date.now();
+    // Before anything waits: what the native journal holds now is what this clearing removes.
+    const held = await nativeSignalIds();
     const { cleared, ...result } = await deleteRetainedLocationEvidence(owner, historyMarker, isCurrent);
     // Another account's readings now: signing out already cleared the native journal.
-    if (cleared && mobileAccountOwnersEqual(await readActiveMobileAccount(), owner) && isCurrent()) await clearNativeLocationSignalsUntil(until);
+    if (cleared && mobileAccountOwnersEqual(await readActiveMobileAccount(), owner) && isCurrent()) await clearNativeLocationSignalsIn(held);
     return result;
   });
 }
 
-/**
- * Removes what the native journal held at `until`, by exact ID. It keeps recording meanwhile, and what it
- * records after a newer clearing isn't this one's to delete.
- */
-async function clearNativeLocationSignalsUntil(until: number) {
+/** Every ID in the native journal, or null while it can't be read. */
+async function nativeSignalIds() {
   const native = await import("../../../modules/dayframe-location-visits");
-  let removing = new Set<string>();
-  // Oldest first, 100 at a time.
-  for (;;) {
-    const signals = await native.drainSignals(100);
-    // Still there after a removal: never report readings gone that are not.
-    if (signals.some((signal) => removing.has(signal.id))) throw new Error("Location readings could not be removed.");
-    removing = new Set(signals.filter((signal) =>
-      !(Date.parse(signal.metadata.nativeCallbackAt ?? signal.occurredAt) > until)).map((signal) => signal.id));
-    if (!removing.size) return;
-    await native.clearSignals([...removing]);
-  }
+  return native.signalIds().catch(() => null);
+}
+
+/**
+ * Removes exactly these records, whatever their times (the clock may have been corrected). The journal keeps
+ * recording meanwhile, and what it records later isn't this clearing's to delete.
+ */
+async function clearNativeLocationSignalsIn(held: string[] | null) {
+  const native = await import("../../../modules/dayframe-location-visits");
+  for (let index = 0; held && index < held.length; index += 100) await native.clearSignals(held.slice(index, index + 100));
+  // Never report readings gone that are not.
+  const left = await nativeSignalIds();
+  if (!held || !left || held.some((id) => left.includes(id))) throw new Error("Location readings could not be removed.");
 }
 
 export async function clearNativeLocationSignals() {

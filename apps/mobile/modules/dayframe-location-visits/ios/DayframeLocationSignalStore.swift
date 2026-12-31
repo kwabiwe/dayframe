@@ -95,6 +95,18 @@ final class DayframeLocationSignalStore: @unchecked Sendable {
     queue.sync { Array(compactedUnlocked().prefix(limit)) }
   }
 
+  struct Unreadable: Error {}
+
+  /// Every record held now, whatever its time. Throws while the journal can't be read (before the first
+  /// unlock), so nobody takes it for empty.
+  func ids() throws -> [String] {
+    try queue.sync {
+      let held = loadedUnlocked()
+      if cached == nil, fileURL != nil { throw Unreadable() }
+      return held.map(\.id)
+    }
+  }
+
   func count() -> Int {
     queue.sync { compactedUnlocked().count }
   }

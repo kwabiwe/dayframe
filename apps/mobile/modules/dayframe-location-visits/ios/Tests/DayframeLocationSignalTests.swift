@@ -70,6 +70,13 @@ final class DayframeLocationSignalTests: XCTestCase {
     XCTAssertTrue(store.read(limit: 100).isEmpty)
   }
 
+  func testIdsListEveryRecordHeld() throws {
+    let store = DayframeLocationSignalStore(fileURL: signalFile)
+    XCTAssertEqual(try store.ids(), [])
+    for index in 0..<120 { store.append(signal(id: "signal-\(index)")) }
+    XCTAssertEqual(try store.ids().count, 120)
+  }
+
   func testRemovalReportsWhatIsStillOnDisk() throws {
     let store = DayframeLocationSignalStore(fileURL: signalFile)
     store.append(signal(id: "kept"))

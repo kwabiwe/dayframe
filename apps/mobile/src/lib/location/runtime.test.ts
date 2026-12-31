@@ -82,6 +82,7 @@ vi.mock("../../../modules/dayframe-motion-activity", () => ({
 vi.mock("../../../modules/dayframe-location-visits", () => ({
   clearAllSignals: mocks.clearAllSignals,
   clearSignals: vi.fn(),
+  signalIds: vi.fn(async () => []),
   drainSignals: mocks.drainSignals,
   getStatus: vi.fn(),
   startMonitoring: vi.fn(),

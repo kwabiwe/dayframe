@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   nativeCalls: [] as string[],
   drain: vi.fn(),
   clearAll: vi.fn(),
+  signalIds: vi.fn(),
   stopExpo: vi.fn(),
   beforeInsert: null as (() => Promise<void>) | null,
   failRead: null as ((args: unknown[], sql: string) => boolean | Promise<void>) | null,
@@ -73,6 +74,7 @@ vi.mock("../../../modules/dayframe-location-visits", () => ({
     h.nativeSignals = h.nativeSignals.filter((s) => !ids.includes(s.id as string));
     return ids.length;
   }),
+  signalIds: h.signalIds,
   clearAllSignals: h.clearAll,
   startMonitoring: vi.fn(async () => { h.nativeCalls.push("startMonitoring"); return {}; }),
   stopMonitoring: vi.fn(async () => { h.nativeCalls.push("stopMonitoring"); return {}; }),
@@ -144,6 +146,7 @@ beforeEach(async () => {
       .map((record) => ({ startMs: record.startMs, stationary: record.activity === "stationary", walking: record.activity === "walking",
         running: false, cycling: false, automotive: record.activity === "automotive", unknown: false, confidence: record.confidence }));
   });
+  h.signalIds.mockReset().mockImplementation(async () => h.nativeSignals.map((signal) => signal.id));
   h.clearAll.mockImplementation(async () => { h.nativeCalls.push("clearAllSignals"); const n = h.nativeSignals.length; h.nativeSignals = []; return n; });
   h.stopExpo.mockImplementation(async () => { h.nativeCalls.push("expo:stopLocationUpdates"); });
   geofence = await import("../geofence"); // real task bodies and headless lifecycle listeners
@@ -975,12 +978,21 @@ describe("Motion & Fitness capture", () => {
       horizontalAccuracyMeters: 10, metadata: { nativeCallbackAt: iso(ms) } });
     vi.setSystemTime(T0 + 600_000);
     h.nativeSignals = Array.from({ length: 150 }, (_, index) => visit(`old-${index}`, T0 + 1_000 + index));
-    h.drain.mockImplementationOnce(async (limit: number) => {
-      h.nativeSignals.push(visit("later", T0 + 700_000));
-      return h.nativeSignals.slice(0, limit);
+    // The clock was corrected backwards: what was already recorded carries later times than what comes next.
+    h.nativeSignals.push(visit("ahead", T0 + 660_000));
+    h.signalIds.mockImplementationOnce(async () => {
+      const held = h.nativeSignals.map((signal) => signal.id);
+      h.nativeSignals.push(visit("later", T0 + 599_000));
+      return held;
     });
     await runtime.deleteLocationHistoryFor(A, iso(T0 + 600_000));
     expect(h.nativeSignals.map((signal) => signal.id)).toEqual(["later"]);
+  });
+
+  it("a Clear history never reports success while the native journal can't be read", async () => {
+    await signIn();
+    h.signalIds.mockRejectedValue(new Error("unreadable"));
+    await expect(runtime.deleteLocationHistoryFor(A, iso(T0))).rejects.toThrow("could not be removed");
   });
 
   it("a Clear history answer that arrives after its sign-in ended deletes nothing", async () => {
